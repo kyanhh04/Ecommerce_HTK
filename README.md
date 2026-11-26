@@ -11,7 +11,7 @@ npm.cmd ci
 Copy-Item .env.example .env.local
 npm.cmd run dev
 ```
-
+   
 Mở http://localhost:5173. Mặc định `NEXT_PUBLIC_DATA_SOURCE=mock` nên FE chạy độc lập, chưa cần BE. Nếu chưa có `package-lock.json` trong lần clone đầu, dùng `npm.cmd install` rồi sau đó dùng `npm.cmd ci`.
 
 ```powershell
