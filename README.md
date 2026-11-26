@@ -17,7 +17,7 @@ Mở http://localhost:5173. Mặc định `NEXT_PUBLIC_DATA_SOURCE=mock` nên FE
 ```powershell
 npm.cmd run lint
 npm.cmd run typecheck
-npm.cmd run format:check
+npm.cmd run format:check    
 npm.cmd run build
 ```
 
