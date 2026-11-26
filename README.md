@@ -11,18 +11,18 @@ npm.cmd ci
 Copy-Item .env.example .env.local
 npm.cmd run dev
 ```
-
+   
 Mở http://localhost:5173. Mặc định `NEXT_PUBLIC_DATA_SOURCE=mock` nên FE chạy độc lập, chưa cần BE. Nếu chưa có `package-lock.json` trong lần clone đầu, dùng `npm.cmd install` rồi sau đó dùng `npm.cmd ci`.
 
 ```powershell
 npm.cmd run lint
 npm.cmd run typecheck
-npm.cmd run format:check
+npm.cmd run format:check    
 npm.cmd run build
 ```
 
 Node.js 25 có thể báo cảnh báo engine vì nhóm thống nhất Node 24.11.x. Không commit `.env.local`.
-
+    
 ## Luồng mẫu hiện có
 
 - `/`: trang điều hướng nền.
