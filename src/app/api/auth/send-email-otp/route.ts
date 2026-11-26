@@ -1,15 +1,10 @@
 import { NextResponse } from "next/server";
-
-// Dynamic runtime require to bypass bundler static analysis
-const dynamicRequire = eval("require");
-const nodemailer = dynamicRequire(
-  "C:/Users/Admin/graduation-project-backend/node_modules/nodemailer",
-);
+import nodemailer from "nodemailer";
 
 declare global {
   var __emailOtpStore:
-    | Map<string, { otp: string; expiresAt: number }>
-    | undefined;
+      | Map<string, { otp: string; expiresAt: number }>
+      | undefined;
 }
 
 if (!globalThis.__emailOtpStore) {
@@ -22,13 +17,13 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as { email?: string };
     const cleanEmail = String(body.email || "")
-      .toLowerCase()
-      .trim();
+        .toLowerCase()
+        .trim();
 
     if (!cleanEmail || !cleanEmail.includes("@")) {
       return NextResponse.json(
-        { error: "Địa chỉ email không hợp lệ" },
-        { status: 400 },
+          { error: "Địa chỉ email không hợp lệ" },
+          { status: 400 },
       );
     }
 
@@ -39,18 +34,29 @@ export async function POST(req: Request) {
       expiresAt: Date.now() + 5 * 60 * 1000, // 5 mins
     });
 
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+
+    if (!smtpUser || !smtpPass) {
+      console.error("Missing SMTP_USER or SMTP_PASS environment variables");
+      return NextResponse.json(
+          { error: "Lỗi cấu hình máy chủ gửi email." },
+          { status: 500 },
+      );
+    }
+
     const transporter = nodemailer.createTransport({
       host: "smtp.gmail.com",
       port: 465,
       secure: true,
       auth: {
-        user: "hoangky.a3th.2k4@gmail.com",
-        pass: "wenq vedl jzki rcau",
+        user: smtpUser,
+        pass: smtpPass,
       },
     });
 
     await transporter.sendMail({
-      from: '"HTK E-Commerce" <hoangky.a3th.2k4@gmail.com>',
+      from: `"HTK E-Commerce" <${smtpUser}>`,
       to: cleanEmail,
       subject: `[HTK] Mã xác thực OTP cập nhật email: ${otp}`,
       html: `
@@ -76,8 +82,8 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("Error sending email OTP:", err);
     return NextResponse.json(
-      { error: "Không thể gửi email OTP. Vui lòng kiểm tra lại địa chỉ email." },
-      { status: 500 },
+        { error: "Không thể gửi email OTP. Vui lòng kiểm tra lại địa chỉ email." },
+        { status: 500 },
     );
   }
 }
