@@ -22,7 +22,7 @@ npm.cmd run build
 ```
 
 Node.js 25 có thể báo cảnh báo engine vì nhóm thống nhất Node 24.11.x. Không commit `.env.local`.
-
+    
 ## Luồng mẫu hiện có
 
 - `/`: trang điều hướng nền.
