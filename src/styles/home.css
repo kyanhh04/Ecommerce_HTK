@@ -1,0 +1,1061 @@
+/* ==========================================================================
+   HTK E-COMMERCE HOME PAGE - CLEAN VIETNAMESE MULTI-VENDOR SPECIFICATION
+   Tokens:
+   - Primary Teal: #0f766e
+   - Rust Price / Cart: #993c1d
+   - Card Border: #e2e8f0
+   - Page Background: #f8fafc
+   ========================================================================== */
+
+.craft-home-wrapper {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  width: 100%;
+}
+
+.craft-toast-notification {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #0f172a;
+  color: #ffffff;
+  padding: 10px 20px;
+  border-radius: 9999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  z-index: 100;
+  animation: toastFadeIn 0.25s ease-out;
+}
+
+@keyframes toastFadeIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   1. HERO CARD SECTION
+   -------------------------------------------------------------------------- */
+.craft-hero-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.craft-hero-slider-track-wrap {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.craft-hero-slider-track {
+  display: flex;
+  width: 100%;
+  transition: transform 0.55s cubic-bezier(0.25, 1, 0.5, 1);
+  will-change: transform;
+}
+
+.craft-hero-slide-item {
+  width: 100%;
+  min-width: 100%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.craft-hero-card {
+  position: relative;
+  background: #eaf7f2;
+  border-radius: 16px;
+  padding: 40px 68px;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 36px;
+  align-items: center;
+  border: 1px solid rgba(15, 118, 110, 0.14);
+  box-sizing: border-box;
+  min-height: 340px;
+}
+
+.craft-hero-nav-arrow {
+  position: absolute;
+  top: 50%;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(15, 118, 110, 0.2);
+  color: #0f766e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  z-index: 10;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease, visibility 0.25s ease, transform 0.25s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.craft-hero-nav-prev {
+  left: 14px;
+  transform: translateY(-50%) translateX(-10px);
+}
+
+.craft-hero-nav-next {
+  right: 14px;
+  transform: translateY(-50%) translateX(10px);
+}
+
+.craft-hero-wrapper:hover .craft-hero-nav-arrow {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.craft-hero-wrapper:hover .craft-hero-nav-prev {
+  transform: translateY(-50%) translateX(0);
+}
+
+.craft-hero-wrapper:hover .craft-hero-nav-next {
+  transform: translateY(-50%) translateX(0);
+}
+
+.craft-hero-nav-arrow:hover {
+  background: #0f766e;
+  color: #ffffff;
+  transform: translateY(-50%) scale(1.1) !important;
+}
+
+.craft-hero-dots {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+}
+
+.craft-hero-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: rgba(15, 118, 110, 0.25);
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.25s ease;
+}
+
+.craft-hero-dot.active {
+  width: 26px;
+  background: #0f766e;
+}
+
+.craft-hero-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.craft-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 118, 110, 0.25);
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f766e;
+  margin-bottom: 16px;
+}
+
+.badge-shield-icon {
+  color: #0f766e;
+}
+
+.craft-hero-heading {
+  font-size: 32px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+  margin: 0 0 14px;
+  letter-spacing: -0.02em;
+}
+
+.craft-hero-description {
+  font-size: 14px;
+  color: #334155;
+  line-height: 1.6;
+  margin: 0 0 26px;
+  max-width: 480px;
+}
+
+.craft-hero-action-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.craft-hero-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 24px;
+  background: #0f766e;
+  color: #ffffff;
+  border-radius: 9999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+
+.craft-hero-primary-btn:hover {
+  background: #115e59;
+  text-decoration: none;
+}
+
+.craft-hero-verify-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #475569;
+  font-weight: 500;
+}
+
+.craft-hero-media-wrap {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+.craft-hero-img {
+  width: 100%;
+  height: 250px;
+  object-fit: cover;
+  display: block;
+}
+
+.craft-hero-floating-card {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.floating-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.floating-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.floating-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.floating-chip {
+  padding: 4px 11px;
+  background: #e6f7f2;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 9999px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.floating-chip:hover {
+  background: #ccfbf1;
+  text-decoration: none;
+}
+
+/* --------------------------------------------------------------------------
+   2. FOUR TRUST BADGES GRID
+   -------------------------------------------------------------------------- */
+.craft-trust-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.trust-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.trust-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.trust-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 3px;
+}
+
+.trust-desc {
+  font-size: 12px;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* --------------------------------------------------------------------------
+   3. DANH MỤC NỔI BẬT
+   -------------------------------------------------------------------------- */
+.craft-categories-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.craft-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.craft-section-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.craft-section-link {
+  font-size: 12.5px;
+  color: #475569;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+
+.craft-section-link:hover {
+  color: #0f766e;
+  text-decoration: underline;
+}
+
+.craft-categories-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 12px;
+}
+
+.craft-category-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  text-decoration: none;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+}
+
+.craft-category-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  border-color: #0f766e;
+  text-decoration: none;
+}
+
+.craft-cat-icon-circle {
+  width: 52px;
+  height: 52px;
+  border-radius: 6px;
+  background: #f6f6f7;
+  border: 1px solid #e4e4e7;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #0f766e;
+}
+
+.craft-cat-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.craft-cat-initial {
+  font-size: 16px;
+  font-weight: 600;
+  color: #18181b;
+}
+
+.craft-cat-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.35;
+}
+
+/* --------------------------------------------------------------------------
+   FLASH SALE - GIÁ SỐC HÔM NAY (SALE ĐẬM)
+   -------------------------------------------------------------------------- */
+.craft-flash-sale-section {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.flash-sale-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.flash-sale-title-group {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.flash-sale-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #e5482d;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  margin: 0;
+  line-height: 1;
+}
+
+.flash-sale-countdown {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.countdown-label {
+  font-size: 12px;
+  color: #71717a;
+  font-weight: 500;
+  margin-right: 2px;
+}
+
+.countdown-box {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 5px;
+  background: #18181b;
+  color: #ffffff;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  place-items: center;
+}
+
+.countdown-sep {
+  font-weight: 800;
+  color: #18181b;
+  font-size: 13px;
+}
+
+.flash-sale-carousel-wrap {
+  position: relative;
+}
+
+.flash-sale-viewport {
+  overflow: hidden;
+  width: 100%;
+  padding: 6px 0 10px;
+  margin: -6px 0 -10px;
+}
+
+.flash-sale-track {
+  display: flex;
+  gap: 14px;
+  will-change: transform;
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flash-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  color: #18181b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+}
+
+.flash-nav-btn:hover {
+  background: #f6f6f7;
+  border-color: #18181b;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  transform: translateY(-50%) scale(1.06);
+}
+
+.flash-nav-btn:active {
+  transform: translateY(-50%) scale(0.95);
+}
+
+.flash-nav-btn:focus-visible {
+  outline: 2px solid #18181b;
+  outline-offset: 2px;
+}
+
+.flash-nav-prev {
+  left: -14px;
+}
+
+.flash-nav-next {
+  right: -14px;
+}
+
+.flash-sale-card {
+  flex: 0 0 calc((100% - 5 * 14px) / 6);
+  min-width: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  display: flex;
+  flex-direction: column;
+}
+
+.flash-sale-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+  border-color: #cbd5e1;
+}
+
+.flash-sale-card-link {
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.flash-sale-card-link:hover {
+  text-decoration: none;
+}
+
+.flash-sale-img-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #f8fafc;
+  overflow: hidden;
+}
+
+.flash-discount-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: #fee2e2;
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  z-index: 2;
+  font-variant-numeric: tabular-nums;
+}
+
+.flash-sale-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s;
+}
+
+.flash-sale-card:hover .flash-sale-img {
+  transform: scale(1.04);
+}
+
+.flash-sale-info {
+  padding: 10px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.flash-sale-price-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.flash-current-price {
+  font-size: 15px;
+  font-weight: 800;
+  color: #e5482d;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.flash-original-price {
+  font-size: 11px;
+  color: #94a3b8;
+  text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
+}
+
+.flash-product-name {
+  font-size: 12px;
+  color: #18181b;
+  font-weight: 500;
+  margin: 0;
+  line-height: 1.35;
+  height: 32px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.flash-progress-wrap {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  background: #fee2e2;
+  border-radius: 9999px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: auto;
+}
+
+.flash-progress-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #f87171 0%, #ef4444 100%);
+  border-radius: 9999px;
+  transition: width 0.3s ease;
+}
+
+.flash-progress-text {
+  position: relative;
+  z-index: 1;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffffff;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* --------------------------------------------------------------------------
+   4. SẢN PHẨM GỢI Ý HÔM NAY (GRID & CARDS)
+   -------------------------------------------------------------------------- */
+.craft-recommend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.craft-recommend-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.craft-section-subtitle {
+  font-size: 12.5px;
+  color: #64748b;
+  margin: 4px 0 0;
+}
+
+.recommend-filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.recommend-chip {
+  padding: 6px 16px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.recommend-chip.active {
+  background: #bbf7d0;
+  color: #065f46;
+  border-color: #86efac;
+}
+
+.craft-products-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.craft-product-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.craft-product-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+}
+
+.craft-card-top-link {
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.craft-card-top-link:hover {
+  text-decoration: none;
+}
+
+.craft-img-container {
+  position: relative;
+  width: 100%;
+  padding-top: 100%;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.craft-product-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.craft-img-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.craft-img-badge.specialty {
+  background: #ccfbf1;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+}
+
+.craft-img-badge.official {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.craft-card-info {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.craft-product-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 38px;
+}
+
+.craft-shop-location {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.craft-price-rating-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.price-group {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.current-price {
+  font-size: 16px;
+  font-weight: 800;
+  color: #993c1d;
+  font-variant-numeric: tabular-nums;
+}
+
+.original-price {
+  font-size: 11.5px;
+  color: #94a3b8;
+  text-decoration: line-through;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-sold-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.rating-score {
+  font-weight: 700;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-dot {
+  color: #cbd5e1;
+}
+
+.sold-number {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.craft-card-action {
+  padding: 0 14px 14px;
+}
+
+.craft-add-btn {
+  width: 100%;
+  padding: 8px;
+  background: #993c1d;
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.craft-add-btn:hover {
+  background: #7c2d12;
+}
+
+.craft-load-more-center {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.craft-load-more-btn {
+  padding: 10px 28px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.craft-load-more-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+/* --------------------------------------------------------------------------
+   RESPONSIVE DESIGN
+   -------------------------------------------------------------------------- */
+@media (max-width: 1080px) {
+  .craft-hero-card {
+    grid-template-columns: 1fr;
+    padding: 28px 24px;
+  }
+
+  .craft-categories-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .flash-sale-card {
+    flex: 0 0 calc((100% - 2 * 14px) / 3);
+  }
+
+  .craft-products-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .craft-trust-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .craft-hero-heading {
+    font-size: 24px;
+  }
+
+  .craft-categories-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .flash-sale-track {
+    gap: 12px;
+  }
+
+  .flash-sale-card {
+    flex: 0 0 calc((100% - 12px) / 2);
+  }
+
+  .flash-nav-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .flash-nav-prev {
+    left: -6px;
+  }
+
+  .flash-nav-next {
+    right: -6px;
+  }
+
+  .craft-products-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .craft-trust-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .craft-hero-nav-arrow {
+    opacity: 0.85;
+    visibility: visible;
+    pointer-events: auto;
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
+    transform: translateY(-50%) !important;
+  }
+
+  .craft-hero-nav-prev {
+    left: 8px;
+  }
+
+  .craft-hero-nav-next {
+    right: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .craft-hero-slider-track,
+  .flash-sale-track {
+    transition: none !important;
+  }
+
+  .craft-hero-nav-arrow,
+  .flash-nav-btn {
+    transition: none !important;
+  }
+}

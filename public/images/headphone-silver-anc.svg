@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
+  <defs>
+    <radialGradient id="bgWoodGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbeb" />
+      <stop offset="100%" stop-color="#fef3c7" />
+    </radialGradient>
+    <linearGradient id="silverBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="50%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#cbd5e1" />
+    </linearGradient>
+    <linearGradient id="silverPads" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f1f5f9" />
+      <stop offset="100%" stop-color="#e2e8f0" />
+    </linearGradient>
+    <linearGradient id="tableWood" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#d97706" opacity="0.15" />
+      <stop offset="100%" stop-color="#b45309" opacity="0.25" />
+    </linearGradient>
+  </defs>
+
+  <!-- Warm Wooden/Minimalist Background -->
+  <rect width="400" height="400" fill="url(#bgWoodGrad)" />
+  <rect y="280" width="400" height="120" fill="url(#tableWood)" />
+
+  <!-- Shadow under headphones -->
+  <ellipse cx="200" cy="330" rx="110" ry="20" fill="#78350f" opacity="0.2" filter="blur(6px)" />
+
+  <!-- Silver Headband Arch -->
+  <path d="M 125 210 C 125 105, 275 105, 275 210" fill="none" stroke="url(#silverBody)" stroke-width="24" stroke-linecap="round" />
+  <path d="M 140 160 C 160 135, 240 135, 260 160" fill="none" stroke="#f8fafc" stroke-width="16" stroke-linecap="round" />
+
+  <!-- Left Hinge & Metal Pivot -->
+  <rect x="116" y="195" width="18" height="28" rx="6" fill="#94a3b8" />
+  <path d="M 125 220 L 125 245" stroke="#cbd5e1" stroke-width="10" stroke-linecap="round" />
+
+  <!-- Right Hinge & Metal Pivot -->
+  <rect x="266" y="195" width="18" height="28" rx="6" fill="#94a3b8" />
+  <path d="M 275 220 L 275 245" stroke="#cbd5e1" stroke-width="10" stroke-linecap="round" />
+
+  <!-- Left Ear Cup (Silver & Plush Pad) -->
+  <ellipse cx="125" cy="265" rx="36" ry="52" fill="url(#silverBody)" transform="rotate(-10 125 265)" />
+  <ellipse cx="130" cy="265" rx="28" ry="44" fill="url(#silverPads)" transform="rotate(-10 130 265)" />
+  <circle cx="122" cy="265" r="14" fill="#cbd5e1" />
+  <circle cx="122" cy="265" r="5" fill="#94a3b8" />
+
+  <!-- Right Ear Cup (Silver & Plush Pad) -->
+  <ellipse cx="275" cy="265" rx="36" ry="52" fill="url(#silverBody)" transform="rotate(10 275 265)" />
+  <ellipse cx="270" cy="265" rx="28" ry="44" fill="url(#silverPads)" transform="rotate(10 270 265)" />
+  <circle cx="278" cy="265" r="14" fill="#cbd5e1" />
+  <circle cx="278" cy="265" r="5" fill="#94a3b8" />
+</svg>
+

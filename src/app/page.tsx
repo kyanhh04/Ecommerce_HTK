@@ -1,0 +1,71 @@
+import { cookies } from "next/headers";
+import {
+  getBanners,
+  getCategories,
+  getProducts,
+  getPublicShops,
+  getPublicSkuStocks,
+} from "@/features/catalog/data";
+import { mockBanners, mockCategories, mockProductPage } from "@/features/catalog/mock";
+import { HomeClientView } from "@/features/catalog/home-client-view";
+import { useMockData } from "@/lib/api/data-source";
+import "@/styles/home.css";
+
+export default async function HomePage() {
+  const cookieStore = await cookies();
+  const localeCookie = cookieStore.get("locale")?.value;
+  const initialLocale = localeCookie === "en" ? "en" : "vi";
+
+  const [categories, fullProductPage, banners, shops] = await Promise.all([
+    getCategories().catch(() => (useMockData ? mockCategories : [])),
+    getProducts(1, 100).catch(() =>
+      useMockData ? mockProductPage : { items: [], page: 1, pageSize: 20, total: 0 },
+    ),
+    getBanners(initialLocale).catch(() => (useMockData ? mockBanners : [])),
+    getPublicShops().catch(() => []),
+  ]);
+
+  const initialProducts = fullProductPage.items.slice(0, 20);
+  const initialFlashSaleProducts = fullProductPage.items.filter(
+    (p) => p.originalPriceVnd != null && p.originalPriceVnd > p.minPriceVnd,
+  );
+
+  // Aggregate real product count & representative thumbnail per DB category
+  const categoryProductCounts: Record<string, number> = {};
+  const categoryThumbnails: Record<string, string> = {};
+  for (const item of fullProductPage.items) {
+    if (!item.categoryId) continue;
+    categoryProductCounts[item.categoryId] =
+      (categoryProductCounts[item.categoryId] ?? 0) + 1;
+    if (!categoryThumbnails[item.categoryId] && item.imageUrls?.[0]) {
+      categoryThumbnails[item.categoryId] = item.imageUrls[0];
+    }
+  }
+
+  // Fetch real available stock from inventory-service for Flash Sale SKUs
+  const flashSkuIds = Array.from(
+    new Set(
+      initialFlashSaleProducts
+        .map((p) => p.defaultSkuId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const initialFlashStocks =
+    flashSkuIds.length > 0
+      ? await getPublicSkuStocks(flashSkuIds).catch(() => [])
+      : [];
+
+  return (
+    <HomeClientView
+      categoryProductCounts={categoryProductCounts}
+      categoryThumbnails={categoryThumbnails}
+      initialBanners={banners}
+      initialCategories={categories}
+      initialFlashSaleProducts={initialFlashSaleProducts}
+      initialFlashStocks={initialFlashStocks}
+      initialProducts={initialProducts}
+      initialShops={shops}
+      initialTotal={fullProductPage.total}
+    />
+  );
+}

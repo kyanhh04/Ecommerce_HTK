@@ -1,0 +1,39 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { SiteHeader } from "@/components/site-header";
+import { SiteFooter } from "@/components/site-footer";
+import { ChatbotWidget } from "@/components/chatbot-widget";
+import { generateThemeCss, getPublicTheme } from "@/features/user/theme";
+import { ThemeProvider } from "@/features/user/theme-provider";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "HTK · Sàn thương mại điện tử",
+  description: "Bộ khung giao diện cho sàn thương mại điện tử nhiều người bán HTK.",
+};
+
+export default async function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
+  const { theme } = await getPublicTheme();
+  const themeCss = generateThemeCss(theme.colors);
+
+  return (
+    <html lang="vi">
+      <head>
+        <style
+          id="dynamic-ui-theme"
+          dangerouslySetInnerHTML={{ __html: themeCss }}
+        />
+      </head>
+      <body>
+        <ThemeProvider initialTheme={theme}>
+          <SiteHeader />
+          <main className="site-main">{children}</main>
+          <SiteFooter />
+          <ChatbotWidget />
+        </ThemeProvider>
+      </body>
+    </html>
+  );
+}

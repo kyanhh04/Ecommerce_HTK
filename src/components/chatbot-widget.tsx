@@ -1,0 +1,669 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  deleteChatbotConversation,
+  getChatbotConversationDetail,
+  hasChatbotAuthSession,
+  listChatbotConversations,
+  sendChatbotMessage,
+} from "@/features/chatbot/chatbot-client";
+import type {
+  ChatConversationSummary,
+  ChatWidgetTurn,
+} from "@/features/chatbot/types";
+import { formatVnd } from "@/lib/format";
+import { GatewayError } from "@/lib/api/client";
+import { useI18n } from "@/lib/i18n/client";
+
+function renderFormattedText(text: string): React.ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={index}>{part}</React.Fragment>;
+  });
+}
+import "@/styles/chatbot-widget.css";
+
+const SUGGESTIONS_VI = [
+  "Cách theo dõi hành trình đơn hàng",
+  "Cộng dồn voucher và Freeship thế nào?",
+  "Tư vấn quà tặng tầm 500k",
+  "Tìm loa Bluetooth chống nước",
+  "Đổi trả 7 ngày và đồng kiểm COD",
+  "Hướng dẫn Seller tạo vận đơn & đối soát COD",
+];
+
+const SUGGESTIONS_EN = [
+  "How to track live order delivery",
+  "How to stack discount & Freeship vouchers",
+  "Gift ideas around 500k VND",
+  "Find waterproof Bluetooth speakers",
+  "7-day returns & COD inspection",
+  "Seller shipment booking & COD settlement",
+];
+
+function formatHistoryDate(iso: string, locale: "vi" | "en"): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(locale === "en" ? "en-US" : "vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+export function ChatbotWidget() {
+  const pathname = usePathname();
+  const { locale } = useI18n();
+  const tx = useCallback(
+    (vi: string, en: string) => (locale === "en" ? en : vi),
+    [locale],
+  );
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [inputValue, setInputValue] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [turns, setTurns] = useState<ChatWidgetTurn[]>([]);
+
+  const [historyList, setHistoryList] = useState<ChatConversationSummary[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const streamRef = useRef<HTMLDivElement>(null);
+  const turnSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen]);
+
+  const loadHistory = useCallback(async () => {
+    if (!hasChatbotAuthSession()) {
+      setHistoryList([]);
+      setHistoryError(null);
+      return;
+    }
+    setIsLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      const rows = await listChatbotConversations();
+      const enriched = await Promise.all(
+        rows.map(async (row) => {
+          try {
+            const detail = await getChatbotConversationDetail(row.id);
+            const firstMsg = detail.items[0]?.message;
+            return {
+              ...row,
+              previewText: firstMsg || undefined,
+            };
+          } catch {
+            return row;
+          }
+        }),
+      );
+      setHistoryList(enriched);
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error
+          ? err.message
+          : tx(
+              "Không thể tải lịch sử trò chuyện.",
+              "Unable to load chat history.",
+            ),
+      );
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, [tx]);
+
+  // Hide on /messages and /admin so it doesn't overlap chat composer or admin controls
+  if (pathname?.startsWith("/messages") || pathname?.startsWith("/admin")) {
+    return null;
+  }
+
+  const scrollStreamToBottom = () => {
+    requestAnimationFrame(() => {
+      const el = streamRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  };
+
+  const mapPageToTurns = (
+    items: { message: string; answer: ChatWidgetTurn["answer"]; createdAt: string }[],
+  ): ChatWidgetTurn[] => {
+    const mapped: ChatWidgetTurn[] = [];
+    for (const item of items) {
+      turnSeqRef.current += 1;
+      mapped.push({
+        id: `hu-${turnSeqRef.current}`,
+        role: "user",
+        text: item.message,
+        createdAt: item.createdAt,
+      });
+      if (item.answer) {
+        turnSeqRef.current += 1;
+        mapped.push({
+          id: item.answer.requestId || `hb-${turnSeqRef.current}`,
+          role: "assistant",
+          text: item.answer.answer,
+          createdAt: item.answer.asOf || item.createdAt,
+          answer: item.answer,
+        });
+      }
+    }
+    return mapped;
+  };
+
+  const handleOpenHistory = () => {
+    if (view === "history") {
+      setView("chat");
+      return;
+    }
+    setView("history");
+    void loadHistory();
+  };
+
+  const handleSelectConversation = async (convId: string) => {
+    setView("chat");
+    setIsLoadingMore(true);
+    try {
+      const page = await getChatbotConversationDetail(convId);
+      setConversationId(convId);
+      setNextCursor(page.nextCursor);
+      setTurns(mapPageToTurns(page.items));
+      scrollStreamToBottom();
+    } catch (err) {
+      turnSeqRef.current += 1;
+      setTurns([
+        {
+          id: `e-${turnSeqRef.current}`,
+          role: "assistant",
+          text:
+            err instanceof Error
+              ? err.message
+              : tx(
+                  "Không thể mở cuộc trò chuyện này.",
+                  "Unable to open this conversation.",
+                ),
+          createdAt: "",
+          isError: true,
+        },
+      ]);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  const handleLoadOlderTurns = async () => {
+    if (!conversationId || nextCursor === null || isLoadingMore) return;
+    setIsLoadingMore(true);
+    try {
+      const older = await getChatbotConversationDetail(
+        conversationId,
+        nextCursor,
+      );
+      setNextCursor(older.nextCursor);
+      setTurns((prev) => [...mapPageToTurns(older.items), ...prev]);
+    } catch {
+      // keep existing turns on transient failure
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  const handleDeleteConversation = async (convId: string) => {
+    if (deletingId) return;
+    setDeletingId(convId);
+    try {
+      await deleteChatbotConversation(convId);
+      setHistoryList((prev) => prev.filter((item) => item.id !== convId));
+      if (conversationId === convId) {
+        setConversationId(null);
+        setNextCursor(null);
+        setTurns([]);
+      }
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể xóa hội thoại.", "Unable to delete conversation."),
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleSend = async (overrideText?: string) => {
+    const text = (overrideText ?? inputValue).trim();
+    if (!text || isSending) return;
+
+    turnSeqRef.current += 1;
+    const userTurn: ChatWidgetTurn = {
+      id: `u-${turnSeqRef.current}`,
+      role: "user",
+      text,
+      createdAt: "",
+    };
+
+    setView("chat");
+    setTurns((prev) => [...prev, userTurn]);
+    setInputValue("");
+    setIsSending(true);
+    scrollStreamToBottom();
+
+    try {
+      const answer = await sendChatbotMessage({
+        message: text,
+        mode: "auto",
+        conversationId,
+        pathname: pathname ?? undefined,
+      });
+
+      if (answer.conversationId) {
+        setConversationId(answer.conversationId);
+      }
+
+      turnSeqRef.current += 1;
+      const botTurn: ChatWidgetTurn = {
+        id: answer.requestId || `b-${turnSeqRef.current}`,
+        role: "assistant",
+        text: answer.answer,
+        createdAt: answer.asOf || "",
+        answer,
+      };
+      setTurns((prev) => [...prev, botTurn]);
+      scrollStreamToBottom();
+    } catch (err) {
+      const message =
+        err instanceof GatewayError && err.code === "CHATBOT_SENSITIVE_INPUT"
+          ? tx(
+              "Hãy bỏ mật khẩu, mã OTP, token hoặc khóa bí mật khỏi tin nhắn rồi gửi lại.",
+              "Remove passwords, OTP codes, tokens, or secret keys from your message before sending it again.",
+            )
+          : err instanceof Error
+            ? err.message
+            : tx(
+                "Trợ lý AI tạm thời không phản hồi. Vui lòng thử lại sau.",
+                "AI assistant is temporarily unavailable. Please try again.",
+              );
+      turnSeqRef.current += 1;
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `e-${turnSeqRef.current}`,
+          role: "assistant",
+          text: message,
+          createdAt: "",
+          isError: true,
+        },
+      ]);
+      scrollStreamToBottom();
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleReset = () => {
+    setConversationId(null);
+    setNextCursor(null);
+    setTurns([]);
+    setView("chat");
+  };
+
+  const suggestions = locale === "en" ? SUGGESTIONS_EN : SUGGESTIONS_VI;
+  const isLoggedIn = hasChatbotAuthSession();
+
+  return (
+    <>
+      {isOpen && (
+        <section
+          aria-label={tx("Trợ lý mua sắm AI", "AI Shopping Assistant")}
+          className="ai-chat-panel"
+        >
+          <header className="ai-chat-head">
+            <div>
+              <div className="ai-chat-head-title">
+                {tx("Trợ lý AI · HTK", "HTK AI Assistant")}
+              </div>
+              <div className="ai-chat-head-sub">
+                {view === "history"
+                  ? tx("Lịch sử trò chuyện đã lưu", "Saved chat history")
+                  : tx(
+                      "Tư vấn mua sắm, chọn size & chính sách sàn",
+                      "Shopping advice, size guide & platform policies",
+                    )}
+              </div>
+            </div>
+            <div className="ai-chat-head-actions">
+              <button
+                className="ai-chat-icon-btn"
+                onClick={handleOpenHistory}
+                title={tx("Xem lịch sử trò chuyện", "View chat history")}
+                type="button"
+              >
+                {view === "history"
+                  ? tx("Quay lại", "Back")
+                  : tx("Lịch sử", "History")}
+              </button>
+              <button
+                className="ai-chat-icon-btn"
+                onClick={handleReset}
+                title={tx("Tạo hội thoại mới", "New conversation")}
+                type="button"
+              >
+                {tx("Mới", "New")}
+              </button>
+              <button
+                aria-label={tx("Đóng trợ lý AI", "Close AI assistant")}
+                className="ai-chat-icon-btn"
+                onClick={() => setIsOpen(false)}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="16"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                  viewBox="0 0 24 24"
+                  width="16"
+                >
+                  <line x1="18" x2="6" y1="6" y2="18" />
+                  <line x1="6" x2="18" y1="6" y2="18" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          {view === "history" ? (
+            <div className="ai-chat-history-list">
+              {!isLoggedIn ? (
+                <div className="ai-chat-history-empty">
+                  <p style={{ margin: 0 }}>
+                    {tx(
+                      "Vui lòng đăng nhập để lưu và xem lại lịch sử trò chuyện với Trợ lý AI.",
+                      "Please sign in to save and review your AI chat history.",
+                    )}
+                  </p>
+                  <Link
+                    className="ai-chat-send"
+                    href="/login"
+                    onClick={() => setIsOpen(false)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      textDecoration: "none",
+                    }}
+                  >
+                    {tx("Đăng nhập", "Sign in")}
+                  </Link>
+                </div>
+              ) : isLoadingHistory ? (
+                <>
+                  <div className="ai-chat-skeleton" />
+                  <div className="ai-chat-skeleton" />
+                  <div className="ai-chat-skeleton" />
+                </>
+              ) : historyError ? (
+                <div className="ai-chat-history-empty">
+                  <p style={{ margin: 0 }}>{historyError}</p>
+                  <button
+                    className="ai-chat-history-del"
+                    onClick={() => void loadHistory()}
+                    type="button"
+                  >
+                    {tx("Thử lại", "Retry")}
+                  </button>
+                </div>
+              ) : historyList.length === 0 ? (
+                <div className="ai-chat-history-empty">
+                  <p style={{ margin: 0 }}>
+                    {tx(
+                      "Chưa có cuộc trò chuyện nào được lưu.",
+                      "No saved conversations yet.",
+                    )}
+                  </p>
+                  <button
+                    className="ai-chat-send"
+                    onClick={handleReset}
+                    type="button"
+                  >
+                    {tx("Bắt đầu hỏi ngay", "Start chatting")}
+                  </button>
+                </div>
+              ) : (
+                historyList.map((item) => (
+                  <div
+                    className={`ai-chat-history-item ${
+                      conversationId === item.id ? "is-active" : ""
+                    }`}
+                    key={item.id}
+                  >
+                    <button
+                      className="ai-chat-history-open"
+                      onClick={() => void handleSelectConversation(item.id)}
+                      type="button"
+                    >
+                      <div className="ai-chat-history-title">
+                        {item.previewText ||
+                          tx(
+                            `Phiên trò chuyện #${item.id.slice(0, 6)}`,
+                            `Conversation #${item.id.slice(0, 6)}`,
+                          )}
+                      </div>
+                      <div className="ai-chat-history-meta">
+                        {formatHistoryDate(item.createdAt, locale)}
+                      </div>
+                    </button>
+                    <button
+                      aria-label={tx("Xóa hội thoại", "Delete conversation")}
+                      className="ai-chat-history-del"
+                      disabled={deletingId === item.id}
+                      onClick={() => void handleDeleteConversation(item.id)}
+                      type="button"
+                    >
+                      {deletingId === item.id
+                        ? tx("Đang xóa...", "Deleting...")
+                        : tx("Xóa", "Delete")}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="ai-chat-stream" ref={streamRef}>
+                {nextCursor !== null && (
+                  <button
+                    className="ai-chat-load-more"
+                    disabled={isLoadingMore}
+                    onClick={() => void handleLoadOlderTurns()}
+                    type="button"
+                  >
+                    {isLoadingMore
+                      ? tx("Đang tải...", "Loading...")
+                      : tx("Xem tin nhắn cũ hơn", "Load older messages")}
+                  </button>
+                )}
+
+                {turns.length === 0 ? (
+                  <div className="ai-chat-turn is-assistant">
+                    <div className="ai-chat-bubble">
+                      {tx(
+                        "Xin chào! Mình có thể gợi ý sản phẩm theo nhu cầu và ngân sách, tư vấn chọn size, hoặc giải đáp chính sách đổi trả, vận chuyển, mã giảm giá và mở gian hàng trên HTK.",
+                        "Hello! I can suggest products by need and budget, help with sizing, or answer questions about returns, shipping, vouchers, and opening a shop on HTK.",
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  turns.map((turn) => (
+                    <div
+                      className={`ai-chat-turn ${
+                        turn.role === "user" ? "is-user" : "is-assistant"
+                      } ${turn.isError ? "is-error" : ""}`}
+                      key={turn.id}
+                    >
+                      <div className="ai-chat-bubble">
+                        {renderFormattedText(turn.text)}
+                      </div>
+
+                      {turn.answer?.products &&
+                        turn.answer.products.length > 0 && (
+                          <div className="ai-chat-products">
+                            {turn.answer.products.map((product) => (
+                              <Link
+                                className="ai-chat-product-card"
+                                href={`/products/${product.productId}`}
+                                key={product.productId}
+                                onClick={() => setIsOpen(false)}
+                              >
+                                <span className="ai-chat-product-name">
+                                  {product.name}
+                                </span>
+                                <span className="ai-chat-product-price">
+                                  {formatVnd(product.minPriceVnd)}
+                                </span>
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+
+                      {turn.answer?.sources &&
+                        turn.answer.sources.length > 0 && (
+                          <div className="ai-chat-sources">
+                            {turn.answer.sources.map((source) => (
+                              <span
+                                className="ai-chat-source-chip"
+                                key={source.key}
+                              >
+                                {source.title}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                    </div>
+                  ))
+                )}
+
+                {isSending && (
+                  <div className="ai-chat-turn is-assistant">
+                    <div className="ai-chat-bubble">
+                      {tx(
+                        "Đang tra cứu thông tin...",
+                        "Looking up information...",
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {turns.length === 0 && (
+                <div className="ai-chat-quick">
+                  {suggestions.map((item) => (
+                    <button
+                      className="ai-chat-chip"
+                      key={item}
+                      onClick={() => void handleSend(item)}
+                      type="button"
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                className="ai-chat-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSend();
+                }}
+              >
+                <input
+                  aria-label={tx(
+                    "Nhập câu hỏi cho trợ lý AI",
+                    "Ask AI assistant",
+                  )}
+                  className="ai-chat-input"
+                  onChange={(e) => setInputValue(e.target.value)}
+                  placeholder={tx(
+                    "Hỏi sản phẩm, quà tặng, chọn size, đổi trả...",
+                    "Ask about products, gifts, sizing, returns...",
+                  )}
+                  type="text"
+                  value={inputValue}
+                />
+                <button
+                  className="ai-chat-send"
+                  disabled={isSending || !inputValue.trim()}
+                  type="submit"
+                >
+                  {tx("Gửi", "Send")}
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      )}
+
+      <button
+        aria-expanded={isOpen}
+        aria-label={tx("Mở trợ lý AI", "Open AI assistant")}
+        className="ai-chat-fab"
+        onClick={() => setIsOpen((prev) => !prev)}
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          fill="none"
+          height="18"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.5"
+          viewBox="0 0 24 24"
+          width="18"
+        >
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>{tx("Trợ lý AI", "AI Assistant")}</span>
+      </button>
+    </>
+  );
+}

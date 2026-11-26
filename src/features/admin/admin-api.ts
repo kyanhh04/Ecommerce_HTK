@@ -1,0 +1,558 @@
+import { getStoredSession } from "@/features/user/auth-client";
+import type { ThemeColors } from "@/features/user/types";
+import { gatewayRequest } from "@/lib/api/client";
+import type {
+  AdminBannerInput,
+  AdminCategory,
+  AdminI18nHistoryEntry,
+  AdminI18nMessage,
+  AdminPaymentTransaction,
+  AdminPaymentTransactionsResponse,
+  AdminSettlementPosition,
+  AdminSettlementReceipt,
+  AdminShop,
+  AdminShopAuditLog,
+  AdminShopDetail,
+  AdminTheme,
+  AdminThemeRevision,
+  AdminUser,
+  AdminUserDetail,
+  AdminVoucher,
+  AdminVoucherListResponse,
+  BanUserDto,
+  CreateAdminVoucherInput,
+  CreateCategoryDto,
+  PaginatedShopsResponse,
+  PaginatedUsersResponse,
+  QueryShopsParams,
+  QueryUsersParams,
+  UpdateCategoryDto,
+  UpdateUserRoleDto,
+  Banner,
+} from "./types";
+
+type ApiAdminUser = Omit<AdminUser, "phoneNumber"> & {
+  phone?: string | null;
+};
+
+type ApiAdminShop = Omit<AdminShop, "userId" | "phoneNumber"> & {
+  ownerId: string;
+  phone?: string | null;
+};
+
+function getAdminToken(): string {
+  const token = getStoredSession()?.tokens?.accessToken;
+  if (!token) throw new Error("Vui lòng đăng nhập bằng tài khoản quản trị.");
+  return token;
+}
+
+function adminRequest<T>(
+  path: `/v1/${string}`,
+  options: RequestInit = {},
+): Promise<T> {
+  return gatewayRequest<T>(path, {
+    ...options,
+    accessToken: getAdminToken(),
+  });
+}
+
+function normalizeAdminUser(user: ApiAdminUser): AdminUser {
+  return { ...user, phoneNumber: user.phone ?? null };
+}
+
+function normalizeAdminShop(shop: ApiAdminShop): AdminShop {
+  return {
+    ...shop,
+    userId: shop.ownerId,
+    phoneNumber: shop.phone ?? null,
+  };
+}
+
+function queryString(params: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const value = query.toString();
+  return value ? `?${value}` : "";
+}
+
+export async function adminGetUsers(
+  params: QueryUsersParams = {},
+): Promise<PaginatedUsersResponse> {
+  const response = await adminRequest<{
+    data: ApiAdminUser[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(
+    `/v1/admin/users${queryString({
+      search: params.search,
+      role: params.role,
+      status: params.status,
+      page: params.page,
+      limit: params.limit,
+      sortBy: params.sortBy,
+      sortOrder: params.sortOrder,
+    })}`,
+  );
+  return {
+    items: response.data.map(normalizeAdminUser),
+    meta: {
+      page: response.page,
+      limit: response.limit,
+      total: response.total,
+      totalPages: response.totalPages,
+    },
+  };
+}
+
+export async function adminGetUserById(
+  userId: string,
+): Promise<AdminUserDetail> {
+  const response = await adminRequest<
+    ApiAdminUser & {
+      addresses: Array<{
+        id: string;
+        receiverName: string;
+        phone: string;
+        streetAddress: string;
+        ward: string;
+        district: string;
+        province: string;
+        isDefault: boolean;
+      }>;
+      oauthAccounts: Array<{
+        provider: string;
+        providerEmail?: string | null;
+        createdAt: string;
+      }>;
+    }
+  >(`/v1/admin/users/${encodeURIComponent(userId)}`);
+  return {
+    ...normalizeAdminUser(response),
+    addresses: response.addresses.map((address) => ({
+      id: address.id,
+      recipientName: address.receiverName,
+      phoneNumber: address.phone,
+      street: address.streetAddress,
+      ward: address.ward,
+      district: address.district,
+      city: address.province,
+      isDefault: address.isDefault,
+    })),
+    oauthAccounts: response.oauthAccounts.map((account) => ({
+      provider: account.provider,
+      providerEmail: account.providerEmail,
+      createdAt: account.createdAt,
+    })),
+  };
+}
+
+export async function adminBanUser(
+  userId: string,
+  dto: BanUserDto,
+): Promise<{ id: string; status: AdminUser["status"] }> {
+  const response = await adminRequest<{
+    userId: string;
+    status: AdminUser["status"];
+  }>(`/v1/admin/users/${encodeURIComponent(userId)}/ban`, {
+    method: "PATCH",
+    body: JSON.stringify(dto),
+  });
+  return { id: response.userId, status: response.status };
+}
+
+export async function adminUnbanUser(
+  userId: string,
+): Promise<{ id: string; status: AdminUser["status"] }> {
+  const response = await adminRequest<{
+    userId: string;
+    status: AdminUser["status"];
+  }>(`/v1/admin/users/${encodeURIComponent(userId)}/unban`, {
+    method: "PATCH",
+  });
+  return { id: response.userId, status: response.status };
+}
+
+export async function adminUpdateUserRole(
+  userId: string,
+  dto: UpdateUserRoleDto,
+): Promise<AdminUser> {
+  const response = await adminRequest<ApiAdminUser>(
+    `/v1/admin/users/${encodeURIComponent(userId)}/role`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(dto),
+    },
+  );
+  return normalizeAdminUser(response);
+}
+
+export async function adminGetShops(
+  params: QueryShopsParams = {},
+): Promise<PaginatedShopsResponse> {
+  const response = await adminRequest<{
+    data: ApiAdminShop[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(
+    `/v1/admin/shops${queryString({
+      search: params.search,
+      status: params.status,
+      page: params.page,
+      limit: params.limit,
+      sortBy: params.sortBy,
+      sortOrder: params.sortOrder,
+    })}`,
+  );
+  return {
+    items: response.data.map(normalizeAdminShop),
+    meta: {
+      page: response.page,
+      limit: response.limit,
+      total: response.total,
+      totalPages: response.totalPages,
+    },
+  };
+}
+
+export async function adminGetShopById(
+  shopId: string,
+): Promise<AdminShopDetail> {
+  const response = await adminRequest<
+    ApiAdminShop & { auditLogs?: AdminShopAuditLog[] }
+  >(`/v1/admin/shops/${encodeURIComponent(shopId)}`);
+  return {
+    ...normalizeAdminShop(response),
+    auditLogs: response.auditLogs,
+  };
+}
+
+export async function adminApproveShop(shopId: string): Promise<AdminShop> {
+  const response = await adminRequest<{ shop: ApiAdminShop }>(
+    `/v1/admin/shops/${encodeURIComponent(shopId)}/approve`,
+    { method: "PATCH" },
+  );
+  return normalizeAdminShop(response.shop);
+}
+
+export async function adminSuspendShop(shopId: string): Promise<AdminShop> {
+  const response = await adminRequest<{ shop: ApiAdminShop }>(
+    `/v1/admin/shops/${encodeURIComponent(shopId)}/suspend`,
+    { method: "PATCH" },
+  );
+  return normalizeAdminShop(response.shop);
+}
+
+export async function adminRestoreShop(shopId: string): Promise<AdminShop> {
+  const response = await adminRequest<{ shop: ApiAdminShop }>(
+    `/v1/admin/shops/${encodeURIComponent(shopId)}/restore`,
+    { method: "POST" },
+  );
+  return normalizeAdminShop(response.shop);
+}
+
+export function adminGetShopAuditLogs(
+  shopId: string,
+): Promise<AdminShopAuditLog[]> {
+  return adminRequest(
+    `/v1/admin/shops/${encodeURIComponent(shopId)}/audit-logs`,
+  );
+}
+
+export async function adminGetCategories(): Promise<AdminCategory[]> {
+  const response = await adminRequest<{ items: AdminCategory[] }>(
+    "/v1/admin/categories",
+  );
+  return response.items;
+}
+
+export function adminCreateCategory(
+  dto: CreateCategoryDto,
+): Promise<AdminCategory> {
+  return adminRequest("/v1/admin/categories", {
+    method: "POST",
+    body: JSON.stringify(dto),
+  });
+}
+
+export function adminUpdateCategory(
+  categoryId: string,
+  dto: UpdateCategoryDto,
+): Promise<AdminCategory> {
+  return adminRequest(
+    `/v1/admin/categories/${encodeURIComponent(categoryId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(dto),
+    },
+  );
+}
+
+export function adminGetTheme(): Promise<AdminTheme> {
+  return adminRequest("/v1/admin/theme");
+}
+
+export function adminUpdateTheme(
+  colors: Partial<ThemeColors>,
+): Promise<AdminTheme> {
+  return adminRequest("/v1/admin/theme", {
+    method: "PATCH",
+    body: JSON.stringify({ colors }),
+  });
+}
+
+export function adminResetTheme(): Promise<AdminTheme> {
+  return adminRequest("/v1/admin/theme/reset", { method: "POST" });
+}
+
+export async function adminGetThemeHistory(): Promise<AdminThemeRevision[]> {
+  const response = await adminRequest<{ items: AdminThemeRevision[] }>(
+    "/v1/admin/theme/history",
+  );
+  return response.items;
+}
+
+export async function adminGetI18nMessages(): Promise<AdminI18nMessage[]> {
+  const response = await adminRequest<{ items: AdminI18nMessage[] }>(
+    "/v1/admin/i18n/messages",
+  );
+  return response.items;
+}
+
+export function adminUpdateI18nMessage(
+  key: string,
+  locale: string,
+  value: string,
+): Promise<AdminI18nMessage> {
+  return adminRequest(
+    `/v1/admin/i18n/messages/${encodeURIComponent(key)}/${encodeURIComponent(locale)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ value }),
+    },
+  );
+}
+
+export function adminResetI18nMessage(
+  key: string,
+  locale: string,
+): Promise<AdminI18nMessage> {
+  return adminRequest(
+    `/v1/admin/i18n/messages/${encodeURIComponent(key)}/${encodeURIComponent(locale)}/reset`,
+    { method: "POST" },
+  );
+}
+
+export async function adminGetI18nMessageHistory(
+  key: string,
+): Promise<AdminI18nHistoryEntry[]> {
+  const response = await adminRequest<{ items: AdminI18nHistoryEntry[] }>(
+    `/v1/admin/i18n/messages/${encodeURIComponent(key)}/history`,
+  );
+  return response.items;
+}
+
+export function adminGetBanners(): Promise<{ items: Banner[] }> {
+  return adminRequest("/v1/admin/banners");
+}
+
+export function adminCreateBanner(data: AdminBannerInput): Promise<Banner> {
+  return adminRequest("/v1/admin/banners", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function adminUpdateBanner(
+  id: string,
+  data: Partial<AdminBannerInput>,
+): Promise<Banner> {
+  return adminRequest(`/v1/admin/banners/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+export function adminDeleteBanner(id: string): Promise<{ success: boolean }> {
+  return adminRequest(`/v1/admin/banners/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function adminUploadMedia(file: File): Promise<string> {
+  const response = await fetch("/v1/media/upload?folder=banners", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${getAdminToken()}` },
+    body: (() => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return formData;
+    })(),
+  });
+  const result = (await response.json().catch(() => null)) as
+    | { url?: unknown; message?: string }
+    | null;
+  if (!response.ok) {
+    throw new Error(result?.message ?? "Tải ảnh lên thất bại.");
+  }
+  if (typeof result?.url !== "string" || !result.url) {
+    throw new Error("API tải ảnh trả về dữ liệu không hợp lệ.");
+  }
+  return result.url;
+}
+
+// ---------------------------------------------------------------------------
+// VOUCHER & PROMOTION ADMIN
+// ---------------------------------------------------------------------------
+export function adminGetPlatformVouchers(
+  page = 1,
+  pageSize = 20,
+): Promise<AdminVoucherListResponse> {
+  return adminRequest<AdminVoucherListResponse>(
+    `/v1/admin/vouchers?${queryString({ page, pageSize })}`,
+  );
+}
+
+export function adminCreateVoucher(
+  input: CreateAdminVoucherInput,
+): Promise<AdminVoucher> {
+  return adminRequest<AdminVoucher>("/v1/admin/vouchers", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify(input),
+  });
+}
+
+export function adminTransitionVoucher(
+  voucherId: string,
+  expectedVersion: number,
+  status: "ACTIVE" | "PAUSED" | "ARCHIVED",
+): Promise<AdminVoucher> {
+  return adminRequest<AdminVoucher>(
+    `/v1/admin/vouchers/${encodeURIComponent(voucherId)}/transitions`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ expectedVersion, status }),
+    },
+  );
+}
+
+export function adminGetShopVouchers(
+  page = 1,
+  pageSize = 20,
+  shopId?: string,
+): Promise<AdminVoucherListResponse> {
+  return adminRequest<AdminVoucherListResponse>(
+    `/v1/admin/shop-vouchers?${queryString({ page, pageSize, shopId })}`,
+  );
+}
+
+export function adminSuspendShopVoucher(
+  voucherId: string,
+  expectedVersion: number,
+  blocked: boolean,
+  reason: string,
+): Promise<AdminVoucher> {
+  return adminRequest<AdminVoucher>(
+    `/v1/admin/shop-vouchers/${encodeURIComponent(voucherId)}/suspension`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ expectedVersion, blocked, reason }),
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// PAYMENT TRANSACTIONS & SETTLEMENT RECONCILIATION
+// ---------------------------------------------------------------------------
+export function adminGetTransactions(params: {
+  page?: number;
+  pageSize?: number;
+  status?: string;
+  method?: string;
+} = {}): Promise<AdminPaymentTransactionsResponse> {
+  return adminRequest<AdminPaymentTransactionsResponse>(
+    `/v1/admin/settlements/transactions?${queryString(params)}`,
+  );
+}
+
+export function adminGetTransactionDetail(
+  transactionId: string,
+): Promise<AdminPaymentTransaction> {
+  return adminRequest<AdminPaymentTransaction>(
+    `/v1/admin/settlements/transactions/${encodeURIComponent(transactionId)}`,
+  );
+}
+
+export function adminGetSettlementReceipts(
+  page = 1,
+  pageSize = 20,
+): Promise<{ items: AdminSettlementReceipt[]; page: number; pageSize: number }> {
+  return adminRequest<{
+    items: AdminSettlementReceipt[];
+    page: number;
+    pageSize: number;
+  }>(`/v1/admin/settlements/receipts?${queryString({ page, pageSize })}`);
+}
+
+export function adminGetSettlementPositions(params: {
+  page?: number;
+  pageSize?: number;
+  state?: string;
+} = {}): Promise<{
+  total: number;
+  page: number;
+  pageSize: number;
+  items: AdminSettlementPosition[];
+}> {
+  return adminRequest(
+    `/v1/admin/settlements/positions?${queryString(params)}`,
+  );
+}
+
+export function adminGetSettlementShopOrder(
+  shopOrderId: string,
+): Promise<AdminSettlementPosition> {
+  return adminRequest<AdminSettlementPosition>(
+    `/v1/admin/settlements/shop-orders/${encodeURIComponent(shopOrderId)}`,
+  );
+}
+
+export function adminCreateSettlementReceipt(input: {
+  kind: "CARRIER" | "PROVIDER" | "TREASURY" | "SHOP";
+  provider: string;
+  sourceAccountKey: string;
+  bankAccountKey: string;
+  reference: string;
+  amountVnd: number;
+  evidenceRef: string;
+  receivedAt: string;
+}): Promise<{ receiptId: string }> {
+  return adminRequest<{ receiptId: string }>("/v1/admin/settlements/receipts", {
+    method: "POST",
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: JSON.stringify({ ...input, currency: "VND" }),
+  });
+}
+
+export function adminSettlementShopOrderAction(
+  shopOrderId: string,
+  action: "hold" | "approve-payout" | "record-payout" | "reconcile",
+  body: Record<string, unknown>,
+): Promise<AdminSettlementPosition> {
+  return adminRequest<AdminSettlementPosition>(
+    `/v1/admin/settlements/shop-orders/${encodeURIComponent(shopOrderId)}/${action}`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(body),
+    },
+  );
+}

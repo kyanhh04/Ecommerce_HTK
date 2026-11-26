@@ -1,0 +1,121 @@
+{
+  "planHash": "8f2030912fcef85e0908d584a42ff735b8e2d1fccc6b51808f4904cd56efc637",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-11-20T09:05:37.9806063Z",
+  "retryCount": 1,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "typecheck",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 2,
+        "outputSample": "\r\n\u003E graduation-project-frontend@0.1.0 typecheck\r\n\u003E tsc --noEmit\r\n\r\nsrc/app/seller/register/page.tsx(29,10): error TS2305: Module \u0027\u0022@/lib/format\u0022\u0027 has no exported member \u0027slugify\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(28,10): error TS2305: Module \u0027\u0022@/lib/api/client\u0022\u0027 has no exported member \u0027authFetch\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(455,11): error TS2353: Object literal may only specify known properties, and \u0027hasPassword\u0027 does not exist in type \u0027User\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(458,30): error TS2339: Property \u0027hasPassword\u0027 does not exist on type \u0027User\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(948,13): error TS2554: Expected 3 arguments, but got 2.\r\nsrc/features/account/account-dashboard-view.tsx(965,33): error TS2339: Property \u0027paymentId\u0027 does not exist on type \u0027CheckoutReview\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(965,54): error TS2339: Property \u0027payment\u0027 does not exist on type \u0027CheckoutReview\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(976,18): error TS2339: Property \u0027paymentProvider\u0027 does not exist on type \u0027CheckoutReview\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(1130,36): error TS2339: Property \u0027hasPassword\u0027 does not exist on type \u0027User\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(1570,38): error TS2339: Property \u0027shopName\u0027 does not exist on type \u0027ShopOrderSummary\u0027.\r\nsrc/features/account/account-dashboard-view.tsx(1573,44): error TS2339: Property \u0027shopName\u0027 does not exist on type \u0027ShopOrderSummary\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(24,3): error TS2305: Module \u0027\u0022@/features/catalog/data\u0022\u0027 has no exported member \u0027getProductReviewEligibility\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(25,3): error TS2305: Module \u0027\u0022@/features/catalog/data\u0022\u0027 has no exported member \u0027getProductReviews\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(26,3): error TS2305: Module \u0027\u0022@/features/catalog/data\u0022\u0027 has no exported member \u0027getPublicSkuStocks\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(27,3): error TS2305: Module \u0027\u0022@/features/catalog/data\u0022\u0027 has no exported member \u0027submitProductReview\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(32,8): error TS2305: Module \u0027\u0022@/features/catalog/types\u0022\u0027 has no exported member \u0027ProductReviewItem\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(33,8): error TS2724: \u0027\u0022@/features/catalog/types\u0022\u0027 has no exported member named \u0027ProductReviewSummary\u0027. Did you mean \u0027ProductSummary\u0027?\r\nsrc/features/catalog/product-detail-view.tsx(35,8): error TS2305: Module \u0027\u0022@/features/catalog/types\u0022\u0027 has no exported member \u0027PublicSkuStock\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(36,8): error TS2305: Module \u0027\u0022@/features/catalog/types\u0022\u0027 has no exported member \u0027ReviewEligibility\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(38,21): error TS2305: Module \u0027\u0022@/features/order/cart-client\u0022\u0027 has no exported member \u0027pickDefaultSku\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(157,25): error TS2339: Property \u0027favoriteCount\u0027 does not exist on type \u0027Product\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(249,18): error TS7006: Parameter \u0027elig\u0027 implicitly has an \u0027any\u0027 type.\r\nsrc/features/catalog/product-detail-view.tsx(307,16): error TS2339: Property \u0027originalPriceVnd\u0027 does not exist on type \u0027Sku\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(307,46): error TS2339: Property \u0027originalPriceVnd\u0027 does not exist on type \u0027Sku\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(308,19): error TS2339: Property \u0027originalPriceVnd\u0027 does not exist on type \u0027Sku\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(329,21): error TS2339: Property \u0027ratingAvg\u0027 does not exist on type \u0027Product\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(409,7): error TS2353: Object literal may only specify known properties, and \u0027shopSlug\u0027 does not exist in type \u0027Partial\u003CRichCartItem\u003E\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(409,44): error TS2339: Property \u0027slug\u0027 does not exist on type \u0027{ name: string; tag: string; location?: string | undefined; }\u0027.\r\nsrc/features/catalog/product-detail-view.tsx(413,27): error TS2339: Property \u0027logoUrl\u0027 does not exist on t\n\u2026[truncated]",
+        "durationMs": 4592
+      },
+      {
+        "name": "lint",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E graduation-project-frontend@0.1.0 lint\r\n\u003E eslint .\r\n\r\n\r\nF:\\Project\\Do-an-San-TMDT\\Graduation-project\\src\\features\\order\\product-add-to-cart-button.tsx\r\n  45:3  warning  \u0027defaultPriceVnd\u0027 is defined but never used  @typescript-eslint/no-unused-vars\r\n\r\n\u2716 1 problem (0 errors, 1 warning)\r\n\r\n",
+        "durationMs": 22351
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 0,
+        "outputSample": "\r\n\u003E graduation-project-frontend@0.1.0 test\r\n\u003E vitest run\r\n\r\n\r\n RUN  v5.1.0 F:/Project/Do-an-San-TMDT/Graduation-project\r\n\r\n\r\n Test Files  1 passed (1)\r\n      Tests  2 passed (2)\r\n   Start at  16:05:37\r\n   Duration  270ms (tests 52%, import 24%, transform 13%, worker 10%)\r\n\r\n",
+        "durationMs": 1489,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 2,
+          "testsPassed": 2,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": false
+        }
+      },
+      {
+        "name": "admin-users-route",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "node:internal/process/promises:394\r\n    triggerUncaughtException(err, true /* fromPromise */);\r\n    ^\r\n\r\nTypeError: fetch failed\r\n    at Object.processResponse (node:internal/deps/undici/undici:13068:20)\r\n    at node:internal/deps/undici/undici:13456:23\r\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\r\n    at node:internal/deps/undici/undici:17859:7\r\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {\r\n  [cause]: AggregateError [ECONNREFUSED]: \r\n      at internalConnectMultiple (node:net:1430:18)\r\n      at afterConnectMultiple (node:net:2099:7) {\r\n    code: \u0027ECONNREFUSED\u0027,\r\n    [errors]: [\r\n      Error: connect ECONNREFUSED ::1:5173\r\n          at createConnectionError (node:net:2062:14)\r\n          at afterConnectMultiple (node:net:2092:16) {\r\n        errno: -4078,\r\n        code: \u0027ECONNREFUSED\u0027,\r\n        syscall: \u0027connect\u0027,\r\n        address: \u0027::1\u0027,\r\n        port: 5173\r\n      },\r\n      Error: connect ECONNREFUSED 127.0.0.1:5173\r\n          at createConnectionError (node:net:2062:14)\r\n          at afterConnectMultiple (node:net:2092:16) {\r\n        errno: -4078,\r\n        code: \u0027ECONNREFUSED\u0027,\r\n        syscall: \u0027connect\u0027,\r\n        address: \u0027127.0.0.1\u0027,\r\n        port: 5173\r\n      }\r\n    ]\r\n  }\r\n}\r\n\r\nNode.js v24.21.0\r\n",
+        "durationMs": 163
+      }
+    ],
+    "executions": [
+      {
+        "source": "typecheck",
+        "resolvedExecutable": "F:\\Nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "typecheck"
+        ],
+        "cwd": "F:\\Project\\Do-an-San-TMDT\\Graduation-project",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "lint",
+        "resolvedExecutable": "F:\\Nodejs\\npm.CMD",
+        "args": [
+          "run",
+          "lint"
+        ],
+        "cwd": "F:\\Project\\Do-an-San-TMDT\\Graduation-project",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "F:\\Nodejs\\npm.CMD",
+        "args": [
+          "test"
+        ],
+        "cwd": "F:\\Project\\Do-an-San-TMDT\\Graduation-project",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "admin-users-route",
+        "resolvedExecutable": "F:\\Nodejs\\node.EXE",
+        "args": [
+          "-e",
+          "fetch(\u0027http://localhost:5173/admin/users\u0027).then(response =\u003E { if (response.status !== 200) process.exitCode = 1; })"
+        ],
+        "cwd": "F:\\Project\\Do-an-San-TMDT\\Graduation-project",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

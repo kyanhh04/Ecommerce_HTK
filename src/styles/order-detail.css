@@ -1,0 +1,1967 @@
+/* ==========================================================================
+   HTK ORDER DETAIL PAGE SPECIFICATION
+   Visual styling exactly matching media_1794760364858_01c5ef5e.jpg:
+   - Primary Teal: #0f746c / #0f766e
+   - Light Mint Accent: #e6f7f3 / #ecfdf5 / #f0fdf4
+   - Total Red Accent: #b91c1c
+   - Warning / Pending Amber: #fef3c7 / #b45309 / #d97706
+   - Border Color: #e2e8f0
+   - Page Background: #f8fafc
+   ========================================================================== */
+
+.order-detail-page-wrapper {
+  background-color: #f8fafc;
+  min-height: calc(100vh - 140px);
+  padding: 24px 16px 80px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #0f172a;
+}
+
+.order-detail-container {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ==========================================================================
+   1. TOP BREADCRUMB & BACK LINK
+   ========================================================================== */
+.order-detail-breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.order-breadcrumb-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #64748b;
+}
+
+.order-breadcrumb-nav a {
+  color: #64748b;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.order-breadcrumb-nav a:hover {
+  color: #0f766e;
+}
+
+.crumb-sep {
+  color: #94a3b8;
+}
+
+.crumb-current {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.btn-back-to-orders {
+  color: #475569;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.15s ease;
+}
+
+.btn-back-to-orders:hover {
+  color: #0f766e;
+}
+
+/* ==========================================================================
+   2. ORDER TITLE HEADER CARD
+   ========================================================================== */
+.order-title-header-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 24px 28px 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.order-title-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.order-title-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-main-heading-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-main-heading {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+  letter-spacing: -0.2px;
+}
+
+.order-pill-status-amber {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 12px;
+  border-radius: 14px;
+}
+
+.order-substatus-amber {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d97706;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-meta-info-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.order-meta-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meta-dot-sep {
+  color: #cbd5e1;
+}
+
+.order-title-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.total-due-label {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-bottom: 2px;
+}
+
+.total-due-amount {
+  font-size: 24px;
+  font-weight: 800;
+  color: #b91c1c;
+  line-height: 1.2;
+}
+
+.total-due-vat-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+/* Order Warehouse Alert Banner */
+.order-warehouse-alert-box {
+  background: #fffbeb;
+  border: 1px solid #fef08a;
+  border-radius: 6px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: 12.5px;
+  color: #92400e;
+  line-height: 1.5;
+}
+
+.warehouse-alert-icon {
+  color: #d97706;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   3. MIDDLE TWO-COLUMN SECTION (Trạng thái & Thanh toán trực tuyến)
+   ========================================================================== */
+.order-detail-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* --------------------------------------------------------------------------
+   Card 1: Trạng thái & Tiến trình xử lý đơn hàng
+   -------------------------------------------------------------------------- */
+.order-timeline-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.timeline-card-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.timeline-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.timeline-header-title svg {
+  color: #0f766e;
+}
+
+.badge-timeline-tag {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
+/* Timeline Vertical Steps */
+.order-timeline-body {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-step-item {
+  display: flex;
+  gap: 14px;
+  position: relative;
+  padding-bottom: 22px;
+}
+
+.timeline-step-item:last-child {
+  padding-bottom: 0;
+}
+
+.timeline-step-item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 24px;
+  left: 11px;
+  width: 2px;
+  bottom: 0;
+  background: #e2e8f0;
+}
+
+.timeline-step-item.completed:not(:last-child)::after {
+  background: #a7f3d0;
+}
+
+.timeline-node-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+  z-index: 1;
+}
+
+.timeline-step-item.completed .timeline-node-circle {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.timeline-step-item.active .timeline-node-circle {
+  background: #ffffff;
+  border-color: #0f766e;
+  color: #0f766e;
+}
+
+.timeline-content-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.timeline-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.timeline-node-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.timeline-step-item.inactive .timeline-node-title {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.timeline-node-time {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.timeline-node-desc {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.timeline-step-item.inactive .timeline-node-desc {
+  color: #64748b;
+}
+
+.timeline-active-chip {
+  background: #fffbeb;
+  border: 1px solid #fef08a;
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  width: fit-content;
+  margin-top: 4px;
+}
+
+.timeline-footer-note {
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #475569;
+}
+
+.timeline-footer-note svg {
+  color: #0f766e;
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Card 2: Thông tin thanh toán trực tuyến (VietQR 24/7)
+   -------------------------------------------------------------------------- */
+.order-payment-box-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.payment-box-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.payment-box-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.payment-box-title svg {
+  color: #c2410c;
+}
+
+.badge-vietqr-pill {
+  background: #fff7ed;
+  border: 1px solid #ffedd5;
+  color: #c2410c;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.payment-box-body {
+  padding: 20px;
+}
+
+/* Countdown Box */
+.payment-countdown-card {
+  background: #fefce8;
+  border: 1px solid #fef08a;
+  border-radius: 8px;
+  padding: 14px 16px;
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.countdown-label-text {
+  font-size: 12px;
+  color: #78350f;
+  font-weight: 500;
+}
+
+.countdown-digits-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #b45309;
+}
+
+.countdown-digits-wrap svg {
+  color: #b45309;
+}
+
+.countdown-auto-cancel-note {
+  font-size: 11.5px;
+  color: #92400e;
+}
+
+/* Payment Key-Value Table */
+.payment-spec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.payment-spec-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.spec-item-label {
+  color: #64748b;
+}
+
+.spec-item-val {
+  font-weight: 600;
+  color: #0f172a;
+  text-align: right;
+}
+
+.spec-item-val.highlight-amber {
+  color: #d97706;
+  font-weight: 700;
+}
+
+.spec-item-val.price-large {
+  font-size: 16.5px;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.spec-item-val.code-box {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-family: monospace;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.spec-item-val.code-box:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+.btn-copy-code {
+  color: #64748b;
+}
+
+/* Primary Pay Button */
+.btn-pay-now-full {
+  width: 100%;
+  background: #c2410c;
+  color: #ffffff;
+  border: none;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 18px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 1px 3px rgba(194, 65, 12, 0.25);
+  transition: all 0.15s ease;
+}
+
+.btn-pay-now-full:hover {
+  background: #9a3412;
+  transform: translateY(-1px);
+}
+
+/* Security Notice Box */
+.payment-security-notice {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.payment-security-notice strong {
+  color: #334155;
+}
+
+/* Cancel Order Link */
+.btn-cancel-order-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: #64748b;
+  text-decoration: none;
+  cursor: pointer;
+  background: none;
+  border: none;
+  width: 100%;
+  transition: color 0.15s ease;
+}
+
+.btn-cancel-order-link:hover {
+  color: #b91c1c;
+}
+
+/* ==========================================================================
+   4. SHIPPING ADDRESS & INSPECTION STANDARDS CARD
+   ========================================================================== */
+.order-shipping-standards-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 18px 24px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.shipping-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.shipping-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.shipping-card-title-row svg {
+  color: #0f766e;
+}
+
+.badge-inspection-guarantee {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shipping-body-2col {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.shipping-recipient-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.shipping-col-label {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.shipping-recipient-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.shipping-recipient-phone {
+  font-size: 12.5px;
+  color: #475569;
+}
+
+.shipping-destination-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.shipping-full-address-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+.shipping-carrier-note-sub {
+  font-size: 12px;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.shipping-carrier-note-sub svg {
+  color: #0f766e;
+}
+
+/* ==========================================================================
+   5. PRODUCTS BY VENDOR (Chi tiết sản phẩm theo xưởng cung ứng)
+   ========================================================================== */
+.order-vendors-breakdown-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vendors-breakdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vendors-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vendors-section-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.vendors-section-subdesc {
+  font-size: 12.5px;
+  color: #64748b;
+  margin: 0;
+}
+
+.badge-connected-shops {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
+/* Vendor Package Card */
+.vendor-package-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.vendor-shop-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vendor-shop-left-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.vendor-shop-icon {
+  color: #0f766e;
+  margin-top: 2px;
+}
+
+.vendor-shop-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.vendor-shop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vendor-shop-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.badge-craft-tradition {
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.vendor-shop-location-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.vendor-shop-right-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vendor-package-status-amber {
+  background: #fffbeb;
+  border: 1px solid #fef08a;
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+}
+
+.btn-chat-with-vendor {
+  background: none;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.btn-chat-with-vendor:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+/* Product Item Row */
+.vendor-items-container {
+  padding: 4px 20px;
+}
+
+.vendor-item-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.vendor-item-entry:last-child {
+  border-bottom: none;
+}
+
+.item-left-presentation {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.item-image-wrapper {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f8fafc;
+}
+
+.item-img-tag {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.item-typography {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.item-title-bold {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.item-variants-specs {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.item-badges-pill-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.badge-tag-ocop {
+  background: #e6f7f3;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.badge-tag-craft {
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.item-right-price-quantity {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-qty-indicator {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.item-cost-display {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* Vendor Package Footer */
+.vendor-package-footer {
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+  padding: 11px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.carrier-estimate-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #334155;
+  font-weight: 500;
+}
+
+.carrier-estimate-sub svg {
+  color: #0f766e;
+}
+
+.carrier-fee-subtotal-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.carrier-fee-subtotal-row span {
+  color: #64748b;
+}
+
+.carrier-fee-subtotal-row strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+/* ==========================================================================
+   6. BOTTOM SUMMARY & COMMITMENT SECTION
+   ========================================================================== */
+.order-bottom-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* Left Box: Cam kết đối soát minh bạch */
+.escrow-guarantee-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 22px 24px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.escrow-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+.escrow-header svg {
+  color: #0f766e;
+}
+
+.escrow-content-text {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.6;
+  margin: 0 0 16px;
+}
+
+.escrow-content-text strong {
+  color: #0f172a;
+}
+
+.escrow-bullets-row {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.escrow-bullet-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Right Box: Bảng thanh toán tổng */
+.order-final-bill-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.bill-rows-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bill-calc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.bill-calc-row .bill-row-label {
+  color: #475569;
+}
+
+.bill-calc-row .bill-row-val {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.bill-calc-row .bill-row-val.discount-green {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.bill-divider-line {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 14px 0 12px;
+}
+
+.bill-final-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.bill-final-row .final-title-text {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: 0.2px;
+}
+
+.bill-final-row .final-price-huge {
+  font-size: 24px;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.bill-final-subtitle-note {
+  font-size: 11.5px;
+  color: #64748b;
+  text-align: right;
+  margin: 2px 0 16px;
+}
+
+.btn-bill-confirm-pay {
+  width: 100%;
+  background: #c2410c;
+  color: #ffffff;
+  border: none;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 1px 3px rgba(194, 65, 12, 0.25);
+  transition: all 0.15s ease;
+}
+
+.btn-bill-confirm-pay:hover {
+  background: #9a3412;
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   7. PAYMENT MODAL (VietQR Simulation)
+   ========================================================================== */
+.vietqr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(2px);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: modalFadeIn 0.2s ease-out;
+}
+
+.vietqr-modal-card {
+  background: #ffffff;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 480px;
+  overflow: hidden;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.25);
+  animation: modalScaleUp 0.2s ease-out;
+}
+
+.vietqr-modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vietqr-modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.vietqr-modal-close-btn {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.vietqr-modal-body {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.vietqr-code-box {
+  width: 220px;
+  height: 220px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+}
+
+.vietqr-code-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.vietqr-info-table {
+  width: 100%;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.vietqr-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.vietqr-label {
+  color: #64748b;
+}
+
+.vietqr-val {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.vietqr-modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid #f1f5f9;
+  background: #f8fafc;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.btn-qr-secondary {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  padding: 9px 18px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-qr-primary {
+  background: #0f766e;
+  border: none;
+  color: #ffffff;
+  padding: 9px 22px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   8. RESPONSIVE QUERIES
+   ========================================================================== */
+@media (max-width: 992px) {
+
+  .order-detail-status-grid,
+  .order-bottom-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .shipping-body-2col {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .order-title-top-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .order-title-right {
+    text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .order-detail-breadcrumb-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .vendor-shop-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .vendor-item-entry {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .item-right-price-quantity {
+    text-align: left;
+  }
+
+  .vendor-package-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .escrow-bullets-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}
+
+/* ==========================================================================
+   9. PAYMENT TYPE SWITCHER BAR & MULTI-PAYMENT MOCKUP EXTENSIONS
+   ========================================================================== */
+.order-payment-type-switcher-bar {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  margin-bottom: 4px;
+}
+
+.order-switcher-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.order-switcher-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.order-switcher-btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+  text-decoration: none;
+}
+
+.order-switcher-btn:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.order-switcher-btn.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 2px 4px rgba(15, 118, 110, 0.2);
+}
+
+.order-switcher-badge-small {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.order-switcher-btn:not(.active) .order-switcher-badge-small {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Screen 1: Wallet Success Box */
+.wallet-success-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.wallet-success-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wallet-success-icon-wrap {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #15803d;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wallet-success-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 2px;
+}
+
+.wallet-success-time {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.wallet-success-right {
+  text-align: right;
+}
+
+.wallet-success-amount {
+  font-size: 20px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.wallet-success-sub {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.btn-download-receipt-full {
+  width: 100%;
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 11px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  transition: background-color 0.15s;
+}
+
+.btn-download-receipt-full:hover {
+  background: #0d655f;
+}
+
+.wallet-safe-alert-box {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #166534;
+  font-size: 13px;
+  margin-top: 14px;
+}
+
+.wallet-safe-alert-box svg {
+  flex-shrink: 0;
+  color: #16a34a;
+}
+
+.bill-courier-notice-yellow {
+  background: #fefce8;
+  border: 1px solid #fef08a;
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: #854d0e;
+  font-size: 12px;
+  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.bill-courier-notice-yellow svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.bill-actions-2btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.btn-bill-action-green {
+  flex: 1;
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-bill-action-green:hover {
+  background: #0d655f;
+}
+
+.btn-bill-action-outline {
+  flex: 1;
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-bill-action-outline:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+/* Screen 2: COD Styles */
+.badge-cod-tag {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fef3c7;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
+.cod-alert-box {
+  background: #f0fdfa;
+  border: 1px solid #ccfbf1;
+  border-radius: 6px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #0f766e;
+  font-size: 13px;
+  margin-top: 14px;
+}
+
+.cod-alert-box svg {
+  flex-shrink: 0;
+}
+
+.cod-bullets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.cod-bullet-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.cod-bullet-item svg {
+  flex-shrink: 0;
+  color: #0d9488;
+  margin-top: 2px;
+}
+
+.cod-actions-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 12.5px;
+}
+
+.cod-link-support {
+  color: #0f766e;
+  text-decoration: none;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cod-link-cancel {
+  color: #64748b;
+  text-decoration: none;
+  font-size: 12px;
+}
+
+.cod-link-cancel:hover {
+  color: #ef4444;
+  text-decoration: underline;
+}
+
+/* Screen 3: VietQR Escrow Paid Styles */
+.escrow-top-banner {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 14px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.escrow-top-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.escrow-top-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #16a34a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.escrow-top-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.escrow-top-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #14532d;
+}
+
+.badge-cod-free {
+  background: #047857;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+.escrow-top-desc {
+  font-size: 12.5px;
+  color: #166534;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.escrow-top-link {
+  font-size: 12px;
+  color: #15803d;
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.header-action-btns-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-header-action-white {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+
+.btn-header-action-white:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.btn-header-action-teal {
+  background: #0f766e;
+  border: 1px solid #0f766e;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+
+.btn-header-action-teal:hover {
+  background: #0d655f;
+}
+
+/* 2-column layout for Screen 3 */
+.screen3-main-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr;
+  gap: 20px;
+}
+
+.screen3-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.screen3-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.vcb-escrow-subgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.vcb-sub-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vcb-sub-label {
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.vcb-sub-bank-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.vcb-sub-account-desc {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.vcb-escrow-law-callout {
+  background: #f0fdfa;
+  border: 1px solid #ccfbf1;
+  border-radius: 6px;
+  padding: 11px 13px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #0f766e;
+  line-height: 1.45;
+}
+
+.screen3-card-footer-tags {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+  margin-top: 14px;
+  border-top: 1px solid #f1f5f9;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.screen3-card-footer-tags a {
+  color: #0f766e;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+/* Horizontal shipping tracker for Viettel Post */
+.vtp-tracker-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  margin: 24px 0 16px;
+}
+
+.vtp-tracker-line-bg {
+  position: absolute;
+  top: 18px;
+  left: 24px;
+  right: 24px;
+  height: 3px;
+  background: #e2e8f0;
+  z-index: 1;
+}
+
+.vtp-tracker-line-fill {
+  position: absolute;
+  top: 18px;
+  left: 24px;
+  width: 45%;
+  height: 3px;
+  background: #0f766e;
+  z-index: 2;
+}
+
+.vtp-step-node {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  text-align: center;
+}
+
+.vtp-node-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.2s;
+}
+
+.vtp-step-node.active .vtp-node-circle {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.vtp-step-node.completed .vtp-node-circle {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #ffffff;
+}
+
+.vtp-node-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.vtp-node-time {
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.cod-zero-highlight-box {
+  background: #0f766e;
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin-top: 14px;
+}
+
+.cod-zero-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cod-zero-amount-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 4px;
+}
+
+.cod-zero-amount {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.cod-zero-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 12px;
+}
+
+.cod-zero-subtext {
+  font-size: 11.5px;
+  color: #ccfbf1;
+  margin-top: 6px;
+}
+
+.buyer-rights-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.buyer-rights-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.buyer-rights-item svg {
+  flex-shrink: 0;
+  color: #10b981;
+  margin-top: 2px;
+}
+
+@media (max-width: 992px) {
+  .screen3-main-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,988 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+"use client";
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import Link from "next/link";
+import type {
+  Banner,
+  Category,
+  ProductSummary,
+  PublicShopInfo,
+  PublicSkuStock,
+} from "./types";
+import { mockBanners } from "./mock";
+import { getBanners, getPublicSkuStocks } from "./data";
+import { formatVnd } from "@/lib/format";
+import { translateCategoryName, useI18n } from "@/lib/i18n/client";
+import { useMockData } from "@/lib/api/data-source";
+import { getShopInfo } from "./types";
+import { addProductSummaryToCart } from "@/features/order/cart-client";
+import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
+
+interface HomeClientViewProps {
+  initialCategories: Category[];
+  initialProducts: ProductSummary[];
+  initialFlashSaleProducts?: ProductSummary[];
+  initialFlashStocks?: PublicSkuStock[];
+  categoryThumbnails?: Record<string, string>;
+  categoryProductCounts?: Record<string, number>;
+  initialTotal: number;
+  initialBanners?: Banner[];
+  initialShops?: PublicShopInfo[];
+}
+
+type FilterTab = "ALL" | "BEST_SELLING" | "TRUSTED_SHOP" | "NEWEST";
+
+function getProductViewFields(product: ProductSummary) {
+  const rating =
+    typeof product.ratingAvg === "number" && product.ratingAvg > 0
+      ? product.ratingAvg
+      : null;
+  const soldCount =
+    typeof product.soldCount === "number" && product.soldCount >= 0
+      ? product.soldCount
+      : 0;
+  const originalPrice =
+    product.originalPriceVnd && product.originalPriceVnd > product.minPriceVnd
+      ? product.originalPriceVnd
+      : 0;
+  const imageUrl = product.imageUrls?.[0] || "/placeholder.png";
+  const originBadge = product.originBadge?.trim() || null;
+
+  return {
+    rating,
+    soldCount,
+    originalPrice,
+    imageUrl,
+    originBadge,
+  };
+}
+
+export function HomeClientView({
+  initialCategories,
+  initialProducts,
+  initialFlashSaleProducts = [],
+  initialFlashStocks = [],
+  categoryThumbnails = {},
+  categoryProductCounts = {},
+  initialTotal,
+  initialBanners = [],
+  initialShops = [],
+}: HomeClientViewProps) {
+  const { locale, tx } = useI18n();
+
+  const shopMap = useMemo(() => {
+    const map = new Map<string, PublicShopInfo>();
+    for (const s of initialShops) {
+      if (s?.id) map.set(s.id, s);
+    }
+    return map;
+  }, [initialShops]);
+
+  // Banners & Carousel state (re-fetches localized banner copy from DB when locale switches)
+  const [liveBanners, setLiveBanners] = useState<Banner[]>(initialBanners);
+  useEffect(() => {
+    let active = true;
+    void getBanners(locale).then((items) => {
+      if (active && Array.isArray(items)) {
+        setLiveBanners(items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [locale]);
+
+  const banners =
+    liveBanners.length > 0 ? liveBanners : useMockData ? mockBanners : [];
+  const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
+  const [isHovered, setIsHovered] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (banners.length <= 1 || isHovered) return;
+    const timer = setInterval(() => {
+      setCurrentSlideIndex((prev) => (prev + 1) % banners.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [banners.length, isHovered]);
+
+  const nextSlide = () => {
+    setCurrentSlideIndex((prev) => (prev + 1) % banners.length);
+  };
+
+  const prevSlide = () => {
+    setCurrentSlideIndex((prev) => (prev - 1 + banners.length) % banners.length);
+  };
+
+  // Featured Categories directly from Database (sorted by active product count, top 8 per spec)
+  const displayedCategories = useMemo(() => {
+    return [...initialCategories]
+      .sort(
+        (a, b) =>
+          (categoryProductCounts[b.categoryId] ?? 0) -
+          (categoryProductCounts[a.categoryId] ?? 0),
+      )
+      .slice(0, 8);
+  }, [initialCategories, categoryProductCounts]);
+
+  // Filter Tabs
+  const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+
+  // Products and Pagination state
+  const [products, setProducts] = useState<ProductSummary[]>(initialProducts);
+  const [page, setPage] = useState<number>(1);
+  const [, setTotal] = useState<number>(initialTotal);
+  const [hasMore, setHasMore] = useState<boolean>(
+    initialProducts.length < initialTotal,
+  );
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const { cartToast, showCartToast } = useCartToast();
+  const [, startTransition] = useTransition();
+
+  // Real inventory stock map for Flash Sale SKUs
+  const [flashStocks, setFlashStocks] =
+    useState<PublicSkuStock[]>(initialFlashStocks);
+
+  // Flash Sale countdown timer synced with real promoEndAt from Database
+  // Initialized to null so SSR and initial client hydration render deterministically without mismatch
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const boot = setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      clearTimeout(boot);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const stockBySkuId = useMemo(() => {
+    const map = new Map<string, PublicSkuStock>();
+    for (const s of flashStocks) {
+      map.set(s.skuId, s);
+    }
+    return map;
+  }, [flashStocks]);
+
+  // Refresh stock if newly loaded products introduce additional discounted SKUs
+  useEffect(() => {
+    if (useMockData) return;
+    const missingSkuIds = products
+      .filter(
+        (p) =>
+          p.originalPriceVnd != null &&
+          p.originalPriceVnd > p.minPriceVnd &&
+          p.defaultSkuId &&
+          !stockBySkuId.has(p.defaultSkuId),
+      )
+      .map((p) => p.defaultSkuId as string);
+    if (missingSkuIds.length === 0) return;
+
+    let active = true;
+    void getPublicSkuStocks(Array.from(new Set(missingSkuIds)))
+      .then((fresh) => {
+        if (active && fresh.length > 0) {
+          setFlashStocks((prev) => [...prev, ...fresh]);
+        }
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, [products, stockBySkuId]);
+
+  // Flash Sale products sourced strictly from real discounted SKUs in Database
+  const flashSaleProducts = useMemo(() => {
+    const mergedById = new Map<string, ProductSummary>();
+    for (const item of initialFlashSaleProducts) {
+      mergedById.set(item.productId, item);
+    }
+    for (const item of products) {
+      mergedById.set(item.productId, item);
+    }
+
+    const discounted = Array.from(mergedById.values()).filter((p) => {
+      if (!p.originalPriceVnd || p.originalPriceVnd <= p.minPriceVnd) return false;
+      if (nowMs !== null && p.promoEndAt) {
+        const endTs = Date.parse(p.promoEndAt);
+        if (!Number.isNaN(endTs) && endTs <= nowMs) return false;
+      }
+      return true;
+    });
+
+    return discounted
+      .map((product) => {
+        const view = getProductViewFields(product);
+        const originalPrice =
+          product.originalPriceVnd && product.originalPriceVnd > product.minPriceVnd
+            ? product.originalPriceVnd
+            : product.minPriceVnd;
+        const discountPercent =
+          originalPrice > product.minPriceVnd
+            ? Math.round(
+              ((originalPrice - product.minPriceVnd) / originalPrice) * 100,
+            )
+            : 0;
+
+        const soldCount = view.soldCount;
+        const stockRecord = product.defaultSkuId
+          ? stockBySkuId.get(product.defaultSkuId)
+          : undefined;
+        const available = stockRecord?.hasRecord ? Math.max(0, stockRecord.available) : null;
+        const totalPool =
+          available !== null ? soldCount + available : soldCount;
+        const soldPercent =
+          totalPool > 0 ? Math.min(100, Math.round((soldCount / totalPool) * 100)) : 0;
+
+        return {
+          ...product,
+          view,
+          discountPercent,
+          flashPrice: product.minPriceVnd,
+          originalPrice,
+          soldCount,
+          available,
+          soldPercent,
+        };
+      })
+      .sort((a, b) => b.discountPercent - a.discountPercent);
+  }, [initialFlashSaleProducts, products, nowMs, stockBySkuId]);
+
+  // Flash Sale GPU-accelerated carousel state & controls (1 card per click)
+  const flashViewportRef = useRef<HTMLDivElement>(null);
+  const flashTrackRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [flashIndex, setFlashIndex] = useState(0);
+  const [flashMetrics, setFlashMetrics] = useState({
+    stepPx: 0,
+    maxOffset: 0,
+    maxIndex: 0,
+  });
+
+  const measureFlashTrack = useCallback(() => {
+    const viewport = flashViewportRef.current;
+    const track = flashTrackRef.current;
+    if (!viewport || !track) return;
+
+    const firstCard = track.querySelector<HTMLElement>(".flash-sale-card");
+    const secondCard = firstCard?.nextElementSibling as HTMLElement | null;
+    if (!firstCard) {
+      setFlashMetrics({ stepPx: 0, maxOffset: 0, maxIndex: 0 });
+      return;
+    }
+
+    const stepPx = secondCard
+      ? secondCard.offsetLeft - firstCard.offsetLeft
+      : firstCard.offsetWidth + 14;
+    const maxOffset = Math.max(0, track.scrollWidth - viewport.clientWidth);
+    const maxIndex = stepPx > 0 ? Math.ceil(maxOffset / stepPx) : 0;
+
+    setFlashMetrics((prev) =>
+      prev.stepPx === stepPx &&
+        prev.maxOffset === maxOffset &&
+        prev.maxIndex === maxIndex
+        ? prev
+        : { stepPx, maxOffset, maxIndex },
+    );
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(measureFlashTrack, 0);
+    const viewport = flashViewportRef.current;
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => measureFlashTrack())
+        : null;
+    if (viewport && ro) ro.observe(viewport);
+    window.addEventListener("resize", measureFlashTrack);
+    return () => {
+      window.clearTimeout(timer);
+      ro?.disconnect();
+      window.removeEventListener("resize", measureFlashTrack);
+    };
+  }, [measureFlashTrack, flashSaleProducts.length]);
+
+  const activeFlashIndex = Math.min(flashIndex, flashMetrics.maxIndex);
+  const flashTranslateX =
+    flashMetrics.stepPx > 0
+      ? Math.min(flashMetrics.maxOffset, activeFlashIndex * flashMetrics.stepPx)
+      : 0;
+  const canScrollPrev = activeFlashIndex > 0;
+  const canScrollNext = activeFlashIndex < flashMetrics.maxIndex;
+
+  const scrollFlashSale = (direction: "prev" | "next") => {
+    setFlashIndex((prev) => {
+      const clamped = Math.min(prev, flashMetrics.maxIndex);
+      return direction === "next"
+        ? Math.min(flashMetrics.maxIndex, clamped + 1)
+        : Math.max(0, clamped - 1);
+    });
+  };
+
+  const activePromoEndMs = useMemo(() => {
+    if (nowMs === null) return null;
+    const validEndTimes = flashSaleProducts
+      .map((p) => (p.promoEndAt ? Date.parse(p.promoEndAt) : NaN))
+      .filter((ts) => !Number.isNaN(ts) && ts > nowMs);
+    return validEndTimes.length > 0 ? Math.min(...validEndTimes) : null;
+  }, [flashSaleProducts, nowMs]);
+
+  const timeLeft = useMemo(() => {
+    if (nowMs === null || activePromoEndMs === null) {
+      return null;
+    }
+    const totalSec = Math.max(0, Math.floor((activePromoEndMs - nowMs) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+
+    return {
+      hours: String(h).padStart(2, "0"),
+      minutes: String(m).padStart(2, "0"),
+      seconds: String(s).padStart(2, "0"),
+    };
+  }, [activePromoEndMs, nowMs]);
+
+  // Load more products from real catalog API
+  const handleLoadMore = async () => {
+    if (isLoadingMore || !hasMore) return;
+    setIsLoadingMore(true);
+
+    try {
+      const nextPage = page + 1;
+      const res = await fetch(`/v1/products?page=${nextPage}&pageSize=20`);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          items: ProductSummary[];
+          total: number;
+        };
+        startTransition(() => {
+          setProducts((prev) => {
+            const existingIds = new Set(prev.map((item) => item.productId));
+            const newItems = data.items.filter(
+              (item) => !existingIds.has(item.productId),
+            );
+            const updated = [...prev, ...newItems];
+            if (updated.length >= data.total || data.items.length === 0) {
+              setHasMore(false);
+            }
+            return updated;
+          });
+          setPage(nextPage);
+          setTotal(data.total);
+        });
+      } else {
+        setHasMore(false);
+      }
+    } catch {
+      setHasMore(false);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Add to cart handler
+  const handleAddToCart = async (product: ProductSummary) => {
+    const liveShop = shopMap.get(product.shopId);
+    const added = await addProductSummaryToCart(product, { shop: liveShop });
+    showCartToast({
+      productName: added.productName,
+      variantName: added.variantName,
+      quantity: added.quantity,
+    });
+  };
+
+  // Filter & sort products strictly using real DB fields (soldCount, ratingAvg, shop rating, createdAt)
+  const displayedProducts = useMemo(() => {
+    if (activeTab === "BEST_SELLING") {
+      return [...products]
+        .filter((p) => (p.soldCount ?? 0) > 0)
+        .sort((a, b) => (b.soldCount ?? 0) - (a.soldCount ?? 0));
+    }
+    if (activeTab === "TRUSTED_SHOP") {
+      return [...products]
+        .filter((p) => {
+          const shopRating = shopMap.get(p.shopId)?.ratingAvg ?? 0;
+          const prodRating = p.ratingAvg ?? 0;
+          return shopRating >= 4.5 || prodRating >= 4.5 || Boolean(p.originBadge);
+        })
+        .sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
+    }
+    if (activeTab === "NEWEST") {
+      return [...products].sort((a, b) => {
+        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
+        return tb - ta;
+      });
+    }
+    return products;
+  }, [products, activeTab, shopMap]);
+
+  return (
+    <div className="craft-home-wrapper">
+      <CartAddedToast toast={cartToast} />
+
+      {/* =================================================================== */}
+      {/* 1. HERO BANNER SECTION (FROM /v1/banners)                           */}
+      {/* =================================================================== */}
+      {banners.length > 0 && (
+        <div
+          className="craft-hero-wrapper"
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => setIsHovered(false)}
+        >
+          <div className="craft-hero-slider-track-wrap">
+            <div
+              className="craft-hero-slider-track"
+              style={{
+                transform: `translateX(-${currentSlideIndex * 100}%)`,
+              }}
+            >
+              {banners.map((banner, idx) => (
+                <div className="craft-hero-slide-item" key={banner.id || idx}>
+                  <section
+                    aria-label={tx("Giới thiệu sàn", "Marketplace highlight")}
+                    className="craft-hero-card"
+                  >
+                    <div className="craft-hero-left">
+                      {banner.badge && (
+                        <div className="craft-hero-badge">
+                          <span>{banner.badge}</span>
+                        </div>
+                      )}
+
+                      <h1 className="craft-hero-heading">{banner.title}</h1>
+
+                      {banner.description && (
+                        <p className="craft-hero-description">
+                          {banner.description}
+                        </p>
+                      )}
+
+                      <div className="craft-hero-action-row">
+                        <Link
+                          className="craft-hero-primary-btn"
+                          href={banner.linkUrl || "/products"}
+                        >
+                          {banner.linkText || tx("Khám phá ngay", "Explore now")}
+                        </Link>
+                        {banner.verifyText && (
+                          <span className="craft-hero-verify-note">
+                            {banner.verifyText}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="craft-hero-right">
+                      <div className="craft-hero-media-wrap">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          alt={banner.imageAlt || banner.title}
+                          className="craft-hero-img"
+                          src={banner.imageUrl}
+                        />
+                        {(banner.floatingTitle || banner.floatingSub) && (
+                          <div className="craft-hero-floating-card">
+                            <div className="floating-text">
+                              {banner.floatingTitle && (
+                                <span className="floating-title">
+                                  {banner.floatingTitle}
+                                </span>
+                              )}
+                              {banner.floatingSub && (
+                                <span className="floating-sub">
+                                  {banner.floatingSub}
+                                </span>
+                              )}
+                            </div>
+                            {banner.floatingChip && (
+                              <Link
+                                className="floating-chip"
+                                href={banner.floatingLink || "/products"}
+                              >
+                                {banner.floatingChip}
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {banners.length > 1 && (
+            <>
+              <button
+                aria-label={tx("Slide trước", "Previous slide")}
+                className="craft-hero-nav-arrow craft-hero-nav-prev"
+                onClick={prevSlide}
+                type="button"
+              >
+                ‹
+              </button>
+              <button
+                aria-label={tx("Slide tiếp theo", "Next slide")}
+                className="craft-hero-nav-arrow craft-hero-nav-next"
+                onClick={nextSlide}
+                type="button"
+              >
+                ›
+              </button>
+              <div className="craft-hero-dots">
+                {banners.map((b, idx) => (
+                  <button
+                    aria-label={tx(
+                      `Chuyển tới slide ${idx + 1}`,
+                      `Go to slide ${idx + 1}`,
+                    )}
+                    className={`craft-hero-dot ${idx === currentSlideIndex ? "active" : ""}`}
+                    key={b.id || idx}
+                    onClick={() => setCurrentSlideIndex(idx)}
+                    type="button"
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* 2. DANH MỤC NỔI BẬT (FROM /v1/categories)                           */}
+      {/* =================================================================== */}
+      {displayedCategories.length > 0 && (
+        <section
+          aria-label={tx("Danh mục nổi bật", "Featured categories")}
+          className="craft-categories-section"
+        >
+          <div className="craft-section-header">
+            <h2 className="craft-section-title">
+              {tx("Danh mục nổi bật", "Featured categories")}
+            </h2>
+            <Link className="craft-section-link" href="/products">
+              {tx("Xem tất cả danh mục >", "View all categories >")}
+            </Link>
+          </div>
+
+          <div className="craft-categories-grid">
+            {displayedCategories.map((cat) => {
+              const label = translateCategoryName(cat.name, locale);
+              const thumbUrl =
+                cat.imageUrl || categoryThumbnails[cat.categoryId] || null;
+              return (
+                <Link
+                  className="craft-category-card"
+                  href={`/products?categoryId=${encodeURIComponent(cat.categoryId)}`}
+                  key={cat.categoryId}
+                >
+                  <div className="craft-cat-icon-circle">
+                    {thumbUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        alt={label}
+                        className="craft-cat-thumb"
+                        loading="lazy"
+                        src={thumbUrl}
+                      />
+                    ) : (
+                      <span className="craft-cat-initial">
+                        {label.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <span className="craft-cat-name">{label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================== */}
+      {/* 3. FLASH SALE (REAL DISCOUNTED SKUS + REAL INVENTORY STOCK)         */}
+      {/* =================================================================== */}
+      {flashSaleProducts.length > 0 && (
+        <section
+          aria-label={tx("Flash Sale giảm giá", "Flash Sale Deals")}
+          className="craft-flash-sale-section"
+        >
+          <div className="flash-sale-header">
+            <div className="flash-sale-title-group">
+              <h2 className="flash-sale-title">Flash Sale</h2>
+              {timeLeft && (
+                <div className="flash-sale-countdown">
+                  <span className="countdown-label">
+                    {tx("Kết thúc trong", "Ends in")}
+                  </span>
+                  <span className="countdown-box">{timeLeft.hours}</span>
+                  <span className="countdown-sep">:</span>
+                  <span className="countdown-box">{timeLeft.minutes}</span>
+                  <span className="countdown-sep">:</span>
+                  <span className="countdown-box">{timeLeft.seconds}</span>
+                </div>
+              )}
+            </div>
+            <Link className="craft-section-link" href="/products">
+              {tx("Xem tất cả >", "View all >")}
+            </Link>
+          </div>
+
+          <div className="flash-sale-carousel-wrap">
+            {canScrollPrev && (
+              <button
+                aria-label={tx(
+                  "Lướt Flash Sale sang trái",
+                  "Previous Flash Sale",
+                )}
+                className="flash-nav-btn flash-nav-prev"
+                onClick={() => scrollFlashSale("prev")}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+            )}
+
+            <div
+              className="flash-sale-viewport"
+              onTouchEnd={(e) => {
+                const start = touchStartRef.current;
+                touchStartRef.current = null;
+                if (!start || !e.changedTouches.length) return;
+                const dx = e.changedTouches[0].clientX - start.x;
+                const dy = e.changedTouches[0].clientY - start.y;
+                if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+                  scrollFlashSale(dx < 0 ? "next" : "prev");
+                }
+              }}
+              onTouchStart={(e) => {
+                if (!e.touches.length) return;
+                touchStartRef.current = {
+                  x: e.touches[0].clientX,
+                  y: e.touches[0].clientY,
+                };
+              }}
+              ref={flashViewportRef}
+            >
+              <div
+                className="flash-sale-track"
+                ref={flashTrackRef}
+                style={{
+                  transform: `translate3d(-${flashTranslateX}px, 0, 0)`,
+                }}
+              >
+                {flashSaleProducts.map((item) => (
+                  <div
+                    className="flash-sale-card"
+                    key={`flash-${item.productId}`}
+                  >
+                    <Link
+                      className="flash-sale-card-link"
+                      href={`/products/${item.productId}`}
+                    >
+                      <div className="flash-sale-img-wrap">
+                        <span className="flash-discount-badge">
+                          -{item.discountPercent}%
+                        </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          alt={item.name}
+                          className="flash-sale-img"
+                          loading="lazy"
+                          src={item.view.imageUrl}
+                        />
+                      </div>
+
+                      <div className="flash-sale-info">
+                        <div className="flash-sale-price-group">
+                          <span className="flash-current-price">
+                            {formatVnd(item.flashPrice)}
+                          </span>
+                          <span className="flash-original-price">
+                            {formatVnd(item.originalPrice)}
+                          </span>
+                        </div>
+
+                        <h3 className="flash-product-name" title={item.name}>
+                          {item.name}
+                        </h3>
+
+                        <div className="flash-progress-wrap">
+                          <div
+                            className="flash-progress-bar"
+                            style={{ width: `${item.soldPercent}%` }}
+                          />
+                          <span className="flash-progress-text">
+                            {item.available !== null && item.available <= 0
+                              ? tx("Hết hàng", "Sold out")
+                              : tx(
+                                `Đã bán ${item.soldCount}`,
+                                `Sold ${item.soldCount}`,
+                              )}
+                          </span>
+                        </div>
+                      </div>
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {canScrollNext && (
+              <button
+                aria-label={tx("Lướt Flash Sale sang phải", "Next Flash Sale")}
+                className="flash-nav-btn flash-nav-next"
+                onClick={() => scrollFlashSale("next")}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================== */}
+      {/* 4. SẢN PHẨM GỢI Ý HÔM NAY (REAL PRODUCTS + REAL FILTER/SORT)        */}
+      {/* =================================================================== */}
+      <section
+        aria-label={tx("Sản phẩm gợi ý hôm nay", "Today's Picks")}
+        className="craft-recommend-section"
+      >
+        <div className="craft-recommend-header">
+          <div className="recommend-title-wrap">
+            <h2 className="craft-section-title">
+              {tx("Gợi ý hôm nay", "Today's picks")}
+            </h2>
+            <p className="craft-section-subtitle">
+              {tx(
+                "Danh sách sản phẩm cập nhật trực tiếp từ các gian hàng trên sàn",
+                "Products updated directly from active marketplace shops",
+              )}
+            </p>
+          </div>
+
+          <div className="recommend-filter-tabs">
+            <button
+              className={`recommend-chip ${activeTab === "ALL" ? "active" : ""}`}
+              onClick={() => setActiveTab("ALL")}
+              type="button"
+            >
+              {tx("Tất cả", "All")}
+            </button>
+            <button
+              className={`recommend-chip ${activeTab === "BEST_SELLING" ? "active" : ""}`}
+              onClick={() => setActiveTab("BEST_SELLING")}
+              type="button"
+            >
+              {tx("Bán chạy", "Best sellers")}
+            </button>
+            <button
+              className={`recommend-chip ${activeTab === "TRUSTED_SHOP" ? "active" : ""}`}
+              onClick={() => setActiveTab("TRUSTED_SHOP")}
+              type="button"
+            >
+              {tx("Shop uy tín", "Trusted shops")}
+            </button>
+            <button
+              className={`recommend-chip ${activeTab === "NEWEST" ? "active" : ""}`}
+              onClick={() => setActiveTab("NEWEST")}
+              type="button"
+            >
+              {tx("Mới nhất", "Newest")}
+            </button>
+          </div>
+        </div>
+
+        {displayedProducts.length === 0 ? (
+          <div
+            style={{
+              padding: "40px 16px",
+              textAlign: "center",
+              color: "#71717a",
+              fontSize: 14,
+            }}
+          >
+            {tx(
+              "Chưa có sản phẩm phù hợp. Xem tất cả sản phẩm để khám phá thêm.",
+              "No matching products found.",
+            )}
+          </div>
+        ) : (
+          <div className="craft-products-grid">
+            {displayedProducts.map((product) => {
+              const liveShop = shopMap.get(product.shopId);
+              const fallbackShop = useMockData
+                ? getShopInfo(product.shopId)
+                : null;
+              const shopName = liveShop?.name || fallbackShop?.name || "";
+              const shopLocation =
+                product.shippingFrom ||
+                liveShop?.address ||
+                fallbackShop?.location ||
+                "";
+              const view = getProductViewFields(product);
+
+              return (
+                <div className="craft-product-card" key={product.productId}>
+                  <Link
+                    className="craft-card-top-link"
+                    href={`/products/${product.productId}`}
+                  >
+                    <div className="craft-img-container">
+                      {view.originBadge && (
+                        <span className="craft-img-badge official">
+                          {view.originBadge}
+                        </span>
+                      )}
+
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        alt={product.name}
+                        className="craft-product-image"
+                        loading="lazy"
+                        src={view.imageUrl}
+                      />
+                    </div>
+
+                    <div className="craft-card-info">
+                      <h3 className="craft-product-name" title={product.name}>
+                        {product.name}
+                      </h3>
+
+                      {(shopName || shopLocation) && (
+                        <div className="craft-shop-location">
+                          <span
+                            className="shop-title"
+                            title={
+                              shopName && shopLocation
+                                ? `${shopName} - ${shopLocation}`
+                                : shopName || shopLocation
+                            }
+                          >
+                            {shopName && shopLocation
+                              ? `${shopName} · ${shopLocation}`
+                              : shopName || shopLocation}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="craft-price-rating-row">
+                        <div className="price-group">
+                          <span className="current-price">
+                            {formatVnd(product.minPriceVnd)}
+                          </span>
+                          {view.originalPrice > product.minPriceVnd && (
+                            <span className="original-price">
+                              {formatVnd(view.originalPrice)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="rating-sold-group">
+                          {view.rating !== null && (
+                            <>
+                              <span className="rating-score">
+                                {view.rating.toFixed(1)}/5
+                              </span>
+                              <span className="rating-dot">·</span>
+                            </>
+                          )}
+                          <span className="sold-number">
+                            {tx("Đã bán", "Sold")}{" "}
+                            {view.soldCount >= 1000
+                              ? `${(view.soldCount / 1000).toFixed(1)}k`
+                              : view.soldCount}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+
+                  <div className="craft-card-action">
+                    <button
+                      className="craft-add-btn"
+                      onClick={() => handleAddToCart(product)}
+                      type="button"
+                    >
+                      {tx("Thêm vào giỏ", "Add to cart")}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Load More Button */}
+        {hasMore && (
+          <div className="craft-load-more-center">
+            <button
+              className="craft-load-more-btn"
+              disabled={isLoadingMore}
+              onClick={handleLoadMore}
+              type="button"
+            >
+              {isLoadingMore
+                ? tx("Đang tải...", "Loading...")
+                : tx("Xem thêm", "Load more")}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

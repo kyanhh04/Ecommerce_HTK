@@ -1,0 +1,773 @@
+/* ==========================================================================
+   HTK ORDER SUCCESS / CONFIRMATION SPECIFICATION
+   Visual styling exactly matching media_1794759678180_6f598c65.jpg:
+   - Primary Teal: #0f746c / #0f766e
+   - Light Mint Accent: #e6f7f3 / #ecfdf5 / #f0fdf4
+   - Total Red Accent: #b91c1c
+   - Border Color: #e2e8f0
+   - Page Background: #f8fafc
+   ========================================================================== */
+
+.order-success-page-wrapper {
+  background-color: #f8fafc;
+  min-height: calc(100vh - 140px);
+  padding: 24px 16px 80px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #0f172a;
+}
+
+.order-success-container {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ==========================================================================
+   1. HORIZONTAL STEPPER CARD (Giỏ hàng -> Thanh toán & COD -> Hoàn tất đơn)
+   ========================================================================== */
+.order-stepper-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.stepper-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stepper-icon-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  transition: all 0.2s ease;
+}
+
+.stepper-step.completed .stepper-icon-circle {
+  background: #e6f7f3;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+}
+
+.stepper-step.active .stepper-icon-circle {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.stepper-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.stepper-step.active .stepper-label {
+  color: #0f766e;
+  font-weight: 700;
+}
+
+.stepper-line {
+  flex: 1;
+  height: 1.5px;
+  background: #cbd5e1;
+  margin: 0 20px;
+}
+
+/* ==========================================================================
+   2. SUCCESS HERO CARD (Khối Thông Báo Đặt Hàng Thành Công)
+   ========================================================================== */
+.order-success-hero-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #0f766e;
+  border-radius: 10px;
+  padding: 40px 32px 36px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.hero-check-circle {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #ecfdf5;
+  border: 2px solid #10b981;
+  color: #059669;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.hero-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 10px;
+  letter-spacing: -0.3px;
+}
+
+.hero-subtitle {
+  font-size: 14.5px;
+  color: #475569;
+  max-width: 680px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+
+.hero-subtitle strong {
+  color: #0f172a;
+}
+
+/* COD Payment Alert Box */
+.hero-cod-banner {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 14px 20px;
+  max-width: 680px;
+  margin: 22px auto 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+}
+
+.cod-banner-icon {
+  color: #16a34a;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cod-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cod-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #166534;
+}
+
+.cod-banner-desc {
+  font-size: 12.5px;
+  color: #374151;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* Order Meta Summary Box */
+.hero-order-meta-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 16px 28px;
+  max-width: 680px;
+  margin: 18px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.meta-box-col {
+  text-align: left;
+}
+
+.meta-box-col.right {
+  text-align: right;
+}
+
+.meta-label {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.meta-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meta-order-id {
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f766e;
+  letter-spacing: 0.5px;
+}
+
+.meta-split-badge {
+  background: #e6f7f3;
+  color: #0f766e;
+  border: 1px solid #99f6e4;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
+.meta-total-price {
+  font-size: 24px;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+/* Hero Action Buttons */
+.hero-action-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.btn-hero-primary {
+  background: #0f766e;
+  color: #ffffff;
+  padding: 11px 26px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 1px 3px rgba(15, 118, 110, 0.25);
+  transition: all 0.15s ease;
+}
+
+.btn-hero-primary:hover {
+  background: #0d5f58;
+  transform: translateY(-1px);
+}
+
+.btn-hero-secondary {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  padding: 11px 26px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.btn-hero-secondary:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+/* ==========================================================================
+   3. TWO-COLUMN DETAILS SECTION
+   ========================================================================== */
+.order-success-layout {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+/* --------------------------------------------------------------------------
+   LEFT COLUMN: PACKAGES (Chi tiết các kiện hàng chuẩn bị gửi)
+   -------------------------------------------------------------------------- */
+.order-packages-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.packages-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.packages-main-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.packages-vendor-count {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* Package Card */
+.package-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.package-shop-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shop-header-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.shop-icon {
+  color: #0f766e;
+  margin-top: 2px;
+}
+
+.shop-text-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.shop-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.shop-subinfo {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.package-status-badge {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 14px;
+}
+
+/* Package Items */
+.package-items-list {
+  padding: 6px 20px;
+}
+
+.package-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.package-item-row:last-child {
+  border-bottom: none;
+}
+
+.item-left-block {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.item-thumb-box {
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f8fafc;
+}
+
+.item-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.item-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.item-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.item-spec {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.item-line-price {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+/* Package Footer */
+.package-footer-bar {
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+  padding: 11px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.footer-carrier-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #334155;
+  font-weight: 500;
+}
+
+.carrier-icon {
+  color: #0f766e;
+}
+
+.footer-shipping-cost {
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   RIGHT COLUMN: SIDEBAR CARDS (Địa chỉ, Thanh toán, Đồng kiểm)
+   -------------------------------------------------------------------------- */
+.order-sidebar-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* General Sidebar Card */
+.sidebar-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.sidebar-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.sidebar-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.sidebar-title-icon {
+  color: #0f766e;
+}
+
+.badge-home {
+  background: #e6f7f3;
+  color: #0f766e;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.recipient-name-phone {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+
+.recipient-name-phone span {
+  font-weight: 500;
+  color: #475569;
+  margin-left: 6px;
+}
+
+.recipient-full-address {
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0;
+}
+
+/* Shipper Note Callout */
+.shipper-note-callout {
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-top: 14px;
+}
+
+.shipper-note-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  margin-bottom: 2px;
+}
+
+.shipper-note-text {
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.45;
+  margin: 0;
+}
+
+/* Card 2: Payment Details */
+.payment-detail-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 14px;
+}
+
+.payment-calc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.payment-calc-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.payment-calc-item .calc-label {
+  color: #475569;
+}
+
+.payment-calc-item .calc-value {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.payment-calc-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 14px 0 12px;
+}
+
+.payment-total-final-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.payment-total-final-row .final-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.payment-total-final-row .final-price {
+  font-size: 20px;
+  font-weight: 800;
+  color: #b91c1c;
+}
+
+.payment-vat-note {
+  font-size: 11.5px;
+  color: #94a3b8;
+  text-align: right;
+  margin: 4px 0 0;
+}
+
+/* Card 3: Inspection Policy (Đồng kiểm COD) */
+.inspection-card {
+  background: #ffffff;
+  border: 1px solid #a7f3d0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.inspection-header {
+  background: #ecfdf5;
+  padding: 13px 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #065f46;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.inspection-body {
+  padding: 16px 18px;
+}
+
+.inspection-intro-text {
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.5;
+  margin: 0 0 14px;
+}
+
+.inspection-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inspection-step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.step-num-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.step-content {
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.step-content strong {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.inspection-hotline-bar {
+  background: #f0fdf4;
+  border-top: 1px solid #e2e8f0;
+  padding: 11px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.hotline-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+}
+
+.hotline-tel {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f766e;
+  text-decoration: none;
+}
+
+/* ==========================================================================
+   4. RESPONSIVE MEDIA QUERIES
+   ========================================================================== */
+@media (max-width: 992px) {
+  .order-success-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .order-stepper-card {
+    padding: 14px 18px;
+  }
+
+  .stepper-line {
+    margin: 0 10px;
+  }
+
+  .hero-order-meta-box {
+    flex-direction: column;
+    gap: 14px;
+    text-align: center;
+  }
+
+  .meta-box-col,
+  .meta-box-col.right {
+    text-align: center;
+  }
+
+  .meta-code-row {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 600px) {
+  .stepper-label {
+    display: none;
+  }
+
+  .hero-title {
+    font-size: 22px;
+  }
+
+  .hero-action-buttons {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .btn-hero-primary,
+  .btn-hero-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .package-item-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .package-shop-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
+

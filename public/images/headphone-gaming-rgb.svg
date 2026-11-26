@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
+  <defs>
+    <radialGradient id="bgGaming" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </radialGradient>
+    <linearGradient id="rgbGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+    <linearGradient id="cyberGray" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#475569" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Dark Background -->
+  <rect width="400" height="400" fill="url(#bgGaming)" />
+
+  <!-- Podium / Base -->
+  <ellipse cx="200" cy="330" rx="140" ry="30" fill="#334155" />
+  <ellipse cx="200" cy="335" rx="130" ry="25" fill="#0f172a" opacity="0.6" />
+
+  <!-- Dual Metal Gaming Headband -->
+  <path d="M 120 210 C 120 95, 280 95, 280 210" fill="none" stroke="#64748b" stroke-width="8" stroke-linecap="round" />
+  <path d="M 130 200 C 130 110, 270 110, 270 200" fill="none" stroke="url(#cyberGray)" stroke-width="18" stroke-linecap="round" />
+
+  <!-- Soft Suspension Strap -->
+  <path d="M 135 180 C 150 145, 250 145, 265 180" fill="none" stroke="#0f172a" stroke-width="14" stroke-linecap="round" />
+
+  <!-- Left Hinge & Gaming Cup -->
+  <ellipse cx="120" cy="265" rx="38" ry="54" fill="url(#cyberGray)" transform="rotate(-8 120 265)" />
+  <ellipse cx="125" cy="265" rx="30" ry="46" fill="#0f172a" transform="rotate(-8 125 265)" />
+  <!-- RGB Ring Left -->
+  <circle cx="118" cy="265" r="18" fill="none" stroke="url(#rgbGlow)" stroke-width="4" filter="drop-shadow(0 0 6px #8b5cf6)" />
+  <circle cx="118" cy="265" r="8" fill="#1e293b" />
+
+  <!-- Detachable Mic Boom -->
+  <path d="M 120 295 C 130 330, 160 340, 185 330" fill="none" stroke="#64748b" stroke-width="4" stroke-linecap="round" />
+  <circle cx="188" cy="330" r="5" fill="#3b82f6" />
+
+  <!-- Right Hinge & Gaming Cup -->
+  <ellipse cx="280" cy="265" rx="38" ry="54" fill="url(#cyberGray)" transform="rotate(8 280 265)" />
+  <ellipse cx="275" cy="265" rx="30" ry="46" fill="#0f172a" transform="rotate(8 275 265)" />
+  <!-- RGB Ring Right -->
+  <circle cx="282" cy="265" r="18" fill="none" stroke="url(#rgbGlow)" stroke-width="4" filter="drop-shadow(0 0 6px #ec4899)" />
+  <circle cx="282" cy="265" r="8" fill="#1e293b" />
+</svg>
+

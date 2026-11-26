@@ -1,0 +1,524 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.seller-reg-page {
+  background-color: #f8fafc;
+  min-height: calc(100vh - 140px);
+  padding: 32px 16px 64px;
+}
+
+.seller-reg-container {
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.seller-reg-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 24px 28px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.seller-reg-card-header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 22px;
+  border-bottom: 1px solid #f1f5f9;
+  padding-bottom: 14px;
+}
+
+.seller-reg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: #0d9488;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.seller-reg-title-wrap {
+  flex: 1;
+}
+
+.seller-reg-card-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 3px;
+  letter-spacing: -0.01em;
+}
+
+.seller-reg-card-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.seller-reg-field {
+  margin-bottom: 18px;
+}
+
+.seller-reg-field:last-child {
+  margin-bottom: 0;
+}
+
+.seller-reg-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 7px;
+}
+
+.seller-reg-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1e293b;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.seller-reg-label .req {
+  color: #ef4444;
+  font-weight: bold;
+}
+
+.seller-reg-counter {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 400;
+}
+
+.seller-reg-url-invalid-text {
+  font-size: 12px;
+  color: #dc2626;
+  font-weight: 500;
+}
+
+.seller-reg-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  color: #0f172a;
+  background: #ffffff;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  box-sizing: border-box;
+}
+
+.seller-reg-input:focus {
+  outline: none;
+  border-color: #007769;
+  box-shadow: 0 0 0 3px rgba(0, 119, 105, 0.12);
+}
+
+.seller-reg-hint {
+  display: block;
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.seller-reg-url-container {
+  display: flex;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.seller-reg-url-container.is-invalid {
+  border-color: #dc2626;
+}
+
+.seller-reg-url-container.is-invalid:focus-within {
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+}
+
+.seller-reg-url-prefix {
+  padding: 9px 0 9px 12px;
+  font-size: 13.5px;
+  color: #64748b;
+  user-select: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.seller-reg-url-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  padding: 9px 8px;
+  font-size: 13.5px;
+  color: #0f172a;
+  background: transparent;
+}
+
+.seller-reg-url-input.is-invalid {
+  color: #dc2626;
+}
+
+.seller-reg-url-error-icon {
+  padding: 0 12px;
+  color: #dc2626;
+  display: flex;
+  align-items: center;
+}
+
+.seller-reg-error-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: #dc2626;
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+.seller-reg-error-msg svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.seller-reg-select-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.seller-reg-select {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 9px 34px 9px 12px;
+  font-size: 13.5px;
+  color: #0f172a;
+  background: #ffffff;
+  appearance: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.seller-reg-select:focus {
+  outline: none;
+  border-color: #007769;
+  box-shadow: 0 0 0 3px rgba(0, 119, 105, 0.12);
+}
+
+.seller-reg-select-arrow {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+}
+
+.seller-reg-textarea {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  color: #0f172a;
+  background: #ffffff;
+  min-height: 80px;
+  resize: vertical;
+  line-height: 1.5;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.seller-reg-textarea:focus {
+  outline: none;
+  border-color: #007769;
+  box-shadow: 0 0 0 3px rgba(0, 119, 105, 0.12);
+}
+
+.seller-reg-images-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.seller-reg-image-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: #ffffff;
+}
+
+.seller-reg-image-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.seller-reg-upload-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  color: #059669;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #a7f3d0;
+}
+
+.seller-reg-image-card-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.seller-reg-avatar-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.seller-reg-banner-thumb {
+  width: 96px;
+  height: 54px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+}
+
+.seller-reg-image-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 1;
+}
+
+.seller-reg-image-dim {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.seller-reg-image-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.seller-reg-image-btn:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.seller-reg-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.seller-reg-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.seller-reg-otp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #e6fffa;
+  color: #007769;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #99f6e4;
+}
+
+.seller-reg-info-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #f0f9ff;
+  border: 1px solid #e0f2fe;
+  border-radius: 6px;
+  padding: 12px 14px;
+  margin-top: 14px;
+}
+
+.seller-reg-info-icon {
+  color: #0284c7;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.seller-reg-info-text {
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.seller-reg-info-text strong {
+  color: #0f172a;
+}
+
+.seller-reg-agreement-box {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.seller-reg-agreement-box:hover {
+  border-color: #94a3b8;
+  background-color: #fdfdfd;
+}
+
+.seller-reg-checkbox {
+  width: 17px;
+  height: 17px;
+  accent-color: #007769;
+  cursor: pointer;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.seller-reg-agreement-text {
+  font-size: 13px;
+  color: #1e293b;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.seller-reg-agreement-link {
+  color: #007769;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.seller-reg-agreement-link:hover {
+  color: #005a4f;
+}
+
+.seller-reg-bottom-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.seller-reg-btn-submit {
+  background-color: #007769;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 11px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.seller-reg-btn-submit:hover:not(:disabled) {
+  background-color: #005f54;
+}
+
+.seller-reg-btn-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.seller-reg-btn-cancel {
+  display: inline-flex;
+  align-items: center;
+  padding: 11px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #64748b;
+  background: transparent;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  text-decoration: none;
+  transition: all 0.15s;
+}
+
+.seller-reg-btn-cancel:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+@media (max-width: 768px) {
+  .seller-reg-images-grid {
+    grid-template-columns: 1fr;
+  }
+  .seller-reg-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .seller-reg-grid-3 {
+    grid-template-columns: 1fr;
+  }
+  .seller-reg-card {
+    padding: 18px 16px;
+  }
+}
+

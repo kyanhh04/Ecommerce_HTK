@@ -1,0 +1,5 @@
+node_modules/
+.next/
+package-lock.json
+rules_regulations/
+STITCH_FRONTEND_DESIGN_BRIEF.md
