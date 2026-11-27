@@ -19,6 +19,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import { AccountSidebar } from "./account-sidebar";
 import {
   createAddress,
@@ -72,7 +73,6 @@ export function AccountAddressView() {
   const { tx } = useI18n();
   const [addresses, setAddresses] = useState<UserAddressItem[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Form states
@@ -86,8 +86,7 @@ export function AccountAddressView() {
   const [formIsDefault, setFormIsDefault] = useState(false);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    globalToast.show(msg);
   };
 
   useEffect(() => {
@@ -196,7 +195,7 @@ export function AccountAddressView() {
 
   const handleDelete = async (id: string) => {
     if (addresses.length <= 1) {
-      alert(
+      globalToast.error(
         tx(
           "Bạn cần giữ lại ít nhất 1 địa chỉ giao hàng.",
           "You must keep at least 1 delivery address.",
@@ -228,7 +227,7 @@ export function AccountAddressView() {
   const handleSubmitNewAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName || !formPhone || !formDetail) {
-      alert(
+      globalToast.error(
         tx(
           "Vui lòng nhập đầy đủ thông tin.",
           "Please fill in all required fields.",
@@ -298,12 +297,6 @@ export function AccountAddressView() {
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
         {loading && <p role="status">Đang tải địa chỉ…</p>}
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
 
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>

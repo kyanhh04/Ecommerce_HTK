@@ -19,6 +19,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   getStoredSession,
   logoutUser,
@@ -297,9 +298,22 @@ export default function AdminLayout({
     };
   }, [pathname, router]);
 
-  const handleLogout = async () => {
-    await logoutUser();
-    router.push("/login");
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = () => {
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutConfirm(false);
+      router.push("/login");
+    }
   };
 
   if (!authChecked || !session?.tokens?.accessToken) {
@@ -339,12 +353,18 @@ export default function AdminLayout({
           </Link>
           <button
             className="admin-btn admin-btn-primary"
-            onClick={() => void handleLogout()}
+            onClick={handleLogout}
             type="button"
           >
             Đăng xuất &amp; đổi tài khoản
           </button>
         </div>
+        <LogoutConfirmModal
+          loading={isLoggingOut}
+          onCancel={() => setShowLogoutConfirm(false)}
+          onConfirm={() => void confirmLogout()}
+          open={showLogoutConfirm}
+        />
       </main>
     );
   }
@@ -471,6 +491,12 @@ export default function AdminLayout({
         <main className="admin-content-body">{children}</main>
 
       </div>
+      <LogoutConfirmModal
+        loading={isLoggingOut}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => void confirmLogout()}
+        open={showLogoutConfirm}
+      />
     </div>
   );
 }

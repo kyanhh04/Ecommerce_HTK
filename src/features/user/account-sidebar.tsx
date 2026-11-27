@@ -30,7 +30,8 @@ export type AccountTabKey =
   | "notifications"
   | "privacy"
   | "orders"
-  | "vouchers";
+  | "vouchers"
+  | "loyalty";
 
 interface AccountSidebarProps {
   activeTab?: AccountTabKey;
@@ -41,7 +42,7 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
   const pathname = usePathname();
   const [username, setUsername] = useState("rraruh3ivp");
   const [avatarUrl, setAvatarUrl] = useState<string>(
-    "http://localhost:9000/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png"
+    "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png"
   );
   const [sidebarFallback, setSidebarFallback] = useState(false);
 
@@ -90,7 +91,7 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
           <img
             alt={username}
             onError={() => setSidebarFallback(true)}
-            src={sidebarFallback || !avatarUrl ? "http://localhost:9000/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png" : avatarUrl}
+            src={sidebarFallback || !avatarUrl ? "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png" : avatarUrl}
           />
         </div>
         <div className="sidebar-user-info">
@@ -235,6 +236,32 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
               </svg>
             </span>
             <span>{tx("Kho Voucher", "Voucher Wallet")}</span>
+          </Link>
+        </div>
+
+        {/* Group 5: Loyalty Points */}
+        <div className="sidebar-nav-group">
+          <Link
+            className={`sidebar-nav-item-root ${isTabActive("loyalty", "/account/loyalty") ? "active-root" : ""
+              }`}
+            href="/account/loyalty"
+          >
+            <span className="sidebar-nav-icon">
+              <svg
+                fill="none"
+                height="16"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                viewBox="0 0 24 24"
+                width="16"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v10M9 10h6" />
+              </svg>
+            </span>
+            <span>{tx("Điểm tích lũy", "Loyalty Points")}</span>
           </Link>
         </div>
       </nav>

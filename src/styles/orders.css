@@ -930,3 +930,35 @@
     align-items: flex-start;
   }
 }
+
+@media (max-width: 640px) {
+  .my-orders-container {
+    padding: 0 12px;
+    margin: 12px auto 40px;
+  }
+
+  .orders-tabs-bar {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+  }
+
+  .order-card {
+    padding: 14px;
+  }
+
+  .order-item-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .order-footer-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .order-footer-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

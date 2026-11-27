@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ChatbotWidget } from "@/components/chatbot-widget";
+import { ToastHost } from "@/components/toast-host";
 import { generateThemeCss, getPublicTheme } from "@/features/user/theme";
 import { ThemeProvider } from "@/features/user/theme-provider";
 import "./globals.css";
@@ -32,6 +33,7 @@ export default async function RootLayout({
           <main className="site-main">{children}</main>
           <SiteFooter />
           <ChatbotWidget />
+          <ToastHost />
         </ThemeProvider>
       </body>
     </html>

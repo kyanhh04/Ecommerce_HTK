@@ -16,8 +16,9 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
 
 export interface CartToastData {
   productName: string;
@@ -25,64 +26,39 @@ export interface CartToastData {
   quantity: number;
 }
 
-export function useCartToast(durationMs = 2200) {
-  const [cartToast, setCartToast] = useState<CartToastData | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+export function useCartToast(durationMs = 3000) {
+  const { tx } = useI18n();
 
   const showCartToast = useCallback(
     (data: CartToastData) => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-      setCartToast(data);
-      timerRef.current = setTimeout(() => {
-        setCartToast(null);
-        timerRef.current = null;
-      }, durationMs);
+      const detailParts = [
+        `${data.quantity} × ${data.productName}`,
+        data.variantName && data.variantName !== "Mặc định"
+          ? `(${data.variantName})`
+          : "",
+      ].filter(Boolean);
+
+      toast.success(tx("Đã thêm vào giỏ", "Added to cart"), {
+        description: detailParts.join(" "),
+        durationMs,
+        action: {
+          label: tx("Xem giỏ hàng", "View cart"),
+          href: "/cart",
+        },
+      });
     },
-    [durationMs],
+    [durationMs, tx],
   );
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  return { cartToast, showCartToast };
+  return { cartToast: null as CartToastData | null, showCartToast };
 }
 
-export function CartAddedToast({ toast }: { toast: CartToastData | null }) {
-  const { tx } = useI18n();
-  if (!toast) return null;
-
-  return (
-    <div aria-live="polite" className="shopee-center-toast" role="status">
-      <div className="shopee-toast-icon">
-        <svg
-          fill="none"
-          height="24"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2.5"
-          viewBox="0 0 24 24"
-          width="24"
-        >
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
-      </div>
-      <div className="shopee-toast-content">
-        <span className="shopee-toast-text">
-          {tx("Đã thêm vào giỏ hàng", "Added to cart")}
-        </span>
-        <span className="shopee-toast-subtext">
-          {toast.quantity} × {toast.productName} ({toast.variantName})
-        </span>
-      </div>
-    </div>
-  );
+export function CartAddedToast({
+  toast: _toast,
+}: {
+  toast: CartToastData | null;
+}) {
+  void _toast;
+  // Rendered globally by <ToastHost /> in RootLayout for unified site-wide notifications.
+  return null;
 }
-

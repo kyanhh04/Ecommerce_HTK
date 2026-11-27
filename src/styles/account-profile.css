@@ -832,3 +832,34 @@
     text-align: left;
   }
 }
+
+@media (max-width: 640px) {
+  .account-profile-page-wrapper {
+    padding: 12px 0 40px;
+  }
+
+  .account-profile-container {
+    padding: 0 12px;
+  }
+
+  .profile-card {
+    padding: 16px;
+  }
+
+  .profile-card-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .profile-dob-grid,
+  .profile-inline-group {
+    flex-wrap: wrap;
+  }
+
+  .profile-btn-save,
+  .voucher-apply-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

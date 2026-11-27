@@ -31,6 +31,7 @@ import { getOrders } from "@/features/order/data";
 import type { ShopOrderSummary } from "@/features/order/types";
 import { getStoredSession } from "@/features/user/auth-client";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n/client";
 import {
   listGatewayConversations,
@@ -215,23 +216,13 @@ export function MessagesClientView() {
   const [isSending, setIsSending] = useState(false);
   const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [mobileShowThread, setMobileShowThread] = useState(Boolean(paramShopId));
-  const [toastText, setToastText] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const streamContainerRef = useRef<HTMLDivElement>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fetchedProductIdsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((msg: string) => {
-    setToastText(msg);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastText(null), 3000);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
+    globalToast.show(msg);
   }, []);
 
   const loadWorkspace = useCallback(
@@ -1541,12 +1532,6 @@ export function MessagesClientView() {
           )}
         </aside>
       </div>
-
-      {toastText && (
-        <div className="msg-toast" role="status">
-          {toastText}
-        </div>
-      )}
     </div>
   );
 }

@@ -27,13 +27,13 @@ import type {
   AdminI18nHistoryEntry,
   AdminI18nMessage,
 } from "@/features/admin/types";
+import { toast } from "@/lib/toast";
 
 export default function AdminI18nPage() {
   const [messages, setMessages] = useState<AdminI18nMessage[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   // Edit Modal
   const [editingMsg, setEditingMsg] = useState<AdminI18nMessage | null>(null);
@@ -80,11 +80,10 @@ export default function AdminI18nPage() {
         await adminUpdateI18nMessage(editingMsg.key, "en", editEn);
       }
       setEditingMsg(null);
-      setFeedbackMsg(`Đã cập nhật bản dịch cho key "${editingMsg.key}" thành công!`);
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      toast.success(`Đã cập nhật bản dịch cho key "${editingMsg.key}".`);
       await loadMessages();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Cập nhật bản dịch thất bại");
+      toast.error(err instanceof Error ? err.message : "Cập nhật bản dịch thất bại.");
     }
   };
 
@@ -92,11 +91,10 @@ export default function AdminI18nPage() {
     if (!confirm(`Khôi phục bản dịch [${locale}] của "${msg.key}" về mặc định catalog?`)) return;
     try {
       await adminResetI18nMessage(msg.key, locale);
-      setFeedbackMsg(`Đã khôi phục bản dịch [${locale}] thành công!`);
-      setTimeout(() => setFeedbackMsg(null), 4000);
+      toast.success(`Đã khôi phục bản dịch [${locale}].`);
       await loadMessages();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Khôi phục thất bại");
+      toast.error(err instanceof Error ? err.message : "Khôi phục thất bại.");
     }
   };
 
@@ -106,7 +104,7 @@ export default function AdminI18nPage() {
       const hist = await adminGetI18nMessageHistory(key);
       setHistoryEntries(hist);
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Tải lịch sử bản dịch thất bại");
+      toast.error(err instanceof Error ? err.message : "Tải lịch sử bản dịch thất bại.");
     }
   };
 
@@ -142,21 +140,6 @@ export default function AdminI18nPage() {
           >
             Thử tải lại
           </button>
-        </div>
-      )}
-      {feedbackMsg && (
-        <div
-          style={{
-            background: "#dcfce7",
-            color: "#15803d",
-            padding: "12px 16px",
-            borderRadius: 6,
-            marginBottom: 20,
-            fontSize: "0.9rem",
-            fontWeight: 500,
-          }}
-        >
-          ✓ {feedbackMsg}
         </div>
       )}
 

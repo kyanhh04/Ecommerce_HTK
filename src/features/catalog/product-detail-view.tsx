@@ -66,6 +66,9 @@ import {
 } from "@/features/user/favorites-client";
 import { formatVnd } from "@/lib/format";
 import { translateCategoryName, useI18n, type SupportedLocale } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
+import { getMyLoyaltyWallet } from "@/features/order/data";
+import { claimReviewBonusPoints } from "@/features/order/loyalty-extras";
 
 interface ProductDetailViewProps {
   productId?: string;
@@ -128,6 +131,30 @@ export function ProductDetailView({
   const [stockBySkuId, setStockBySkuId] = useState<Record<string, PublicSkuStock>>(
     {},
   );
+  const [loyaltyEarnMeta, setLoyaltyEarnMeta] = useState<{
+    earnRatePercent: number;
+    pointValueVnd: number;
+    multiplier: number;
+  }>({ earnRatePercent: 1, pointValueVnd: 1000, multiplier: 1 });
+
+  useEffect(() => {
+    let active = true;
+    const token = getStoredSession()?.tokens?.accessToken;
+    if (!token) return;
+    void getMyLoyaltyWallet(token)
+      .then((wallet) => {
+        if (!active || !wallet) return;
+        setLoyaltyEarnMeta({
+          earnRatePercent: wallet.earnRatePercent ?? 1,
+          pointValueVnd: wallet.pointValueVnd ?? 1000,
+          multiplier: wallet.tier?.multiplier ?? 1,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
   const [reviewSummary, setReviewSummary] = useState<ProductReviewSummary | null>(
     null,
@@ -159,15 +186,11 @@ export function ProductDetailView({
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   // Toast & action busy
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { cartToast, showCartToast } = useCartToast();
   const [isAdding, setIsAdding] = useState(false);
 
   const triggerToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
+    globalToast.show(msg);
   }, []);
 
   const loadAllProductData = useCallback(async (id: string) => {
@@ -480,11 +503,8 @@ export function ProductDetailView({
         await removeFavorite(product.productId);
         setIsSaved(false);
         setSaveCount((c) => Math.max(0, c - 1));
-        triggerToast(
-          tx(
-            "Đã bỏ sản phẩm khỏi danh sách yêu thích",
-            "Removed from your favorites",
-          ),
+        globalToast.success(
+          tx("Đã bỏ khỏi yêu thích", "Removed from favorites"),
         );
       } else {
         await addFavorite({
@@ -498,15 +518,19 @@ export function ProductDetailView({
         });
         setIsSaved(true);
         setSaveCount((c) => c + 1);
-        triggerToast(
-          tx(
-            "Đã lưu sản phẩm vào danh sách yêu thích",
-            "Saved to your favorites",
-          ),
+        globalToast.success(
+          tx("Đã thêm vào yêu thích", "Added to favorites"),
+          {
+            description: product.name,
+            action: {
+              label: tx("Xem yêu thích", "View favorites"),
+              href: "/account?tab=favorites",
+            },
+          },
         );
       }
     } catch {
-      triggerToast(
+      globalToast.error(
         tx(
           "Không thể cập nhật danh sách yêu thích",
           "Unable to update favorites",
@@ -656,9 +680,10 @@ export function ProductDetailView({
 
     setIsSubmittingReview(true);
     try {
+      const trimmedComment = draftComment.trim();
       await submitProductReview(product.productId, {
         rating: draftRating,
-        comment: draftComment.trim(),
+        comment: trimmedComment,
         variantName:
           draftVariant ||
           reviewEligibility.purchasedVariants[0] ||
@@ -666,13 +691,22 @@ export function ProductDetailView({
           tx("Tiêu chuẩn", "Standard"),
         reviewerName: session.user?.fullName || undefined,
       });
+      const bonus = await claimReviewBonusPoints({
+        targetKey: `product:${product.productId}`,
+        commentLength: trimmedComment.length,
+      });
       setDraftComment("");
       setShowReviewForm(false);
       triggerToast(
-        tx(
-          "Cảm ơn bạn! Đánh giá đã được lưu vào hệ thống.",
-          "Thank you! Your review has been published.",
-        ),
+        bonus && bonus.pointsAwarded > 0
+          ? tx(
+              `Cảm ơn bạn! Đánh giá đã được lưu và cộng thưởng +${bonus.pointsAwarded} điểm tích lũy.`,
+              `Thank you! Review published and +${bonus.pointsAwarded} loyalty points awarded.`,
+            )
+          : tx(
+              "Cảm ơn bạn! Đánh giá đã được lưu vào hệ thống.",
+              "Thank you! Your review has been published.",
+            ),
       );
 
       const [revRes, prodRes] = await Promise.allSettled([
@@ -794,24 +828,6 @@ export function ProductDetailView({
   return (
     <div className="craft-pdp-wrapper">
       <CartAddedToast toast={cartToast} />
-
-      {/* Toast Alert */}
-      {toastMessage && (
-        <div className="craft-pdp-toast" role="alert">
-          <svg
-            fill="none"
-            height="18"
-            stroke="currentColor"
-            strokeWidth="2"
-            viewBox="0 0 24 24"
-            width="18"
-          >
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-            <polyline points="22 4 12 14.01 9 11.01" />
-          </svg>
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="craft-pdp-breadcrumb">
@@ -1030,6 +1046,53 @@ export function ProductDetailView({
               </div>
             )}
           </div>
+
+          {(() => {
+            const estPts = Math.floor(
+              ((unitPrice * (loyaltyEarnMeta.earnRatePercent / 100)) /
+                Math.max(1, loyaltyEarnMeta.pointValueVnd)) *
+                loyaltyEarnMeta.multiplier,
+            );
+            if (estPts <= 0) return null;
+            return (
+              <div
+                style={{
+                  fontSize: 13,
+                  color: "#71717a",
+                  marginTop: -6,
+                  marginBottom: 8,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "8px 12px",
+                  background: "#f6f6f7",
+                  borderRadius: 4,
+                  border: "1px solid #e4e4e7",
+                }}
+              >
+                <span>
+                  {tx(
+                    "Điểm tích lũy dự kiến khi hoàn tất đơn hàng",
+                    "Estimated loyalty points upon order completion",
+                  )}
+                  {loyaltyEarnMeta.multiplier > 1
+                    ? ` (×${loyaltyEarnMeta.multiplier})`
+                    : ""}
+                </span>
+                <strong
+                  style={{
+                    color: "#18181b",
+                    fontWeight: 600,
+                    fontVariantNumeric: "tabular-nums",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  +{estPts} {tx("điểm", "pts")}
+                </strong>
+              </div>
+            );
+          })()}
 
           {/* Live Shop Vouchers from promotion-service */}
           {shopVouchers.length > 0 && (

@@ -2,13 +2,24 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { adminGetShops, adminGetUsers } from "@/features/admin/admin-api";
+import {
+  adminGetPlatformVouchers,
+  adminGetShopVouchers,
+  adminGetShops,
+  adminGetTransactions,
+  adminGetUsers,
+} from "@/features/admin/admin-api";
+import { listAdminDisputes } from "@/features/order/data";
 
 interface AdminOverview {
   users: number;
   bannedUsers: number;
   shops: number;
   pendingShops: number;
+  openDisputes: number | null;
+  platformVouchers: number | null;
+  shopVouchers: number | null;
+  transactions: number | null;
 }
 
 export default function AdminDashboardPage() {
@@ -17,12 +28,26 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
+    setLoading(true);
     try {
-      const [users, bannedUsers, shops, pendingShops] = await Promise.all([
+      const [
+        users,
+        bannedUsers,
+        shops,
+        pendingShops,
+        disputes,
+        platformVouchers,
+        shopVouchers,
+        transactions,
+      ] = await Promise.all([
         adminGetUsers({ page: 1, limit: 1 }),
         adminGetUsers({ page: 1, limit: 1, status: "BANNED" }),
         adminGetShops({ page: 1, limit: 1 }),
         adminGetShops({ page: 1, limit: 1, status: "PENDING" }),
+        listAdminDisputes("OPEN").catch(() => null),
+        adminGetPlatformVouchers(1, 1).catch(() => null),
+        adminGetShopVouchers(1, 1).catch(() => null),
+        adminGetTransactions({ page: 1, pageSize: 1 }).catch(() => null),
       ]);
       setError(null);
       setOverview({
@@ -30,6 +55,10 @@ export default function AdminDashboardPage() {
         bannedUsers: bannedUsers.meta.total,
         shops: shops.meta.total,
         pendingShops: pendingShops.meta.total,
+        openDisputes: disputes ? disputes.items.length : null,
+        platformVouchers: platformVouchers ? platformVouchers.total : null,
+        shopVouchers: shopVouchers ? shopVouchers.total : null,
+        transactions: transactions ? transactions.total : null,
       });
     } catch (cause) {
       setOverview(null);
@@ -44,8 +73,6 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    // Load server data; state updates happen after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadOverview();
   }, [loadOverview]);
 
@@ -54,6 +81,10 @@ export default function AdminDashboardPage() {
     { label: "Tài khoản bị khóa", value: overview?.bannedUsers },
     { label: "Gian hàng", value: overview?.shops },
     { label: "Gian hàng chờ duyệt", value: overview?.pendingShops },
+    { label: "Khiếu nại đang mở", value: overview?.openDisputes },
+    { label: "Voucher sàn", value: overview?.platformVouchers },
+    { label: "Voucher gian hàng", value: overview?.shopVouchers },
+    { label: "Giao dịch thanh toán", value: overview?.transactions },
   ];
 
   return (
@@ -98,11 +129,16 @@ export default function AdminDashboardPage() {
 
       <section className="admin-dashboard-links" aria-label="Quản lý">
         <h2>Quản lý</h2>
-        <Link href="/admin/users">Người dùng</Link>
+        <Link href="/admin/users">Người dùng &amp; Shop</Link>
         <Link href="/admin/shops">Gian hàng</Link>
         <Link href="/admin/categories">Danh mục</Link>
+        <Link href="/admin/vouchers">Voucher &amp; Khuyến mãi</Link>
+        <Link href="/admin/loyalty">Điểm tích lũy</Link>
+        <Link href="/admin/transactions">Giao dịch &amp; COD</Link>
+        <Link href="/admin/reconciliation">Đối soát tài chính</Link>
+        <Link href="/admin/disputes">Khiếu nại 3 bên</Link>
         <Link href="/admin/banners">Banner</Link>
-        <Link href="/admin/theme">Giao diện</Link>
+        <Link href="/admin/theme">Cấu hình sàn</Link>
         <Link href="/admin/i18n">Thông điệp</Link>
       </section>
     </main>

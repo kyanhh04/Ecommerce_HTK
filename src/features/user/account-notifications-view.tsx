@@ -19,6 +19,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import { AccountSidebar } from "./account-sidebar";
 
 export function AccountNotificationsView() {
@@ -32,11 +33,8 @@ export function AccountNotificationsView() {
   const [pushOrders, setPushOrders] = useState(true);
   const [pushChat, setPushChat] = useState(true);
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2500);
+    globalToast.show(msg);
   };
 
   const handleToggle = (
@@ -55,13 +53,6 @@ export function AccountNotificationsView() {
   return (
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
-
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span className="crumb-sep">/</span>

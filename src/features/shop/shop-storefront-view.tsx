@@ -34,6 +34,7 @@ import {
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
 import { getStoredSession } from "@/features/user/auth-client";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n, type SupportedLocale } from "@/lib/i18n/client";
 import {
   fetchCatalogCategories,
@@ -101,12 +102,10 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
   const [priceOrder, setPriceOrder] = useState<PriceOrder>("DEFAULT");
   const [page, setPage] = useState(1);
 
-  const [toast, setToast] = useState<string | null>(null);
   const { cartToast, showCartToast } = useCartToast();
 
   const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2600);
+    globalToast.show(msg);
   };
 
   useEffect(() => {
@@ -398,14 +397,6 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
   return (
     <div className="sf-page-root">
       <CartAddedToast toast={cartToast} />
-      {toast && (
-        <div className="sf-toast" role="status">
-          <svg fill="none" height="16" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24" width="16">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          <span>{toast}</span>
-        </div>
-      )}
 
       <div className="sf-container">
         {/* Breadcrumb */}

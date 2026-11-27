@@ -22,6 +22,7 @@ import { useSearchParams } from "next/navigation";
 import { GatewayError } from "@/lib/api/client";
 import { useI18n } from "@/lib/i18n/client";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { getStoredSession } from "@/features/user/auth-client";
 import {
   advanceSimulatorShipment,
@@ -57,16 +58,12 @@ export function CarrierSimulatorView() {
   const [autoDemoId, setAutoDemoId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isUnauthenticated, setIsUnauthenticated] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const requestedShipmentId = searchParams.get("shipmentId") ?? "";
   const requestedTracking = searchParams.get("trackingCode") ?? "";
 
   const showToast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 3000);
+    globalToast.show(msg);
   }, []);
 
   const loadShipments = useCallback(async () => {
@@ -105,9 +102,9 @@ export function CarrierSimulatorView() {
           err instanceof Error
             ? err.message
             : tx(
-                "Không thể tải danh sách vận đơn mô phỏng.",
-                "Failed to load simulator shipments.",
-              ),
+              "Không thể tải danh sách vận đơn mô phỏng.",
+              "Failed to load simulator shipments.",
+            ),
         );
       }
     } finally {
@@ -208,10 +205,10 @@ export function CarrierSimulatorView() {
 
   const isAutoDemoRunning = Boolean(
     autoDemoId &&
-      selectedShipment &&
-      autoDemoId === selectedShipment.shipmentId &&
-      !isTerminalStatus(selectedShipment.status) &&
-      selectedShipment.nextRecommendedStatus,
+    selectedShipment &&
+    autoDemoId === selectedShipment.shipmentId &&
+    !isTerminalStatus(selectedShipment.status) &&
+    selectedShipment.nextRecommendedStatus,
   );
 
   useEffect(() => {
@@ -262,25 +259,6 @@ export function CarrierSimulatorView() {
 
   return (
     <main style={{ maxWidth: 1180, margin: "28px auto", padding: "0 20px 60px" }}>
-      {toastMsg && (
-        <div
-          style={{
-            position: "fixed",
-            right: 20,
-            bottom: 20,
-            zIndex: 60,
-            background: "#0f172a",
-            color: "#fff",
-            padding: "10px 16px",
-            borderRadius: 10,
-            fontSize: 13.5,
-            boxShadow: "0 10px 25px rgba(15,23,42,0.22)",
-          }}
-        >
-          {toastMsg}
-        </div>
-      )}
-
       <div
         style={{
           padding: "14px 18px",
@@ -404,9 +382,9 @@ export function CarrierSimulatorView() {
                 {loadingList
                   ? tx("Đang tải vận đơn...", "Loading shipments...")
                   : tx(
-                      "Chưa có vận đơn SIMULATOR nào thuộc tài khoản này.",
-                      "No SIMULATOR shipments found for this account.",
-                    )}
+                    "Chưa có vận đơn SIMULATOR nào thuộc tài khoản này.",
+                    "No SIMULATOR shipments found for this account.",
+                  )}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -597,9 +575,9 @@ export function CarrierSimulatorView() {
                         {advancingAction === "NEXT"
                           ? tx("Đang gửi...", "Sending...")
                           : `${tx("Đẩy bước tiếp", "Next step")} → ${getShipmentStatusLabel(
-                              selectedShipment.nextRecommendedStatus,
-                              locale,
-                            )}`}
+                            selectedShipment.nextRecommendedStatus,
+                            locale,
+                          )}`}
                       </button>
                     )}
 
@@ -646,26 +624,26 @@ export function CarrierSimulatorView() {
                     {["DELIVERING", "DELIVERY_FAILED", "IN_TRANSIT", "RETURNING"].includes(
                       selectedShipment.status,
                     ) && (
-                      <button
-                        disabled={Boolean(advancingAction)}
-                        onClick={() => void handleAdvance("RETURN")}
-                        style={{
-                          background: "#fef2f2",
-                          color: "#b91c1c",
-                          border: "1px solid #fca5a5",
-                          borderRadius: 8,
-                          padding: "8px 12px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                        type="button"
-                      >
-                        {selectedShipment.status === "RETURNING"
-                          ? tx("Xác nhận đã hoàn kho", "Confirm returned")
-                          : tx("Chuyển hoàn về shop", "Return to seller")}
-                      </button>
-                    )}
+                        <button
+                          disabled={Boolean(advancingAction)}
+                          onClick={() => void handleAdvance("RETURN")}
+                          style={{
+                            background: "#fef2f2",
+                            color: "#b91c1c",
+                            border: "1px solid #fca5a5",
+                            borderRadius: 8,
+                            padding: "8px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {selectedShipment.status === "RETURNING"
+                            ? tx("Xác nhận đã hoàn kho", "Confirm returned")
+                            : tx("Chuyển hoàn về shop", "Return to seller")}
+                        </button>
+                      )}
 
                     {["READY", "PICKING"].includes(selectedShipment.status) && (
                       <button

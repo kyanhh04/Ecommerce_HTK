@@ -20,7 +20,9 @@ import React, { useState, useEffect, useMemo, useSyncExternalStore } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n/client";
+import { buildShopChatHref } from "@/features/messaging/messaging-client";
 import {
   subscribeToCart,
   getAuthToken,
@@ -62,11 +64,9 @@ export function CartClientView() {
   const [selectedSkuIds, setSelectedSkuIds] = useState<Set<string>>(new Set());
   const [failedShopLogos, setFailedShopLogos] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2500);
+    globalToast.show(msg);
   };
 
   // Sync cart from backend once on mount when signed in
@@ -245,6 +245,30 @@ export function CartClientView() {
     );
   };
 
+  const handleChatWithShop = (group: ShopGroup) => {
+    const firstItem = group.items[0];
+    const chatHref = buildShopChatHref({
+      shopId: group.shopId,
+      shopName: group.shopName,
+      shopSlug: group.shopSlug,
+      productId: firstItem?.productId,
+      productName: firstItem?.productName,
+      productPriceVnd: firstItem?.unitPriceVnd,
+      productImageUrl: firstItem?.imageUrl,
+    });
+    if (!getAuthToken()) {
+      showToast(
+        tx(
+          "Vui lòng đăng nhập để trò chuyện với cửa hàng",
+          "Please sign in to chat with the shop",
+        ),
+      );
+      router.push(`/login?redirect=${encodeURIComponent(chatHref)}`);
+      return;
+    }
+    router.push(chatHref);
+  };
+
   const handleProceedToCheckout = async () => {
     if (selectedItems.length === 0) {
       showToast(
@@ -287,13 +311,6 @@ export function CartClientView() {
 
   return (
     <div className="craft-cart-container">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="craft-toast-notification">
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Breadcrumb Header */}
       <div className="craft-cart-breadcrumb">
         <Link href="/">{tx("Trang chủ", "Home")}</Link>
@@ -434,8 +451,8 @@ export function CartClientView() {
                       </Link>
                       <span
                         className={`shop-badge-pill ${group.shopId === "shop-gommoc-saigon"
-                            ? "badge-amber"
-                            : "badge-green"
+                          ? "badge-amber"
+                          : "badge-green"
                           }`}
                       >
                         {group.shopBadge === "Chính hãng"
@@ -451,14 +468,7 @@ export function CartClientView() {
 
                     <button
                       className="shop-chat-btn"
-                      onClick={() =>
-                        showToast(
-                          tx(
-                            `Đang kết nối tới ${group.shopName}...`,
-                            `Connecting to ${group.shopName}...`,
-                          ),
-                        )
-                      }
+                      onClick={() => handleChatWithShop(group)}
                       type="button"
                     >
                       {group.shopId === "shop-gommoc-saigon"

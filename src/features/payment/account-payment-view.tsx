@@ -32,6 +32,7 @@ import {
 } from "./account-payment-storage";
 import { AccountSidebar } from "@/features/user/account-sidebar";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 
 export function AccountPaymentView() {
   const { tx } = useI18n();
@@ -138,7 +139,9 @@ export function AccountPaymentView() {
   const handleSubmitCard = (e: React.FormEvent) => {
     e.preventDefault();
     if (!cardNumber || !cardHolder || !cardExpiry) {
-      alert(tx("Vui lòng điền đầy đủ thông tin thẻ", "Please fill in all card details"));
+      globalToast.error(
+        tx("Vui lòng điền đầy đủ thông tin thẻ", "Please fill in all card details"),
+      );
       return;
     }
 
@@ -194,7 +197,7 @@ export function AccountPaymentView() {
   const handleSubmitBank = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bankAccountNumber || !bankAccountHolder) {
-      alert(
+      globalToast.error(
         tx(
           "Vui lòng nhập số tài khoản và tên chủ tài khoản",
           "Please enter account number and account holder name",

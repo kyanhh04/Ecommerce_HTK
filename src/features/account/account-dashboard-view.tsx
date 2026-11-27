@@ -19,7 +19,8 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { clearStoredSession, getStoredSession } from "@/features/user/auth-client";
+import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
+import { getStoredSession, logoutUser } from "@/features/user/auth-client";
 import {
   fetchFavorites as fetchFavoritesApi,
   removeFavorite as removeFavoriteApi,
@@ -28,6 +29,7 @@ import {
 import { authFetch } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
 import {
   normalizePhone,
@@ -37,12 +39,17 @@ import {
 import type { User } from "@/features/user/types";
 import {
   cancelOrder,
-  claimMonthlyTierBenefit,
   getCheckout,
   getMyLoyaltyWallet,
   listLoyaltyRewards,
-  redeemLoyaltyReward,
 } from "@/features/order/data";
+import {
+  claimReviewBonusPoints,
+  dismissExpiryNotification,
+  getExpiryNotificationStatus,
+  markExpiryNotificationRead,
+} from "@/features/order/loyalty-extras";
+import { LoyaltyWalletView } from "./loyalty-wallet-view";
 import {
   getProviderDisplayName,
   getShipmentStatusLabel,
@@ -142,6 +149,7 @@ export type AccountSidebarTab =
   | "orders"
   | "notifications"
   | "vouchers"
+  | "loyalty"
   | "favorites";
 
 export type OrderFilterTab =
@@ -278,6 +286,7 @@ const VALID_TABS: AccountSidebarTab[] = [
   "orders",
   "notifications",
   "vouchers",
+  "loyalty",
   "favorites",
 ];
 
@@ -299,6 +308,8 @@ function getSidebarLabel(
       return isEn ? "Notifications" : "Thông báo";
     case "vouchers":
       return isEn ? "Voucher Wallet" : "Kho Voucher";
+    case "loyalty":
+      return isEn ? "Loyalty Points" : "Điểm tích lũy";
     case "favorites":
       return isEn ? "Favorites" : "Yêu thích";
   }
@@ -319,12 +330,10 @@ export function AccountDashboardView({
     setActiveSidebarTab(initialSidebarTab);
   }
 
-  // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2500);
-  };
+  // Unified global toast helper
+  const showToast = useCallback((msg: string) => {
+    globalToast.show(msg);
+  }, []);
 
   // Phone change modal state
   const [showPhoneModal, setShowPhoneModal] = useState(false);
@@ -356,24 +365,44 @@ export function AccountDashboardView({
   const [loyaltyWallet, setLoyaltyWallet] =
     useState<LoyaltyWalletSummary | null>(null);
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyRewardItem[]>([]);
-  const [redeemingRewardId, setRedeemingRewardId] = useState<string | null>(null);
-  const [claimingTierBenefit, setClaimingTierBenefit] = useState(false);
-  useEffect(() => {
-    let active = true;
+  const [loyaltyLoading, setLoyaltyLoading] = useState(false);
+  const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
+  const [expiryNotifRev, setExpiryNotifRev] = useState(0);
+
+  const fetchLoyaltyData = useCallback(async () => {
     const token = getStoredSession()?.tokens?.accessToken;
     if (!token) return;
-    void Promise.all([
-      getMyLoyaltyWallet(token).catch(() => null),
-      listLoyaltyRewards(token).catch(() => null),
-    ]).then(([wallet, rewards]) => {
-      if (!active) return;
-      if (wallet) setLoyaltyWallet(wallet);
+    setLoyaltyLoading(true);
+    setLoyaltyError(null);
+    try {
+      const [wallet, rewards] = await Promise.all([
+        getMyLoyaltyWallet(token),
+        listLoyaltyRewards(token).catch(() => null),
+      ]);
+      if (wallet) {
+        setLoyaltyWallet(wallet);
+      }
       if (rewards?.items) setLoyaltyRewards(rewards.items);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    } catch (err) {
+      setLoyaltyError(
+        err instanceof Error
+          ? err.message
+          : tx(
+            "Không thể tải dữ liệu điểm tích lũy.",
+            "Could not load loyalty points data.",
+          ),
+      );
+    } finally {
+      setLoyaltyLoading(false);
+    }
+  }, [tx]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchLoyaltyData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [fetchLoyaltyData]);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
@@ -1236,13 +1265,15 @@ export function AccountDashboardView({
         getMyVoucherWallet({ page: 1, pageSize: 100 }, token),
         getMyLoyaltyWallet(token).catch(() => null),
       ]);
-      if (wallet) setLoyaltyWallet(wallet);
+      if (wallet) {
+        setLoyaltyWallet(wallet);
+      }
       setVouchers(
         (page.items ?? []).map((v) => ({
           code: v.code,
           title: `${locale === "en"
-              ? v.title?.en || v.title?.vi || v.code
-              : v.title?.vi || v.title?.en || v.code
+            ? v.title?.en || v.title?.vi || v.code
+            : v.title?.vi || v.title?.en || v.code
             } · ${formatVoucherHeadline(v, locale)} (${formatVoucherSubtitle(v, locale)})`,
           category:
             v.walletStatus && v.walletStatus !== "AVAILABLE"
@@ -1435,9 +1466,22 @@ export function AccountDashboardView({
     }
   };
 
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const handleLogout = () => {
-    clearStoredSession();
-    router.push("/login");
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutConfirm(false);
+      router.push("/login");
+    }
   };
 
   const openReviewModal = (order: ShopOrderSummary) => {
@@ -1512,10 +1556,22 @@ export function AccountDashboardView({
       // ignore
     }
     setReviewOrderTarget(null);
+    const reviewBonus = await claimReviewBonusPoints({
+      targetKey: `order:${reviewOrderTarget.shopOrderId}`,
+      commentLength: combinedComment.length,
+    });
+    if (reviewBonus && reviewBonus.pointsAwarded > 0) {
+      void fetchLoyaltyData();
+    }
     showToast(
-      syncedCount > 0
-        ? tx("Đã gửi đánh giá sản phẩm lên hệ thống!", "Product review submitted!")
-        : tx("Cảm ơn bạn đã đánh giá đơn hàng!", "Thank you for reviewing your order!"),
+      reviewBonus && reviewBonus.pointsAwarded > 0
+        ? tx(
+          `Đã gửi đánh giá và nhận thưởng +${reviewBonus.pointsAwarded} điểm tích lũy!`,
+          `Review submitted! Earned +${reviewBonus.pointsAwarded} loyalty points!`,
+        )
+        : syncedCount > 0
+          ? tx("Đã gửi đánh giá sản phẩm lên hệ thống!", "Product review submitted!")
+          : tx("Cảm ơn bạn đã đánh giá đơn hàng!", "Thank you for reviewing your order!"),
     );
   };
 
@@ -1551,10 +1607,42 @@ export function AccountDashboardView({
     );
   }, [orders, activeOrderTab]);
 
+  const expiryNotificationItem = useMemo(() => {
+    void expiryNotifRev;
+    if (!loyaltyWallet || !loyaltyWallet.expiringSoonPoints || loyaltyWallet.expiringSoonPoints <= 0) {
+      return null;
+    }
+    const status = getExpiryNotificationStatus(loyaltyWallet, loyaltyWallet.userId);
+    if (!status || status.isDismissed) return null;
+    const expiryDateText = loyaltyWallet.nextExpiryAt
+      ? formatDateTime(loyaltyWallet.nextExpiryAt, locale)
+      : tx("trong 30 ngày tới", "within 30 days");
+    return {
+      id: `loyalty-expiry:${status.key}`,
+      title: tx("Nhắc nhở: Điểm tích lũy sắp hết hạn", "Reminder: Loyalty points expiring soon"),
+      message: tx(
+        `Bạn có ${loyaltyWallet.expiringSoonPoints} điểm sắp hết hạn vào ${expiryDateText}. Dùng điểm khi thanh toán hoặc đổi voucher ngay.`,
+        `You have ${loyaltyWallet.expiringSoonPoints} points expiring on ${expiryDateText}. Use them at checkout or redeem a voucher.`,
+      ),
+      category: "PROMO" as const,
+      createdAt: loyaltyWallet.nextExpiryAt ?? new Date().toISOString(),
+      isRead: status.isRead,
+      href: "/account/loyalty",
+    };
+  }, [loyaltyWallet, locale, tx, expiryNotifRev]);
+
+  const combinedNotifications = useMemo(() => {
+    if (!expiryNotificationItem) return notifications;
+    return [expiryNotificationItem, ...notifications];
+  }, [expiryNotificationItem, notifications]);
+
+  const effectiveUnreadNotifs =
+    realUnreadNotifs + (expiryNotificationItem && !expiryNotificationItem.isRead ? 1 : 0);
+
   const filteredNotifications = useMemo(() => {
-    if (notifListTab === "ALL") return notifications;
-    return notifications.filter((n) => n.category === notifListTab);
-  }, [notifications, notifListTab]);
+    if (notifListTab === "ALL") return combinedNotifications;
+    return combinedNotifications.filter((n) => n.category === notifListTab);
+  }, [combinedNotifications, notifListTab]);
 
   const filteredVouchers = useMemo(() => {
     if (activeVoucherTab === "ALL") return vouchers;
@@ -1575,25 +1663,6 @@ export function AccountDashboardView({
 
   return (
     <div className="account-dashboard-wrap">
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 24,
-            right: 24,
-            background: "#18181b",
-            color: "#ffffff",
-            padding: "10px 16px",
-            borderRadius: 4,
-            fontSize: 13,
-            fontWeight: 500,
-            zIndex: 9999,
-          }}
-        >
-          {toastMessage}
-        </div>
-      )}
-
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="account-breadcrumb">
         <Link href="/">{tx("Trang chủ", "Home")}</Link>
@@ -1710,7 +1779,7 @@ export function AccountDashboardView({
                 </svg>
                 <span>{tx("Thông báo", "Notifications")}</span>
               </div>
-              {realUnreadNotifs > 0 && <span className="account-menu-dot-red" />}
+              {effectiveUnreadNotifs > 0 && <span className="account-menu-dot-red" />}
             </button>
 
             <button
@@ -1723,11 +1792,39 @@ export function AccountDashboardView({
                   <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z" />
                   <line strokeDasharray="2" x1="13" x2="13" y1="5" y2="19" />
                 </svg>
-                <span>
-                  {tx("Kho Voucher", "Voucher wallet")}
-                  {loyaltyWallet ? ` · ${loyaltyWallet.balancePoints} ${tx("điểm", "pts")}` : ""}
-                </span>
+                <span>{tx("Kho Voucher", "Voucher wallet")}</span>
               </div>
+            </button>
+
+            <button
+              className={`account-menu-item ${activeSidebarTab === "loyalty" ? "is-active" : ""}`}
+              onClick={() => setActiveSidebarTab("loyalty")}
+              type="button"
+            >
+              <div className="account-menu-left">
+                <svg
+                  fill="none"
+                  height="16"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.75"
+                  viewBox="0 0 24 24"
+                  width="16"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v10M9 10h6" />
+                </svg>
+                <span>{tx("Điểm tích lũy", "Loyalty points")}</span>
+              </div>
+              {loyaltyWallet && (
+                <span
+                  className="account-menu-badge-count"
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {loyaltyWallet.balancePoints}
+                </span>
+              )}
             </button>
 
             <button
@@ -2822,293 +2919,77 @@ export function AccountDashboardView({
               )}
 
               {loyaltyWallet && (
-                <section
+                <div
                   style={{
-                    marginTop: 24,
-                    padding: 18,
+                    marginTop: 20,
+                    padding: "14px 16px",
                     border: "1px solid #e4e4e7",
                     borderRadius: 4,
-                    background: "#ffffff",
+                    background: "#f6f6f7",
                     display: "flex",
-                    flexDirection: "column",
-                    gap: 16,
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 12,
                   }}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 12,
-                    }}
-                  >
-                    <div>
-                      <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0, color: "#18181b" }}>
-                        {tx("Ví điểm tích lũy & Hạng thành viên", "Loyalty Wallet & Membership Tier")}
-                      </h2>
-                      <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "#71717a" }}>
-                        {tx(
-                          `1 điểm = ${(loyaltyWallet.pointValueVnd ?? 1000).toLocaleString("vi-VN")}₫ · Tích ${loyaltyWallet.earnRatePercent ?? 1}% tiền hàng (trừ phí ship) · Tối đa ${loyaltyWallet.limits?.maxRedeemPercent ?? 30}%/đơn`,
-                          `1 pt = ${(loyaltyWallet.pointValueVnd ?? 1000).toLocaleString("vi-VN")} VND · Earn ${loyaltyWallet.earnRatePercent ?? 1}% (excl. shipping) · Up to ${loyaltyWallet.limits?.maxRedeemPercent ?? 30}%/order`,
-                        )}
-                      </p>
-                    </div>
-                    {loyaltyWallet.tier && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span
-                          style={{
-                            padding: "4px 10px",
-                            borderRadius: 999,
-                            background: "#f6f6f7",
-                            border: "1px solid #e4e4e7",
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                            color: "#18181b",
-                          }}
-                        >
-                          {loyaltyWallet.tier.code === "DIAMOND"
-                            ? tx("Kim Cương", "Diamond")
-                            : loyaltyWallet.tier.code === "GOLD"
-                              ? tx("Vàng", "Gold")
-                              : loyaltyWallet.tier.code === "SILVER"
-                                ? tx("Bạc", "Silver")
-                                : tx("Thành viên Mới", "New Member")}{" "}
-                          (×{loyaltyWallet.tier.multiplier})
-                        </span>
-                        {loyaltyWallet.tier.monthlyVoucherClaimable && (
-                          <button
-                            disabled={claimingTierBenefit}
-                            onClick={async () => {
-                              setClaimingTierBenefit(true);
-                              try {
-                                await claimMonthlyTierBenefit();
-                                await fetchVouchers();
-                                showToast(tx("Đã nhận mã freeship hàng tháng vào ví voucher.", "Claimed monthly tier voucher."));
-                              } catch (err) {
-                                showToast(
-                                  err instanceof Error
-                                    ? err.message
-                                    : tx("Chưa thể nhận ưu đãi lúc này.", "Unable to claim right now."),
-                                );
-                              } finally {
-                                setClaimingTierBenefit(false);
-                              }
-                            }}
-                            style={{
-                              minHeight: 32,
-                              padding: "0 10px",
-                              borderRadius: 4,
-                              border: "none",
-                              background: "#e5482d",
-                              color: "#ffffff",
-                              fontSize: 12.5,
-                              fontWeight: 600,
-                              cursor: claimingTierBenefit ? "wait" : "pointer",
-                            }}
-                            type="button"
-                          >
-                            {tx("Nhận mã tháng", "Claim monthly")}
-                          </button>
-                        )}
-                      </div>
-                    )}
+                  <div style={{ fontSize: 13.5, color: "#18181b" }}>
+                    {tx("Bạn đang có", "You currently have")}{" "}
+                    <strong style={{ fontVariantNumeric: "tabular-nums" }}>
+                      {loyaltyWallet.balancePoints} {tx("điểm tích lũy", "loyalty points")}
+                    </strong>{" "}
+                    ({formatVnd(loyaltyWallet.balanceVnd)}) ·{" "}
+                    {tx("Đổi điểm lấy voucher hoặc điểm danh nhận thêm điểm.", "Redeem for vouchers or check in daily.")}
                   </div>
-
-                  {loyaltyWallet.tier && loyaltyWallet.tier.nextTier && (
-                    <div style={{ padding: 10, background: "#f6f6f7", borderRadius: 4, fontSize: 12.5 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                        <span>
-                          {tx(
-                            `Tiến độ lên hạng ${loyaltyWallet.tier.nextTier}`,
-                            `Progress to ${loyaltyWallet.tier.nextTier}`,
-                          )}
-                        </span>
-                        <span style={{ fontVariantNumeric: "tabular-nums", color: "#71717a" }}>
-                          {tx("Còn", "Remaining")} {formatVnd(loyaltyWallet.tier.remainingVnd)}
-                        </span>
-                      </div>
-                      <div style={{ height: 6, background: "#e4e4e7", borderRadius: 999, overflow: "hidden" }}>
-                        <div
-                          style={{
-                            width: `${loyaltyWallet.tier.progressPercent}%`,
-                            height: "100%",
-                            background: "#e5482d",
-                          }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div
+                  <button
+                    onClick={() => setActiveSidebarTab("loyalty")}
                     style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-                      gap: 10,
+                      minHeight: 40,
+                      padding: "0 14px",
+                      borderRadius: 4,
+                      border: "none",
+                      background: "#e5482d",
+                      color: "#ffffff",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: "pointer",
                     }}
+                    type="button"
                   >
-                    <div style={{ padding: 12, border: "1px solid #e4e4e7", borderRadius: 4 }}>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {tx("Khả dụng", "Available")}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 18,
-                          fontWeight: 600,
-                          fontVariantNumeric: "tabular-nums",
-                          color: loyaltyWallet.balancePoints < 0 ? "#e5482d" : "#18181b",
-                          marginTop: 2,
-                        }}
-                      >
-                        {loyaltyWallet.balancePoints} {tx("điểm", "pts")}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {formatVnd(loyaltyWallet.balanceVnd)}
-                      </div>
-                    </div>
-                    <div style={{ padding: 12, border: "1px solid #e4e4e7", borderRadius: 4 }}>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {tx("Đang chờ duyệt (Pending)", "Pending approval")}
-                      </div>
-                      <div style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
-                        {loyaltyWallet.pendingPoints ?? 0} {tx("điểm", "pts")}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {loyaltyWallet.pendingLots?.[0]
-                          ? `${tx("Mở khóa:", "Unlocks:")} ${new Date(loyaltyWallet.pendingLots[0].unlockAt).toLocaleDateString(locale === "en" ? "en-US" : "vi-VN")}`
-                          : tx("Chờ hết hạn đổi trả", "After return window")}
-                      </div>
-                    </div>
-                    <div style={{ padding: 12, border: "1px solid #e4e4e7", borderRadius: 4 }}>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {tx("Sắp hết hạn (30 ngày)", "Expiring in 30 days")}
-                      </div>
-                      <div style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: (loyaltyWallet.expiringSoonPoints ?? 0) > 0 ? "#e5482d" : "#18181b", marginTop: 2 }}>
-                        {loyaltyWallet.expiringSoonPoints ?? 0} {tx("điểm", "pts")}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#71717a" }}>
-                        {loyaltyWallet.nextExpiryAt
-                          ? `${tx("Hạn:", "Expires:")} ${new Date(loyaltyWallet.nextExpiryAt).toLocaleDateString(locale === "en" ? "en-US" : "vi-VN")}`
-                          : tx("Không có điểm sắp hết hạn", "None expiring soon")}
-                      </div>
-                    </div>
-                  </div>
-
-                  {loyaltyRewards.length > 0 && (
-                    <div>
-                      <h3 style={{ fontSize: 14.5, fontWeight: 600, margin: "0 0 8px" }}>
-                        {tx("Đổi điểm lấy Voucher", "Redeem Points for Vouchers")}
-                      </h3>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-                        {loyaltyRewards.map((rw) => (
-                          <div
-                            key={rw.id}
-                            style={{
-                              padding: 12,
-                              border: "1px solid #e4e4e7",
-                              borderRadius: 4,
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 10,
-                            }}
-                          >
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>{rw.title}</div>
-                              <div style={{ fontSize: 12, color: "#71717a" }}>
-                                {rw.voucherCode} · {rw.pointsCost} {tx("điểm", "pts")}
-                              </div>
-                            </div>
-                            <button
-                              disabled={!rw.redeemable || redeemingRewardId === rw.id}
-                              onClick={async () => {
-                                setRedeemingRewardId(rw.id);
-                                try {
-                                  await redeemLoyaltyReward(rw.id);
-                                  await fetchVouchers();
-                                  const rwList = await listLoyaltyRewards().catch(() => null);
-                                  if (rwList?.items) setLoyaltyRewards(rwList.items);
-                                  showToast(tx(`Đã đổi voucher ${rw.voucherCode}.`, `Redeemed ${rw.voucherCode}.`));
-                                } catch (err) {
-                                  showToast(
-                                    err instanceof Error
-                                      ? err.message
-                                      : tx("Không thể đổi voucher.", "Failed to redeem."),
-                                  );
-                                } finally {
-                                  setRedeemingRewardId(null);
-                                }
-                              }}
-                              style={{
-                                minHeight: 34,
-                                padding: "0 12px",
-                                borderRadius: 4,
-                                border: "none",
-                                background: rw.redeemable ? "#e5482d" : "#e4e4e7",
-                                color: rw.redeemable ? "#ffffff" : "#71717a",
-                                fontSize: 12.5,
-                                fontWeight: 600,
-                                cursor: rw.redeemable ? "pointer" : "default",
-                              }}
-                              type="button"
-                            >
-                              {tx("Đổi mã", "Redeem")}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {loyaltyWallet.ledger.length === 0 ? (
-                    <div style={{ fontSize: 13, color: "#71717a" }}>
-                      {tx("Chưa có giao dịch điểm.", "No point transactions yet.")}
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {loyaltyWallet.ledger.slice(0, 15).map((entry) => (
-                        <div
-                          key={entry.id}
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: 12,
-                            fontSize: 13,
-                            paddingBottom: 6,
-                            borderBottom: "1px solid #f6f6f7",
-                          }}
-                        >
-                          <span style={{ color: "#18181b" }}>{entry.note}</span>
-                          <span
-                            style={{
-                              fontWeight: 600,
-                              whiteSpace: "nowrap",
-                              fontVariantNumeric: "tabular-nums",
-                              color: entry.deltaPoints >= 0 ? "#18181b" : "#e5482d",
-                            }}
-                          >
-                            {entry.deltaPoints >= 0 ? `+${entry.deltaPoints}` : entry.deltaPoints}{" "}
-                            {tx("điểm", "pts")}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
+                    {tx("Mở ví điểm", "Open loyalty wallet")}
+                  </button>
+                </div>
               )}
             </div>
+          ) : activeSidebarTab === "loyalty" ? (
+            <LoyaltyWalletView
+              error={loyaltyError}
+              loading={loyaltyLoading}
+              onNavigateTab={(tab) => setActiveSidebarTab(tab)}
+              onRefresh={async () => {
+                await Promise.all([fetchLoyaltyData(), fetchVouchers()]);
+              }}
+              rewards={loyaltyRewards}
+              showToast={showToast}
+              wallet={loyaltyWallet}
+            />
           ) : (
             <div className="notif-list-view-wrap">
               <div className="address-header-row">
                 <h1 className="address-main-title">
                   {tx("Thông báo", "Notifications")}
                 </h1>
-                {notifications.some((n) => !n.isRead) && (
+                {combinedNotifications.some((n) => !n.isRead) && (
                   <button
                     className="order-btn-outline"
                     onClick={() => {
                       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
                       setRealUnreadNotifs(0);
+                      if (expiryNotificationItem) {
+                        const key = expiryNotificationItem.id.replace("loyalty-expiry:", "");
+                        markExpiryNotificationRead(key, loyaltyWallet?.userId);
+                        setExpiryNotifRev((r) => r + 1);
+                      }
                       void markAllNotificationsAsRead();
                       showToast(
                         tx("Đã đánh dấu tất cả đã đọc", "Marked all as read"),
@@ -3156,6 +3037,13 @@ export function AccountDashboardView({
                       className={`notif-card-row ${item.isRead ? "" : "is-unread"}`}
                       key={item.id}
                       onClick={() => {
+                        if (item.id.startsWith("loyalty-expiry:")) {
+                          const key = item.id.replace("loyalty-expiry:", "");
+                          markExpiryNotificationRead(key, loyaltyWallet?.userId);
+                          setExpiryNotifRev((r) => r + 1);
+                          setActiveSidebarTab("loyalty");
+                          return;
+                        }
                         if (!item.isRead) {
                           setNotifications((prev) =>
                             prev.map((n) =>
@@ -3182,6 +3070,12 @@ export function AccountDashboardView({
                               className="address-action-btn is-delete"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (item.id.startsWith("loyalty-expiry:")) {
+                                  const key = item.id.replace("loyalty-expiry:", "");
+                                  dismissExpiryNotification(key, loyaltyWallet?.userId);
+                                  setExpiryNotifRev((r) => r + 1);
+                                  return;
+                                }
                                 setNotifications((prev) =>
                                   prev.filter((n) => n.id !== item.id),
                                 );
@@ -3772,6 +3666,12 @@ export function AccountDashboardView({
           </div>
         </div>
       )}
+      <LogoutConfirmModal
+        loading={isLoggingOut}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => void confirmLogout()}
+        open={showLogoutConfirm}
+      />
     </div>
   );
 }

@@ -289,6 +289,56 @@ export function getNotificationMeta(
         href: "/account/vouchers",
         shortOrderId: null,
       };
+    case "notifications.loyalty.expiring":
+    case "notifications.loyalty.loyalty_expiring":
+      return {
+        title: isEn ? "Loyalty points expiring soon" : "Điểm tích lũy sắp hết hạn",
+        category: "PROMOTION",
+        tone: "orange",
+        href: "/account/loyalty",
+        shortOrderId: null,
+      };
+    case "notifications.loyalty.earned":
+    case "notifications.loyalty.loyalty_unlocked":
+      return {
+        title: isEn ? "Loyalty points unlocked" : "Điểm tích lũy đã khả dụng",
+        category: "PROMOTION",
+        tone: "green",
+        href: "/account/loyalty",
+        shortOrderId,
+      };
+    case "notifications.loyalty.loyalty_tier_up":
+      return {
+        title: isEn ? "Membership tier upgraded" : "Chúc mừng thăng hạng thành viên",
+        category: "PROMOTION",
+        tone: "green",
+        href: "/account/loyalty",
+        shortOrderId: null,
+      };
+    case "notifications.loyalty.loyalty_redeemed":
+      return {
+        title: isEn ? "Voucher redeemed with points" : "Đổi điểm lấy voucher thành công",
+        category: "PROMOTION",
+        tone: "teal",
+        href: "/account/loyalty",
+        shortOrderId: null,
+      };
+    case "notifications.loyalty.loyalty_admin_adjust":
+      return {
+        title: isEn ? "Loyalty points adjusted" : "Cập nhật số dư điểm tích lũy",
+        category: "SYSTEM",
+        tone: "blue",
+        href: "/account/loyalty",
+        shortOrderId: null,
+      };
+    case "notifications.loyalty.checkin":
+      return {
+        title: isEn ? "Daily check-in reward" : "Thưởng điểm danh hàng ngày",
+        category: "PROMOTION",
+        tone: "green",
+        href: "/account/loyalty",
+        shortOrderId: null,
+      };
     case "notifications.message.new":
       return {
         title: isEn ? "New message" : "Tin nhắn mới",

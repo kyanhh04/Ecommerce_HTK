@@ -19,6 +19,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import { AccountSidebar } from "./account-sidebar";
 
 export function AccountPasswordView() {
@@ -27,22 +28,22 @@ export function AccountPasswordView() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    globalToast.show(msg);
   };
 
   const handleUpdatePassword = (e: React.FormEvent) => {
     e.preventDefault();
     if (!oldPassword || !newPassword || !confirmPassword) {
-      alert(tx("Vui lòng nhập đầy đủ các trường.", "Please fill in all fields."));
+      globalToast.error(
+        tx("Vui lòng nhập đầy đủ các trường.", "Please fill in all fields."),
+      );
       return;
     }
 
     if (newPassword.length < 6) {
-      alert(
+      globalToast.error(
         tx(
           "Mật khẩu mới phải có ít nhất 6 ký tự.",
           "New password must be at least 6 characters.",
@@ -52,7 +53,7 @@ export function AccountPasswordView() {
     }
 
     if (newPassword !== confirmPassword) {
-      alert(
+      globalToast.error(
         tx(
           "Mật khẩu xác nhận không khớp.",
           "Password confirmation does not match.",
@@ -64,19 +65,12 @@ export function AccountPasswordView() {
     setOldPassword("");
     setNewPassword("");
     setConfirmPassword("");
-    showToast(tx("Đổi mật khẩu thành công!", "Password changed successfully!"));
+    showToast(tx("Đã đổi mật khẩu", "Password changed"));
   };
 
   return (
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
-
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span className="crumb-sep">/</span>

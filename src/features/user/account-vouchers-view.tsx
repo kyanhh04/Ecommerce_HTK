@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 import { AccountSidebar } from "./account-sidebar";
 import { getStoredSession } from "@/features/user/auth-client";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import {
   claimVoucher,
   formatVoucherExpiry,
@@ -60,11 +61,9 @@ export function AccountVouchersView() {
   const [savingCode, setSavingCode] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2600);
+    globalToast.show(msg);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -138,9 +137,9 @@ export function AccountVouchersView() {
         err instanceof Error
           ? err.message
           : tx(
-              "Mã voucher không tồn tại, đã hết hạn hoặc không khả dụng.",
-              "Voucher code does not exist, has expired, or is unavailable.",
-            ),
+            "Mã voucher không tồn tại, đã hết hạn hoặc không khả dụng.",
+            "Voucher code does not exist, has expired, or is unavailable.",
+          ),
       );
     } finally {
       setSavingCode(false);
@@ -178,9 +177,9 @@ export function AccountVouchersView() {
         err instanceof Error
           ? err.message
           : tx(
-              "Không thể lưu voucher lúc này.",
-              "Could not save voucher right now.",
-            ),
+            "Không thể lưu voucher lúc này.",
+            "Could not save voucher right now.",
+          ),
       );
     } finally {
       setClaimingId(null);
@@ -203,13 +202,6 @@ export function AccountVouchersView() {
   return (
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
-
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span className="crumb-sep">/</span>
@@ -311,13 +303,13 @@ export function AccountVouchersView() {
                 <p style={{ fontSize: 13, color: "#64748b", margin: "4px 0 12px" }}>
                   {isLoading
                     ? tx(
-                        "Đang tải danh sách voucher toàn sàn...",
-                        "Loading platform vouchers...",
-                      )
+                      "Đang tải danh sách voucher toàn sàn...",
+                      "Loading platform vouchers...",
+                    )
                     : tx(
-                        "Hiện chưa có voucher toàn sàn công khai nào đang mở.",
-                        "No public platform vouchers are currently active.",
-                      )}
+                      "Hiện chưa có voucher toàn sàn công khai nào đang mở.",
+                      "No public platform vouchers are currently active.",
+                    )}
                 </p>
               ) : (
                 <div
@@ -390,9 +382,9 @@ export function AccountVouchersView() {
                               {formatVoucherExpiry(v.endsAt, locale)}
                               {typeof v.remainingTotal === "number"
                                 ? tx(
-                                    ` · Còn ${v.remainingTotal}`,
-                                    ` · ${v.remainingTotal} left`,
-                                  )
+                                  ` · Còn ${v.remainingTotal}`,
+                                  ` · ${v.remainingTotal} left`,
+                                )
                                 : ""}
                             </div>
                           </div>

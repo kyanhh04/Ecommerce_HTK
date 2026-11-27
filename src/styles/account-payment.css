@@ -903,3 +903,40 @@
   }
 }
 
+@media (max-width: 640px) {
+  .account-payment-page-wrapper {
+    padding: 12px 0 40px;
+  }
+
+  .account-payment-container {
+    padding: 0 12px;
+  }
+
+  .payment-section-card {
+    padding: 16px;
+  }
+
+  .saved-card-item,
+  .saved-bank-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .saved-item-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .otp-inputs-row {
+    gap: 6px;
+  }
+
+  .otp-digit-input {
+    width: 40px;
+    height: 44px;
+    font-size: 16px;
+  }
+}
+

@@ -442,7 +442,7 @@ export async function loginUser(
           : normalized.split("@")[0] || authLocaleText("Người dùng", "User"),
       role: "BUYER" as Role,
       status: "ACTIVE",
-      avatarUrl: "http://localhost:9000/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png",
+      avatarUrl: "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png",
       isEmailVerified: true,
       createdAt: new Date().toISOString(),
     };

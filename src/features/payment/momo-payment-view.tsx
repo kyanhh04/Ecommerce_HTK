@@ -144,9 +144,10 @@ export function MomoPaymentView() {
       : null;
 
   const isLocalhost =
-    typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1");
+    process.env.NEXT_PUBLIC_ALLOW_PAYMENT_SIMULATOR === "true" ||
+    (typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1"));
 
   const handleSimulateMomoPaid = async () => {
     if (!paymentId || isSimulating) return;

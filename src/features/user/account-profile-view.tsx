@@ -20,6 +20,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { uploadMedia } from "@/lib/api/media";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import type { AuthSession } from "./auth-client";
 import { AccountSidebar } from "./account-sidebar";
 
@@ -41,7 +42,7 @@ export function AccountProfileView({ embedded = false }: AccountProfileViewProps
   const [dobMonth, setDobMonth] = useState("08");
   const [dobYear, setDobYear] = useState("1998");
   const [avatarUrl, setAvatarUrl] = useState<string>(
-    "http://localhost:9000/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png"
+    "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png"
   );
   const [avatarFallback, setAvatarFallback] = useState(false);
 
@@ -56,11 +57,8 @@ export function AccountProfileView({ embedded = false }: AccountProfileViewProps
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [newEmail, setNewEmail] = useState("");
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    globalToast.show(msg);
   };
 
   // Load existing session data on mount
@@ -819,12 +817,6 @@ export function AccountProfileView({ embedded = false }: AccountProfileViewProps
   if (embedded) {
     return (
       <div className="embedded-profile-wrap">
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
         {profileCardElement}
         {emailModalElement}
       </div>
@@ -834,13 +826,6 @@ export function AccountProfileView({ embedded = false }: AccountProfileViewProps
   return (
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
-        {toastMessage && (
-          <div className="profile-toast">
-            <span>✓</span>
-            <span>{toastMessage}</span>
-          </div>
-        )}
-
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span className="crumb-sep">/</span>

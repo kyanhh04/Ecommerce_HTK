@@ -92,9 +92,9 @@ function estimateShippingBenefitDiscount(
   const raw =
     b.type === "PERCENT"
       ? Math.min(
-          Math.floor((shippingBasis * (b.percentage ?? 0)) / 100),
-          b.maxDiscountVnd ?? shippingBasis,
-        )
+        Math.floor((shippingBasis * (b.percentage ?? 0)) / 100),
+        b.maxDiscountVnd ?? shippingBasis,
+      )
       : b.amountVnd ?? 0;
   return Math.min(raw, shippingBasis);
 }
@@ -223,6 +223,9 @@ export function CheckoutClientView() {
   const [loyaltyWallet, setLoyaltyWallet] =
     useState<LoyaltyWalletSummary | null>(null);
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
+  const [customPointsInput, setCustomPointsInput] = useState<number | null>(
+    null,
+  );
 
   // Auth session snapshot
   const rawSession = useSyncExternalStore(
@@ -443,7 +446,7 @@ export function CheckoutClientView() {
         .then((wallet) => {
           if (active) setLoyaltyWallet(wallet);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
     return () => {
       active = false;
@@ -534,10 +537,10 @@ export function CheckoutClientView() {
   const prePointsTotal = Math.max(
     0,
     totalItemPrice +
-      totalShippingFee -
-      estimatedShopDiscount -
-      estimatedPlatformDiscount -
-      totalShippingDiscount,
+    totalShippingFee -
+    estimatedShopDiscount -
+    estimatedPlatformDiscount -
+    totalShippingDiscount,
   );
   const availableLoyaltyPoints = Math.max(
     0,
@@ -552,8 +555,17 @@ export function CheckoutClientView() {
     Math.floor(maxOrderRedeemVnd / pointValueVnd),
   );
   const canUseLoyalty = maxUsablePoints >= minRedeemPoints;
+  const effectiveSelectedPoints = canUseLoyalty
+    ? Math.min(
+      maxUsablePoints,
+      Math.max(
+        minRedeemPoints,
+        Math.floor(customPointsInput ?? maxUsablePoints),
+      ),
+    )
+    : 0;
   const estimatedPointsUsed =
-    useLoyaltyPoints && canUseLoyalty ? maxUsablePoints : 0;
+    useLoyaltyPoints && canUseLoyalty ? effectiveSelectedPoints : 0;
   const estimatedPointsDiscount = estimatedPointsUsed * pointValueVnd;
 
   const finalTotal = Math.max(0, prePointsTotal - estimatedPointsDiscount);
@@ -562,6 +574,20 @@ export function CheckoutClientView() {
     estimatedPlatformDiscount +
     totalShippingDiscount +
     estimatedPointsDiscount;
+
+  const netMerchandiseVnd = Math.max(
+    0,
+    totalItemPrice -
+    estimatedShopDiscount -
+    estimatedPlatformDiscount -
+    estimatedPointsDiscount,
+  );
+  const earnRatePercent = loyaltyWallet?.earnRatePercent ?? 1;
+  const tierMultiplier = loyaltyWallet?.tier?.multiplier ?? 1;
+  const estimatedEarnedPoints = Math.floor(
+    ((netMerchandiseVnd * (earnRatePercent / 100)) / pointValueVnd) *
+    tierMultiplier,
+  );
 
   const platformSpendAfterShopDiscount = Math.max(
     0,
@@ -843,10 +869,10 @@ export function CheckoutClientView() {
       if (!res.ok || !payload) {
         setAddressFormError(
           payload?.message ||
-            tx(
-              "Không thể lưu địa chỉ lúc này. Vui lòng thử lại.",
-              "Unable to save address right now. Please try again.",
-            ),
+          tx(
+            "Không thể lưu địa chỉ lúc này. Vui lòng thử lại.",
+            "Unable to save address right now. Please try again.",
+          ),
         );
         return;
       }
@@ -878,13 +904,13 @@ export function CheckoutClientView() {
         resolvedItems.map((i) => ({ skuId: i.skuId, quantity: i.quantity })),
       );
       if (liveQuoteReview?.checkoutId) {
-        await cancelCheckout(liveQuoteReview.checkoutId).catch(() => {});
+        await cancelCheckout(liveQuoteReview.checkoutId).catch(() => { });
       }
       const payload = {
         addressId: addrId,
         paymentMethod: selectedMethodInfo.method,
         ...(selectedMethodInfo.provider === "MOMO" ||
-        selectedMethodInfo.provider === "VNPAY"
+          selectedMethodInfo.provider === "VNPAY"
           ? { paymentProvider: selectedMethodInfo.provider }
           : {}),
       };
@@ -980,15 +1006,15 @@ export function CheckoutClientView() {
         liveQuoteReview.orderStatus === "READY_TO_CONFIRM" &&
         liveQuoteReview.paymentMethod === selectedMethodInfo.method &&
         (liveQuoteReview.paymentProvider ?? undefined) ===
-          (selectedMethodInfo.provider === "MOMO" ||
+        (selectedMethodInfo.provider === "MOMO" ||
           selectedMethodInfo.provider === "VNPAY"
-            ? selectedMethodInfo.provider
-            : undefined)
+          ? selectedMethodInfo.provider
+          : undefined)
       ) {
         review = liveQuoteReview;
       } else {
         if (liveQuoteReview?.checkoutId) {
-          await cancelCheckout(liveQuoteReview.checkoutId).catch(() => {});
+          await cancelCheckout(liveQuoteReview.checkoutId).catch(() => { });
         }
         try {
           review = await createCheckout(checkoutPayload);
@@ -1061,15 +1087,8 @@ export function CheckoutClientView() {
 
       try {
         review = await applySelectedVouchers(review);
-        if (useLoyaltyPoints && estimatedPointsUsed > 0) {
-          review = await applyCheckoutPoints(
-            review.checkoutId,
-            review.reviewVersion,
-            estimatedPointsUsed,
-          );
-        }
       } catch (err) {
-        await cancelCheckout(review.checkoutId).catch(() => {});
+        await cancelCheckout(review.checkoutId).catch(() => { });
         setLiveQuoteReview(null);
         setCheckoutError(
           tx(
@@ -1078,6 +1097,26 @@ export function CheckoutClientView() {
           ),
         );
         return;
+      }
+
+      if (useLoyaltyPoints && estimatedPointsUsed > 0) {
+        try {
+          review = await applyCheckoutPoints(
+            review.checkoutId,
+            review.reviewVersion,
+            estimatedPointsUsed,
+          );
+        } catch (err) {
+          await cancelCheckout(review.checkoutId).catch(() => { });
+          setLiveQuoteReview(null);
+          setCheckoutError(
+            tx(
+              `Không áp dụng được điểm tích lũy: ${err instanceof Error ? err.message : "vui lòng kiểm tra lại số dư điểm"}`,
+              `Could not apply loyalty points: ${err instanceof Error ? err.message : "please check your points balance"}`,
+            ),
+          );
+          return;
+        }
       }
 
       let confirmed: CheckoutReview;
@@ -1220,9 +1259,9 @@ export function CheckoutClientView() {
         err instanceof Error
           ? err.message
           : tx(
-              "Không thể tạo đơn hàng lúc này. Vui lòng thử lại.",
-              "Unable to create order right now. Please try again.",
-            ),
+            "Không thể tạo đơn hàng lúc này. Vui lòng thử lại.",
+            "Unable to create order right now. Please try again.",
+          ),
       );
     } finally {
       setIsSubmitting(false);
@@ -1586,14 +1625,14 @@ export function CheckoutClientView() {
                           </span>
                           {(shopDiscountByShop[group.shopId] > 0 ||
                             shopShipDiscountByShop[group.shopId] > 0) && (
-                            <span style={{ color: "#e5482d", fontSize: 13, fontWeight: 700 }}>
-                              -
-                              {formatVnd(
-                                (shopDiscountByShop[group.shopId] ?? 0) +
+                              <span style={{ color: "#e5482d", fontSize: 13, fontWeight: 700 }}>
+                                -
+                                {formatVnd(
+                                  (shopDiscountByShop[group.shopId] ?? 0) +
                                   (shopShipDiscountByShop[group.shopId] ?? 0),
-                              )}
-                            </span>
-                          )}
+                                )}
+                              </span>
+                            )}
                         </div>
 
                         <div className="checkout-voucher-chip-list">
@@ -1664,7 +1703,7 @@ export function CheckoutClientView() {
                                 Math.max(
                                   0,
                                   group.shippingFeeVnd -
-                                    (shopShipDiscountByShop[group.shopId] ?? 0),
+                                  (shopShipDiscountByShop[group.shopId] ?? 0),
                                 ),
                               )}
                             </strong>
@@ -1680,8 +1719,8 @@ export function CheckoutClientView() {
                             Math.max(
                               0,
                               groupTotal -
-                                (shopDiscountByShop[group.shopId] ?? 0) -
-                                (shopShipDiscountByShop[group.shopId] ?? 0),
+                              (shopDiscountByShop[group.shopId] ?? 0) -
+                              (shopShipDiscountByShop[group.shopId] ?? 0),
                             ),
                           )}
                         </strong>
@@ -2042,58 +2081,203 @@ export function CheckoutClientView() {
 
               {loyaltyWallet && (
                 <div
-                  className="checkout-summary-row"
                   style={{
-                    alignItems: "center",
-                    paddingTop: 6,
-                    paddingBottom: 4,
+                    paddingTop: 8,
+                    paddingBottom: 6,
                     borderTop: "1px solid #e4e4e7",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
                   }}
                 >
-                  <label
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      fontSize: 13,
-                      color: "#18181b",
-                      cursor: maxUsablePoints > 0 ? "pointer" : "default",
-                    }}
+                  <div
+                    className="checkout-summary-row"
+                    style={{ alignItems: "center", margin: 0 }}
                   >
-                    <input
-                      checked={useLoyaltyPoints && canUseLoyalty}
-                      disabled={!canUseLoyalty}
-                      onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
-                      type="checkbox"
-                    />
-                    <span>
-                      {loyaltyWallet.balancePoints < 0
-                        ? tx(
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        fontSize: 13,
+                        color: "#18181b",
+                        cursor: canUseLoyalty ? "pointer" : "default",
+                      }}
+                    >
+                      <input
+                        checked={useLoyaltyPoints && canUseLoyalty}
+                        disabled={!canUseLoyalty}
+                        onChange={(e) => {
+                          setUseLoyaltyPoints(e.target.checked);
+                          if (e.target.checked && customPointsInput === null) {
+                            setCustomPointsInput(maxUsablePoints);
+                          }
+                        }}
+                        type="checkbox"
+                      />
+                      <span>
+                        {loyaltyWallet.balancePoints < 0
+                          ? tx(
                             `Điểm âm (${loyaltyWallet.balancePoints} điểm)`,
                             `Negative points (${loyaltyWallet.balancePoints})`,
                           )
-                        : canUseLoyalty
-                          ? tx(
-                              `Dùng ${maxUsablePoints} điểm (tối đa ${maxRedeemPercent}% đơn · có ${availableLoyaltyPoints})`,
-                              `Use ${maxUsablePoints} pts (up to ${maxRedeemPercent}% · ${availableLoyaltyPoints} available)`,
+                          : canUseLoyalty
+                            ? tx(
+                              `Dùng điểm tích lũy (có ${availableLoyaltyPoints} · tối đa ${maxUsablePoints})`,
+                              `Use loyalty points (${availableLoyaltyPoints} available · max ${maxUsablePoints})`,
                             )
-                          : tx(
+                            : tx(
                               `Cần tối thiểu ${minRedeemPoints} điểm (tối đa ${maxRedeemPercent}% đơn)`,
                               `Min ${minRedeemPoints} pts required (up to ${maxRedeemPercent}% of order)`,
                             )}
+                      </span>
+                    </label>
+                    <span
+                      className="checkout-summary-row-val"
+                      style={{
+                        color: estimatedPointsDiscount > 0 ? "#e5482d" : "#71717a",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {estimatedPointsDiscount > 0
+                        ? `-${formatVnd(estimatedPointsDiscount)}`
+                        : `0₫`}
                     </span>
-                  </label>
-                  <span
-                    className="checkout-summary-row-val"
-                    style={{
-                      color: estimatedPointsDiscount > 0 ? "#e5482d" : "#71717a",
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    {estimatedPointsDiscount > 0
-                      ? `-${formatVnd(estimatedPointsDiscount)}`
-                      : `0₫`}
-                  </span>
+                  </div>
+
+                  {useLoyaltyPoints && canUseLoyalty && (
+                    <div
+                      style={{
+                        padding: 10,
+                        background: "#f6f6f7",
+                        borderRadius: 4,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <label
+                          htmlFor="checkout-custom-points-input"
+                          style={{ fontSize: 12.5, color: "#71717a" }}
+                        >
+                          {tx("Số điểm muốn dùng", "Points to use")}
+                        </label>
+                        <input
+                          aria-label={tx("Nhập số điểm muốn dùng", "Enter points to use")}
+                          id="checkout-custom-points-input"
+                          max={maxUsablePoints}
+                          min={minRedeemPoints}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isNaN(val)) return;
+                            setCustomPointsInput(val);
+                          }}
+                          onBlur={() => {
+                            setCustomPointsInput(effectiveSelectedPoints);
+                          }}
+                          style={{
+                            width: 88,
+                            minHeight: 36,
+                            padding: "0 8px",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 4,
+                            background: "#ffffff",
+                            color: "#18181b",
+                            fontSize: 13,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                          type="number"
+                          value={effectiveSelectedPoints}
+                        />
+                        <button
+                          onClick={() => setCustomPointsInput(minRedeemPoints)}
+                          style={{
+                            minHeight: 32,
+                            padding: "0 8px",
+                            borderRadius: 4,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#18181b",
+                            fontSize: 12,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx(`Tối thiểu (${minRedeemPoints})`, `Min (${minRedeemPoints})`)}
+                        </button>
+                        <button
+                          onClick={() => setCustomPointsInput(maxUsablePoints)}
+                          style={{
+                            minHeight: 32,
+                            padding: "0 8px",
+                            borderRadius: 4,
+                            border: "1px solid #18181b",
+                            background: "#ffffff",
+                            color: "#18181b",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx(`Tối đa (${maxUsablePoints})`, `Max (${maxUsablePoints})`)}
+                        </button>
+                      </div>
+                      {maxUsablePoints > minRedeemPoints && (
+                        <input
+                          aria-label={tx("Chọn số điểm bằng thanh trượt", "Select points slider")}
+                          max={maxUsablePoints}
+                          min={minRedeemPoints}
+                          onChange={(e) => setCustomPointsInput(Number(e.target.value))}
+                          step={1}
+                          style={{ width: "100%", accentColor: "#e5482d" }}
+                          type="range"
+                          value={effectiveSelectedPoints}
+                        />
+                      )}
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "#71717a",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {tx(
+                          `Quy đổi: ${effectiveSelectedPoints} điểm = ${formatVnd(estimatedPointsDiscount)} (tối đa ${maxRedeemPercent}% đơn hàng)`,
+                          `Conversion: ${effectiveSelectedPoints} pts = ${formatVnd(estimatedPointsDiscount)} (up to ${maxRedeemPercent}% of order)`,
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {estimatedEarnedPoints > 0 && (
+                    <div
+                      className="checkout-summary-row"
+                      style={{ margin: 0, fontSize: 12.5, color: "#71717a" }}
+                    >
+                      <span>
+                        {tx("Dự kiến tích sau khi hoàn tất", "Estimated points earned")}
+                        {tierMultiplier > 1 ? ` (×${tierMultiplier})` : ""}
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: 600,
+                          color: "#18181b",
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        +{estimatedEarnedPoints} {tx("điểm", "pts")}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

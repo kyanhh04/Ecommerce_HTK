@@ -484,12 +484,15 @@ export async function resolveCartDetails(cartItems: CartItem[]): Promise<RichCar
       : null;
 
     const isLegacyProductKey = resolved?.productId === item.skuId;
+    const hasInvalidShopId =
+      !useMockData && (!resolved?.shopId || !UUID_REGEX.test(resolved.shopId));
     const needsSkuFetch =
       !resolved?.productName ||
       !resolved?.shopName ||
       resolved.shopName === "HTK Official Store" ||
       !resolved.shopSlug ||
       resolved.shopLogoUrl === undefined ||
+      hasInvalidShopId ||
       isLegacyProductKey;
 
     // 1. Fetch real SKU details (and heal legacy productId-keyed items)

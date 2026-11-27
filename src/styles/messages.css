@@ -16,14 +16,14 @@
 
 .msg-page-shell {
   width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 16px 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px;
 }
 
 .msg-workspace {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  grid-template-columns: 280px minmax(0, 1fr) 300px;
   gap: 16px;
   min-height: calc(100vh - 128px);
   align-items: stretch;

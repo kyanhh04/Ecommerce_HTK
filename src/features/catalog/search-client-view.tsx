@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import {
   getStoredLocale,
   translateCategoryName,
@@ -138,7 +139,16 @@ export function SearchClientView({
     "SIMILARITY" | "POPULAR" | "NEWEST" | "BEST_SELLER" | "PRICE_ASC" | "PRICE_DESC"
   >(initialImageQueryId ? "SIMILARITY" : "POPULAR");
   const [page, setPage] = useState<number>(1);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isMobileFilterOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMobileFilterOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isMobileFilterOpen]);
 
   // Image search states
   const [activeImageQueryId, setActiveImageQueryId] = useState<string | null>(
@@ -166,10 +176,7 @@ export function SearchClientView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 3000);
+    globalToast.show(msg);
   };
 
   // Sync with URL query changes (e.g. when user searches from Header while on /search)
@@ -767,29 +774,6 @@ export function SearchClientView({
   return (
     <div className="search-page-wrapper">
       <div className="search-container">
-        {/* Toast Floating Notification */}
-        {toastMsg && (
-          <div
-            style={{
-              position: "fixed",
-              top: 24,
-              right: 24,
-              background: "#18181b",
-              color: "#ffffff",
-              padding: "12px 20px",
-              borderRadius: "4px",
-              fontSize: "13.5px",
-              fontWeight: 600,
-              zIndex: 99999,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
-            <span>{toastMsg}</span>
-          </div>
-        )}
-
         {/* 1. Breadcrumbs */}
         <nav className="search-breadcrumb-nav" aria-label="Breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
@@ -974,6 +958,14 @@ export function SearchClientView({
 
           {/* Sort Control Row */}
           <div className="search-sort-row">
+            <button
+              aria-expanded={isMobileFilterOpen}
+              className="search-mobile-filter-btn"
+              onClick={() => setIsMobileFilterOpen(true)}
+              type="button"
+            >
+              <span>{tx("Bộ lọc", "Filters")}</span>
+            </button>
             <span className="search-sort-label">{tx("Sắp xếp theo:", "Sort by:")}</span>
             <div className="search-sort-buttons-wrap">
               {isImageSearchActive && (
@@ -1198,20 +1190,36 @@ export function SearchClientView({
         </div>
 
         {/* 3. MAIN 2-COLUMN SECTION: SIDEBAR + RESULTS / EMPTY STATE */}
+        <div
+          className={`search-mobile-drawer-backdrop ${isMobileFilterOpen ? "is-open" : ""}`}
+          onClick={() => setIsMobileFilterOpen(false)}
+        />
         <div className="search-content-grid">
-          {/* Left Sidebar Filter Panel */}
-          <aside className="search-filter-sidebar">
+          {/* Left Sidebar Filter Panel (Drawer on mobile <= 820px) */}
+          <aside
+            className={`search-filter-sidebar ${isMobileFilterOpen ? "is-mobile-open" : ""}`}
+          >
             <div className="filter-sidebar-header">
               <div className="filter-sidebar-title">
                 <span>{tx("Bộ lọc tìm kiếm", "Search Filters")}</span>
               </div>
-              <button
-                type="button"
-                className="btn-filter-reset"
-                onClick={handleResetFilters}
-              >
-                {tx("Thiết lập lại", "Reset")}
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn-filter-reset"
+                  onClick={handleResetFilters}
+                >
+                  {tx("Thiết lập lại", "Reset")}
+                </button>
+                <button
+                  aria-label={tx("Đóng bộ lọc", "Close filters")}
+                  className="search-mobile-drawer-close"
+                  onClick={() => setIsMobileFilterOpen(false)}
+                  type="button"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {/* Filter Group 1: Danh mục sản phẩm (REAL CATEGORIES FROM API) */}
@@ -1513,6 +1521,14 @@ export function SearchClientView({
                 </label>
               </div>
             </div>
+
+            <button
+              className="search-mobile-drawer-apply"
+              onClick={() => setIsMobileFilterOpen(false)}
+              type="button"
+            >
+              {tx("Xem kết quả", "Show results")}
+            </button>
           </aside>
 
           {/* Right Main Column */}

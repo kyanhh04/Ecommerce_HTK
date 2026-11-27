@@ -23,6 +23,7 @@ import { getStoredSession } from "@/features/user/auth-client";
 import { authFetch, GatewayError } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
 import {
   cancelOrder,
@@ -167,7 +168,6 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
   const [isUnauthenticated, setIsUnauthenticated] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isResumingPay, setIsResumingPay] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("Sản phẩm lỗi / không đúng mô tả");
   const [disputeDesc, setDisputeDesc] = useState("");
   const [disputeEvidence, setDisputeEvidence] = useState<string[]>([]);
@@ -177,10 +177,7 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
   const [disputeError, setDisputeError] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 2800);
+    globalToast.show(msg);
   };
 
   const loadOrder = useCallback(async () => {
@@ -424,26 +421,6 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
   return (
     <div className="order-detail-page-wrapper">
       <div className="order-detail-container">
-        {toastMsg && (
-          <div
-            style={{
-              position: "fixed",
-              top: 24,
-              right: 24,
-              background: "#0f766e",
-              color: "#ffffff",
-              padding: "12px 20px",
-              borderRadius: 8,
-              boxShadow: "0 10px 15px -3px rgba(0,0,0,0.2)",
-              fontSize: 13.5,
-              fontWeight: 600,
-              zIndex: 99999,
-            }}
-          >
-            {toastMsg}
-          </div>
-        )}
-
         {/* Top Breadcrumb */}
         <div className="order-detail-breadcrumb-bar">
           <nav aria-label="Breadcrumb" className="order-breadcrumb-nav">

@@ -29,8 +29,9 @@ import type {
   SearchSuggestionsResult,
 } from "@/features/catalog/types";
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
+import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
-  clearStoredSession,
+  logoutUser,
   type AuthSession,
 } from "@/features/user/auth-client";
 import { getMyShop, type SellerShop } from "@/features/shop/data";
@@ -310,7 +311,7 @@ export function SiteHeader() {
   const headerAvatarSrc =
     rawHeaderAvatar && rawHeaderAvatar !== failedAvatarUrl
       ? rawHeaderAvatar
-      : "http://localhost:9000/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png";
+      : "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png";
 
   const sellerLinkState = useMemo(() => {
     if (!activeSession) {
@@ -359,11 +360,23 @@ export function SiteHeader() {
         };
   }, [activeSession, hasCheckedShop, myShop, currentLocale]);
 
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const handleLogout = () => {
-    clearStoredSession();
-    router.push("/");
-    router.push("/login");
-    router.refresh();
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutConfirm(false);
+      router.push("/login");
+      router.refresh();
+    }
   };
 
   const navigateSearchTerm = (term: string) => {
@@ -955,6 +968,28 @@ export function SiteHeader() {
 
                     <Link
                       className="craft-user-dropdown-item"
+                      href="/account/loyalty"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      role="menuitem"
+                    >
+                      <svg
+                        fill="none"
+                        height="16"
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2"
+                        viewBox="0 0 24 24"
+                        width="16"
+                      >
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v10M9 10h6" />
+                      </svg>
+                      <span>{currentLocale === "en" ? "Loyalty points" : "Điểm tích lũy"}</span>
+                    </Link>
+
+                    <Link
+                      className="craft-user-dropdown-item"
                       href="/messages"
                       onClick={() => setIsUserMenuOpen(false)}
                       role="menuitem"
@@ -1123,6 +1158,12 @@ export function SiteHeader() {
           </div>
         </div>
       </div>
+      <LogoutConfirmModal
+        loading={isLoggingOut}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => void confirmLogout()}
+        open={showLogoutConfirm}
+      />
     </header>
   );
 }

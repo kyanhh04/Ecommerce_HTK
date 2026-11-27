@@ -19,7 +19,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { clearStoredSession, getStoredSession } from "@/features/user/auth-client";
+import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
+import { getStoredSession, logoutUser } from "@/features/user/auth-client";
 import { GatewayError, gatewayRequest } from "@/lib/api/client";
 import {
   translateCategoryName,
@@ -27,6 +28,7 @@ import {
   type SupportedLocale,
 } from "@/lib/i18n/client";
 import { formatVND } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { listGatewayConversations } from "@/features/messaging/messaging-client";
 import { SellerInboxPanel } from "./seller-inbox-panel";
 import {
@@ -331,11 +333,9 @@ export function SellerDashboardView({
   const router = useRouter();
   const { locale, tx } = useI18n();
   const [activeTab, setActiveTab] = useState<SellerTab>(initialTab);
-  const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+    globalToast.show(msg);
   }, []);
 
   const [platformName, setPlatformName] = useState("...");
@@ -1632,32 +1632,26 @@ export function SellerDashboardView({
     }
   };
 
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
   const handleLogout = () => {
-    clearStoredSession();
-    router.push("/login");
+    setShowLogoutConfirm(true);
+  };
+
+  const confirmLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutUser();
+    } finally {
+      setIsLoggingOut(false);
+      setShowLogoutConfirm(false);
+      router.push("/login");
+    }
   };
 
   return (
     <div className="sc-shell">
-      {toast && (
-        <div
-          style={{
-            position: "fixed",
-            bottom: 84,
-            right: 24,
-            background: "#18181B",
-            color: "#ffffff",
-            padding: "10px 18px",
-            borderRadius: 4,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 99999,
-          }}
-        >
-          {toast}
-        </div>
-      )}
-
       {/* ====================================================================
           LEFT SIDEBAR
           ==================================================================== */}
@@ -6173,6 +6167,12 @@ export function SellerDashboardView({
           </div>
         </div>
       )}
+      <LogoutConfirmModal
+        loading={isLoggingOut}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => void confirmLogout()}
+        open={showLogoutConfirm}
+      />
     </div>
   );
 }
