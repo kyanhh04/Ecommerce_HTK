@@ -523,6 +523,26 @@ export function SellerDashboardView({
   }, [shopRecord, shopAuthState, locale]);
 
   const shopAvatarUrl = shopRecord?.logoUrl || userProfile?.avatarUrl || null;
+  const isShopApproved = shopRecord?.status === "ACTIVE";
+  const shopBlockedMessage = useMemo(() => {
+    if (!shopRecord || shopRecord.status === "ACTIVE") return "";
+    if (shopRecord.status === "PENDING") {
+      return tx(
+        "Chờ quản trị viên cấp quyền bán hàng trên sàn. Bạn chưa thể tạo hoặc đăng bán sản phẩm cho đến khi gian hàng được duyệt.",
+        "Waiting for admin approval to sell on the marketplace. You cannot create or publish products until approved.",
+      );
+    }
+    if (shopRecord.status === "SUSPENDED") {
+      return tx(
+        "Gian hàng hiện đang bị tạm ngưng. Sản phẩm đã được ẩn khỏi sàn và tạm khóa chức năng tạo/mở bán.",
+        "Your shop is currently suspended. Products are hidden from buyers and publishing is locked.",
+      );
+    }
+    return tx(
+      "Gian hàng hiện không ở trạng thái hoạt động nên chưa thể tạo hoặc đăng bán sản phẩm.",
+      "Your shop is not active, so creating or publishing products is currently disabled.",
+    );
+  }, [shopRecord, tx]);
   const brandInitial =
     platformName && platformName !== "..."
       ? platformName.trim().charAt(0).toUpperCase()
@@ -1047,6 +1067,10 @@ export function SellerDashboardView({
   const handleToggleProductStatus = async (product: SellerProduct) => {
     if (!shopRecord) return;
     const nextStatus = product.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    if (!isShopApproved && nextStatus === "ACTIVE") {
+      showToast(shopBlockedMessage);
+      return;
+    }
     setTogglingProductId(product.productId);
     try {
       await updateSellerProduct(shopRecord.id, product.productId, {
@@ -1159,6 +1183,10 @@ export function SellerDashboardView({
 
   const handleCreateNewProduct = async (overrideMode?: "NOW" | "HIDDEN") => {
     if (!shopRecord) return;
+    if (!isShopApproved) {
+      showToast(shopBlockedMessage);
+      return;
+    }
     const trimmedName = prodTitle.trim();
     if (!trimmedName) {
       showToast(tx("Vui lòng nhập tên sản phẩm.", "Please enter the product name."));
@@ -1808,7 +1836,7 @@ export function SellerDashboardView({
               <span>{tx("Quay lại trang chủ", "Back to homepage")}</span>
             </Link>
 
-            {shopRecord && (
+            {shopRecord && isShopApproved && (
               <Link
                 className="sc-view-shop-btn"
                 href={shopRecord.slug ? `/shops/${shopRecord.slug}` : `/shops/${shopRecord.id}`}
@@ -1952,6 +1980,34 @@ export function SellerDashboardView({
           </main>
         ) : (
           <>
+            {shopRecord && !isShopApproved && (
+              <div
+                role="alert"
+                style={{
+                  margin: "16px 24px 0",
+                  padding: "12px 16px",
+                  borderRadius: 6,
+                  background: shopRecord.status === "PENDING" ? "#fffbeb" : "#fef2f2",
+                  border:
+                    shopRecord.status === "PENDING"
+                      ? "1px solid #fde68a"
+                      : "1px solid #fecaca",
+                  color: shopRecord.status === "PENDING" ? "#92400e" : "#b91c1c",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  fontSize: 13,
+                  fontWeight: 500,
+                }}
+              >
+                <MonoIcon
+                  name={shopRecord.status === "PENDING" ? "clock" : "lock"}
+                  size={16}
+                />
+                <span>{shopBlockedMessage}</span>
+              </div>
+            )}
+
             {dataError && (
               <div
                 style={{
@@ -3366,7 +3422,20 @@ export function SellerDashboardView({
                         </div>
                         <button
                           className="sc-btn-primary"
-                          onClick={() => setActiveTab("product-add")}
+                          disabled={!isShopApproved}
+                          onClick={() => {
+                            if (!isShopApproved) {
+                              showToast(shopBlockedMessage);
+                              return;
+                            }
+                            setActiveTab("product-add");
+                          }}
+                          style={
+                            !isShopApproved
+                              ? { opacity: 0.55, cursor: "not-allowed" }
+                              : undefined
+                          }
+                          title={!isShopApproved ? shopBlockedMessage : undefined}
                           type="button"
                         >
                           {tx("Thêm sản phẩm mới", "Add new product")}
@@ -3749,7 +3818,7 @@ export function SellerDashboardView({
                   <div className="sc-header-actions">
                     <button
                       className="sc-btn-outline"
-                      disabled={submittingProduct}
+                      disabled={submittingProduct || !isShopApproved}
                       onClick={() => void handleCreateNewProduct("HIDDEN")}
                       type="button"
                     >
@@ -3757,7 +3826,7 @@ export function SellerDashboardView({
                     </button>
                     <button
                       className="sc-btn-primary"
-                      disabled={submittingProduct}
+                      disabled={submittingProduct || !isShopApproved}
                       onClick={() => void handleCreateNewProduct("NOW")}
                       type="button"
                     >
@@ -3768,6 +3837,56 @@ export function SellerDashboardView({
                   </div>
                 </div>
 
+                {!isShopApproved ? (
+                  <div
+                    className="sc-card"
+                    style={{
+                      padding: "40px 24px",
+                      textAlign: "center",
+                      maxWidth: 560,
+                      margin: "16px auto",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: "50%",
+                        background: "#fffbeb",
+                        color: "#b45309",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginBottom: 12,
+                      }}
+                    >
+                      <MonoIcon name="lock" size={20} />
+                    </div>
+                    <h2 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 8px" }}>
+                      {tx(
+                        "Chưa thể tạo sản phẩm mới",
+                        "Product creation is locked",
+                      )}
+                    </h2>
+                    <p
+                      style={{
+                        fontSize: 13.5,
+                        color: "#52525b",
+                        margin: "0 0 18px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {shopBlockedMessage}
+                    </p>
+                    <button
+                      className="sc-btn-outline"
+                      onClick={() => setActiveTab("products")}
+                      type="button"
+                    >
+                      {tx("Quay lại danh sách sản phẩm", "Back to products")}
+                    </button>
+                  </div>
+                ) : (
                 <div className="sc-two-col-layout">
                   <div className="sc-stack">
                     {/* Basic Info */}
@@ -4231,6 +4350,7 @@ export function SellerDashboardView({
                     </div>
                   </div>
                 </div>
+                )}
               </main>
             )}
 

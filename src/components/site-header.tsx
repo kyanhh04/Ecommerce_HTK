@@ -240,10 +240,18 @@ export function SiteHeader() {
   const matchedShops = useMemo(() => {
     const clean = normalizeViText(searchQuery);
     if (!clean) return publicShops.slice(0, 3);
+    const tokens = clean.split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.length === 0) return [];
     return publicShops
       .filter((s) => {
-        const hay = normalizeViText(`${s.name} ${s.slug}`);
-        return hay.includes(clean);
+        const words = normalizeViText(`${s.name} ${s.slug}`)
+          .split(/[^a-z0-9]+/)
+          .filter(Boolean);
+        return tokens.every((tok) =>
+          tok.length <= 3
+            ? words.some((w) => w === tok)
+            : words.some((w) => w === tok || w.startsWith(tok)),
+        );
       })
       .slice(0, 3);
   }, [publicShops, searchQuery]);

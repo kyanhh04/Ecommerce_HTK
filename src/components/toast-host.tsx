@@ -116,28 +116,58 @@ export function ToastHost() {
     <div aria-label="Thông báo" className="htk-toast-viewport" role="region">
       {items.map((item) => {
         const isError = item.tone === "error";
+        const isSuccess = item.tone === "success";
+        const toneClass = isError
+          ? "is-error"
+          : isSuccess
+            ? "is-success"
+            : "is-neutral";
         return (
           <div
             aria-live={isError ? "assertive" : "polite"}
-            className={`htk-toast-item ${isError ? "is-error" : "is-neutral"}`}
+            className={`htk-toast-item ${toneClass}`}
             key={item.id}
             onMouseEnter={() => clearTimer(item.id)}
             onMouseLeave={() => scheduleDismiss(item)}
             role={isError ? "alert" : "status"}
+            style={
+              {
+                "--toast-duration": `${item.durationMs}ms`,
+              } as React.CSSProperties
+            }
           >
-            {item.tone === "success" && (
+            {isSuccess && (
               <span aria-hidden="true" className="htk-toast-tick">
                 <svg
                   fill="none"
-                  height="16"
+                  height="17"
                   stroke="currentColor"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeWidth="1.5"
+                  strokeWidth="2.2"
                   viewBox="0 0 24 24"
-                  width="16"
+                  width="17"
                 >
                   <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </span>
+            )}
+
+            {isError && (
+              <span aria-hidden="true" className="htk-toast-tick is-error-icon">
+                <svg
+                  fill="none"
+                  height="17"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="17"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <line x1="12" x2="12" y1="8" y2="12" />
+                  <line x1="12" x2="12.01" y1="16" y2="16" />
                 </svg>
               </span>
             )}

@@ -146,6 +146,7 @@ export class GatewayError extends Error {
 type GatewayOptions = RequestInit & {
   accessToken?: string;
   idempotencyKey?: string;
+  revalidateSeconds?: number;
 };
 
 export async function gatewayRequest<T>(
@@ -155,6 +156,7 @@ export async function gatewayRequest<T>(
   const {
     accessToken,
     idempotencyKey,
+    revalidateSeconds,
     headers: customHeaders,
     ...requestOptions
   } = options;
@@ -173,12 +175,19 @@ export async function gatewayRequest<T>(
     headers.set("Accept-Language", resolveRequestLocale());
   }
 
+  const serverCacheInit: RequestInit & { next?: { revalidate: number } } =
+    typeof window === "undefined" &&
+    typeof revalidateSeconds === "number" &&
+    revalidateSeconds > 0
+      ? { next: { revalidate: revalidateSeconds } }
+      : { cache: "no-store" };
+
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
       ...requestOptions,
       headers,
-      cache: "no-store",
+      ...serverCacheInit,
     });
   } catch {
     throw new GatewayError(

@@ -39,6 +39,13 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [step3Submitted, setStep3Submitted] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    fullName?: string;
+    password?: string;
+    confirmPassword?: string;
+    agreeTerms?: string;
+  }>({});
 
   // OTP Countdown timer
   const [countdown, setCountdown] = useState(60);
@@ -173,11 +180,11 @@ export default function RegisterPage() {
     setInfoMessage(null);
 
     const emailTrimmed = email.trim();
-    if (!emailTrimmed || !emailTrimmed.includes("@")) {
+    if (!emailTrimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
       setErrorMessage(
         tx(
-          "Vui lòng nhập địa chỉ email hợp lệ.",
-          "Please enter a valid email address.",
+          "Vui lòng nhập địa chỉ email hợp lệ (vd: ten@gmail.com).",
+          "Please enter a valid email address (e.g. name@gmail.com).",
         ),
       );
       return;
@@ -357,34 +364,100 @@ export default function RegisterPage() {
   // --------------------------------------------------------------------------
   // STEP 3: Fill other information (Password, Name, Gender, DoB) -> Complete
   // --------------------------------------------------------------------------
+  const buildPasswordError = (pw: string): string | undefined => {
+    if (!pw) {
+      return tx("Vui lòng nhập mật khẩu mới.", "Please enter a new password.");
+    }
+    if (new TextEncoder().encode(pw).length > 72) {
+      return tx(
+        "Mật khẩu không được vượt quá 72 ký tự.",
+        "Password must not exceed 72 characters.",
+      );
+    }
+    const missing: string[] = [];
+    if (pw.length < 8) {
+      missing.push(tx("ít nhất 8 ký tự", "at least 8 characters"));
+    }
+    if (!/[A-Z]/.test(pw)) {
+      missing.push(tx("1 chữ in hoa (A-Z)", "1 uppercase letter (A-Z)"));
+    }
+    if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw)) {
+      missing.push(
+        tx("1 ký tự đặc biệt (vd: @, #, $, !)", "1 special character (e.g. @, #, $, !)"),
+      );
+    }
+    if (missing.length > 0) {
+      return tx(
+        `Mật khẩu còn thiếu: ${missing.join(", ")}.`,
+        `Password is missing: ${missing.join(", ")}.`,
+      );
+    }
+    return undefined;
+  };
+
   const handleCompleteRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    setStep3Submitted(true);
     setErrorMessage(null);
 
+    const nextErrors: {
+      fullName?: string;
+      password?: string;
+      confirmPassword?: string;
+      agreeTerms?: string;
+    } = {};
+
+    if (!fullName.trim()) {
+      nextErrors.fullName = tx(
+        "Vui lòng nhập họ và tên.",
+        "Please enter your full name.",
+      );
+    }
+
+    const passwordErr = buildPasswordError(password);
+    if (passwordErr) {
+      nextErrors.password = passwordErr;
+    }
+
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = tx(
+        "Vui lòng nhập lại mật khẩu để xác nhận.",
+        "Please re-enter your password to confirm.",
+      );
+    } else if (password !== confirmPassword) {
+      nextErrors.confirmPassword = tx(
+        "Mật khẩu xác nhận không khớp với mật khẩu mới.",
+        "Confirm password does not match the new password.",
+      );
+    }
+
     if (!agreeTerms) {
-      setErrorMessage(
-        tx(
-          "Vui lòng đồng ý với Điều khoản dịch vụ để tiếp tục.",
-          "Please agree to the Terms of Service to continue.",
-        ),
+      nextErrors.agreeTerms = tx(
+        "Vui lòng đồng ý với Điều khoản dịch vụ để tiếp tục.",
+        "Please agree to the Terms of Service to continue.",
       );
-      return;
     }
 
-    if (!hasMinLength || !hasUpperCase || !hasSpecialChar) {
-      setErrorMessage(
-        tx(
-          "Mật khẩu phải từ 8 ký tự, gồm ít nhất 1 chữ hoa và 1 ký tự đặc biệt.",
-          "Password must be at least 8 characters with 1 uppercase letter and 1 special character.",
-        ),
-      );
-      return;
-    }
+    setFieldErrors(nextErrors);
 
-    if (password !== confirmPassword) {
-      setErrorMessage(
-        tx("Mật khẩu xác nhận không khớp.", "Passwords do not match."),
-      );
+    const firstError =
+      nextErrors.fullName ||
+      nextErrors.password ||
+      nextErrors.confirmPassword ||
+      nextErrors.agreeTerms;
+
+    if (firstError) {
+      setErrorMessage(firstError);
+      const firstFieldId = nextErrors.fullName
+        ? "reg-fullname"
+        : nextErrors.password
+          ? "reg-password"
+          : nextErrors.confirmPassword
+            ? "reg-confirm-password"
+            : null;
+      if (firstFieldId) {
+        document.getElementById(firstFieldId)?.focus();
+      }
       return;
     }
 
@@ -602,7 +675,7 @@ export default function RegisterPage() {
           {/* STEP 1: ONLY EMAIL                                                */}
           {/* ================================================================= */}
           {step === 1 && (
-            <form className="auth-form" onSubmit={handleSendOtp}>
+            <form className="auth-form" noValidate onSubmit={handleSendOtp}>
               <div className="auth-field">
                 <label className="auth-label" htmlFor="reg-email">
                   {tx("Địa chỉ Email", "Email address")}
@@ -796,7 +869,7 @@ export default function RegisterPage() {
           {/* STEP 3: FILL OTHER INFORMATIONS (NAME, GENDER, DOB, PASSWORD...) */}
           {/* ================================================================= */}
           {step === 3 && (
-            <form className="auth-form" onSubmit={handleCompleteRegister}>
+            <form className="auth-form" noValidate onSubmit={handleCompleteRegister}>
               <div
                 style={{
                   background: "var(--brand-soft)",
@@ -826,15 +899,34 @@ export default function RegisterPage() {
                 <div className="auth-input-wrap">
                   <input
                     autoComplete="name"
-                    className="auth-input"
+                    className={`auth-input ${fieldErrors.fullName ? "auth-input-error" : ""}`}
                     id="reg-fullname"
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFullName(val);
+                      if (fieldErrors.fullName && val.trim()) {
+                        setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                      }
+                      if (errorMessage) setErrorMessage(null);
+                    }}
                     placeholder={tx("Nguyễn Văn A", "Nguyen Van A")}
-                    required
+                    style={
+                      fieldErrors.fullName
+                        ? {
+                            borderColor: "var(--error)",
+                            boxShadow: "0 0 0 3px rgba(185, 28, 28, 0.15)",
+                          }
+                        : undefined
+                    }
                     type="text"
                     value={fullName}
                   />
                 </div>
+                {fieldErrors.fullName && (
+                  <small style={{ color: "var(--error)", fontSize: "0.82rem", marginTop: "4px", display: "block", fontWeight: 500 }}>
+                    ⚠️ {fieldErrors.fullName}
+                  </small>
+                )}
               </div>
 
               {/* Giới tính */}
@@ -934,14 +1026,38 @@ export default function RegisterPage() {
                 <div className="auth-input-wrap">
                   <input
                     autoComplete="new-password"
-                    className="auth-input"
+                    className={`auth-input ${fieldErrors.password ? "auth-input-error" : ""}`}
                     id="reg-password"
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPassword(val);
+                      if (step3Submitted) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          password: buildPasswordError(val),
+                          confirmPassword:
+                            confirmPassword && val !== confirmPassword
+                              ? tx(
+                                  "Mật khẩu xác nhận không khớp với mật khẩu mới.",
+                                  "Confirm password does not match the new password.",
+                                )
+                              : undefined,
+                        }));
+                      }
+                      if (errorMessage) setErrorMessage(null);
+                    }}
                     placeholder={tx(
                       "Tối thiểu 8 ký tự, có chữ hoa & ký tự đặc biệt",
                       "At least 8 chars, uppercase & special character",
                     )}
-                    required
+                    style={
+                      fieldErrors.password
+                        ? {
+                            borderColor: "var(--error)",
+                            boxShadow: "0 0 0 3px rgba(185, 28, 28, 0.15)",
+                          }
+                        : undefined
+                    }
                     type={showPassword ? "text" : "password"}
                     value={password}
                   />
@@ -955,8 +1071,14 @@ export default function RegisterPage() {
                   </button>
                 </div>
 
+                {fieldErrors.password && (
+                  <small style={{ color: "var(--error)", fontSize: "0.82rem", marginTop: "4px", display: "block", fontWeight: 500 }}>
+                    ⚠️ {fieldErrors.password}
+                  </small>
+                )}
+
                 {/* Password strength visualizer */}
-                {password.length > 0 && (
+                {(password.length > 0 || step3Submitted) && (
                   <div className="password-strength-wrap">
                     <div className="password-strength-bars">
                       <div className={`strength-bar ${strengthScore >= 1 ? "weak" : ""}`} />
@@ -966,17 +1088,26 @@ export default function RegisterPage() {
                     </div>
 
                     <div className="strength-checklist">
-                      <span className={`strength-check-item ${hasMinLength ? "valid" : ""}`}>
-                        {hasMinLength ? "✓" : "○"}{" "}
+                      <span
+                        className={`strength-check-item ${hasMinLength ? "valid" : ""}`}
+                        style={!hasMinLength && step3Submitted ? { color: "var(--error)", fontWeight: 600 } : undefined}
+                      >
+                        {hasMinLength ? "✓" : step3Submitted ? "✕" : "○"}{" "}
                         {tx("Tối thiểu 8 ký tự", "At least 8 characters")}
                       </span>
-                      <span className={`strength-check-item ${hasUpperCase ? "valid" : ""}`}>
-                        {hasUpperCase ? "✓" : "○"}{" "}
-                        {tx("Có chữ in hoa", "Contains uppercase letter")}
+                      <span
+                        className={`strength-check-item ${hasUpperCase ? "valid" : ""}`}
+                        style={!hasUpperCase && step3Submitted ? { color: "var(--error)", fontWeight: 600 } : undefined}
+                      >
+                        {hasUpperCase ? "✓" : step3Submitted ? "✕" : "○"}{" "}
+                        {tx("Có chữ in hoa (A-Z)", "Contains uppercase letter (A-Z)")}
                       </span>
-                      <span className={`strength-check-item ${hasSpecialChar ? "valid" : ""}`}>
-                        {hasSpecialChar ? "✓" : "○"}{" "}
-                        {tx("Có ký tự đặc biệt", "Contains special character")}
+                      <span
+                        className={`strength-check-item ${hasSpecialChar ? "valid" : ""}`}
+                        style={!hasSpecialChar && step3Submitted ? { color: "var(--error)", fontWeight: 600 } : undefined}
+                      >
+                        {hasSpecialChar ? "✓" : step3Submitted ? "✕" : "○"}{" "}
+                        {tx("Có ký tự đặc biệt (@, #, $, !...)", "Contains special character (@, #, $, !...)")}
                       </span>
                     </div>
                   </div>
@@ -991,14 +1122,41 @@ export default function RegisterPage() {
                 <div className="auth-input-wrap">
                   <input
                     autoComplete="new-password"
-                    className="auth-input"
+                    className={`auth-input ${fieldErrors.confirmPassword ? "auth-input-error" : ""}`}
                     id="reg-confirm-password"
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setConfirmPassword(val);
+                      if (step3Submitted) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          confirmPassword: !val
+                            ? tx(
+                                "Vui lòng nhập lại mật khẩu để xác nhận.",
+                                "Please re-enter your password to confirm.",
+                              )
+                            : val !== password
+                              ? tx(
+                                  "Mật khẩu xác nhận không khớp với mật khẩu mới.",
+                                  "Confirm password does not match the new password.",
+                                )
+                              : undefined,
+                        }));
+                      }
+                      if (errorMessage) setErrorMessage(null);
+                    }}
                     placeholder={tx(
                       "Nhập lại mật khẩu vừa tạo",
                       "Re-enter your new password",
                     )}
-                    required
+                    style={
+                      fieldErrors.confirmPassword
+                        ? {
+                            borderColor: "var(--error)",
+                            boxShadow: "0 0 0 3px rgba(185, 28, 28, 0.15)",
+                          }
+                        : undefined
+                    }
                     type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                   />
@@ -1011,66 +1169,79 @@ export default function RegisterPage() {
                     {showConfirmPassword ? tx("Ẩn", "Hide") : tx("Hiện", "Show")}
                   </button>
                 </div>
-                {confirmPassword.length > 0 && (
-                  <small
-                    style={{
-                      color: passwordsMatch ? "var(--success)" : "var(--error)",
-                      fontSize: "0.8rem",
-                      marginTop: "2px",
-                      display: "block",
-                    }}
-                  >
-                    {passwordsMatch
-                      ? tx("✓ Mật khẩu khớp hoàn toàn", "✓ Passwords match")
-                      : tx("✕ Mật khẩu chưa trùng khớp", "✕ Passwords do not match")}
+                {fieldErrors.confirmPassword ? (
+                  <small style={{ color: "var(--error)", fontSize: "0.82rem", marginTop: "4px", display: "block", fontWeight: 500 }}>
+                    ⚠️ {fieldErrors.confirmPassword}
                   </small>
+                ) : (
+                  confirmPassword.length > 0 && (
+                    <small
+                      style={{
+                        color: passwordsMatch ? "var(--success)" : "var(--error)",
+                        fontSize: "0.8rem",
+                        marginTop: "2px",
+                        display: "block",
+                      }}
+                    >
+                      {passwordsMatch
+                        ? tx("✓ Mật khẩu khớp hoàn toàn", "✓ Passwords match")
+                        : tx("✕ Mật khẩu chưa trùng khớp", "✕ Passwords do not match")}
+                    </small>
+                  )
                 )}
               </div>
 
               {/* Terms agreement */}
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "8px",
-                  fontSize: "0.82rem",
-                  color: "var(--muted)",
-                  cursor: "pointer",
-                  marginTop: "4px",
-                }}
-              >
-                <input
-                  checked={agreeTerms}
-                  onChange={(e) => setAgreeTerms(e.target.checked)}
-                  style={{ marginTop: "3px" }}
-                  type="checkbox"
-                />
-                <span>
-                  {tx("Tôi đồng ý với", "I agree to the")}{" "}
-                  <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
-                    {tx("Điều khoản dịch vụ", "Terms of Service")}
-                  </a>{" "}
-                  {tx("và", "and")}{" "}
-                  <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
-                    {tx("Chính sách quyền riêng tư", "Privacy Policy")}
-                  </a>{" "}
-                  {tx(
-                    "của sàn thương mại điện tử.",
-                    "of the e-commerce platform.",
-                  )}
-                </span>
-              </label>
+              <div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "8px",
+                    fontSize: "0.82rem",
+                    color: fieldErrors.agreeTerms ? "var(--error)" : "var(--muted)",
+                    cursor: "pointer",
+                    marginTop: "4px",
+                  }}
+                >
+                  <input
+                    checked={agreeTerms}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setAgreeTerms(checked);
+                      if (checked && fieldErrors.agreeTerms) {
+                        setFieldErrors((prev) => ({ ...prev, agreeTerms: undefined }));
+                      }
+                      if (errorMessage) setErrorMessage(null);
+                    }}
+                    style={{ marginTop: "3px" }}
+                    type="checkbox"
+                  />
+                  <span>
+                    {tx("Tôi đồng ý với", "I agree to the")}{" "}
+                    <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
+                      {tx("Điều khoản dịch vụ", "Terms of Service")}
+                    </a>{" "}
+                    {tx("và", "and")}{" "}
+                    <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
+                      {tx("Chính sách quyền riêng tư", "Privacy Policy")}
+                    </a>{" "}
+                    {tx(
+                      "của sàn thương mại điện tử.",
+                      "of the e-commerce platform.",
+                    )}
+                  </span>
+                </label>
+                {fieldErrors.agreeTerms && (
+                  <small style={{ color: "var(--error)", fontSize: "0.82rem", marginTop: "4px", display: "block", fontWeight: 500 }}>
+                    ⚠️ {fieldErrors.agreeTerms}
+                  </small>
+                )}
+              </div>
 
               <button
                 className="auth-btn-primary"
-                disabled={
-                  loading ||
-                  !agreeTerms ||
-                  !passwordsMatch ||
-                  !hasMinLength ||
-                  !hasUpperCase ||
-                  !hasSpecialChar
-                }
+                disabled={loading}
                 type="submit"
               >
                 {loading

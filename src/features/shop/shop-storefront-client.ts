@@ -62,7 +62,9 @@ export async function fetchShopBySlugOrId(
 
   try {
     const shop = await gatewayRequest<PublicShopRecord>(endpoint);
-    if (shop?.id) return shop;
+    if (shop?.id) {
+      return shop.status === "ACTIVE" ? shop : null;
+    }
   } catch {
     // Fallback to scanning active public shops if slug/id format differs
   }

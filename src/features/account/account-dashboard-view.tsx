@@ -1558,7 +1558,6 @@ export function AccountDashboardView({
     setReviewOrderTarget(null);
     const reviewBonus = await claimReviewBonusPoints({
       targetKey: `order:${reviewOrderTarget.shopOrderId}`,
-      commentLength: combinedComment.length,
     });
     if (reviewBonus && reviewBonus.pointsAwarded > 0) {
       void fetchLoyaltyData();

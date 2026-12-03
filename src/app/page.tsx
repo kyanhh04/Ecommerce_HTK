@@ -17,12 +17,12 @@ export default async function HomePage() {
   const initialLocale = localeCookie === "en" ? "en" : "vi";
 
   const [categories, fullProductPage, banners, shops] = await Promise.all([
-    getCategories().catch(() => (useMockData ? mockCategories : [])),
-    getProducts(1, 100).catch(() =>
+    getCategories(30).catch(() => (useMockData ? mockCategories : [])),
+    getProducts(1, 100, 15).catch(() =>
       useMockData ? mockProductPage : { items: [], page: 1, pageSize: 20, total: 0 },
     ),
-    getBanners(initialLocale).catch(() => (useMockData ? mockBanners : [])),
-    getPublicShops().catch(() => []),
+    getBanners(initialLocale, 30).catch(() => (useMockData ? mockBanners : [])),
+    getPublicShops(30).catch(() => []),
   ]);
 
   const initialProducts = fullProductPage.items.slice(0, 20);
@@ -52,7 +52,7 @@ export default async function HomePage() {
   );
   const initialFlashStocks =
     flashSkuIds.length > 0
-      ? await getPublicSkuStocks(flashSkuIds).catch(() => [])
+      ? await getPublicSkuStocks(flashSkuIds, 15).catch(() => [])
       : [];
 
   return (

@@ -18,10 +18,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  claimMonthlyTierBenefit,
-  redeemLoyaltyReward,
-} from "@/features/order/data";
+import { redeemLoyaltyReward } from "@/features/order/data";
 import {
   CHECKIN_REWARD_SCHEDULE,
   claimDailyCheckin,
@@ -36,7 +33,7 @@ import type {
 import { formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 
-type LedgerFilterKey = "ALL" | "EARN" | "SPEND" | "EXPIRE" | "ADJUST";
+type LedgerFilterKey = "ALL" | "EARN" | "SPEND" | "ADJUST";
 
 interface LoyaltyWalletViewProps {
   wallet: LoyaltyWalletSummary | null;
@@ -50,7 +47,6 @@ interface LoyaltyWalletViewProps {
 
 function classifyLedgerEntry(entry: LoyaltyLedgerEntry): LedgerFilterKey {
   const kind = (entry.kind || "").toUpperCase();
-  if (kind.includes("EXPIRE")) return "EXPIRE";
   if (kind.includes("CLAWBACK") || kind.includes("ADJUST") || kind.includes("REFUND")) {
     return "ADJUST";
   }
@@ -109,7 +105,6 @@ export function LoyaltyWalletView({
 
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>("ALL");
   const [ledgerLimit, setLedgerLimit] = useState<number>(10);
-  const [showPendingDetails, setShowPendingDetails] = useState(false);
 
   const [confirmReward, setConfirmReward] = useState<LoyaltyRewardItem | null>(
     null,
@@ -117,7 +112,6 @@ export function LoyaltyWalletView({
   const [redeemingRewardId, setRedeemingRewardId] = useState<string | null>(
     null,
   );
-  const [claimingTierBenefit, setClaimingTierBenefit] = useState(false);
 
   const [checkinState, setCheckinState] = useState<DailyCheckinState | null>(
     null,
@@ -314,8 +308,7 @@ export function LoyaltyWalletView({
     );
   }
 
-  const pendingLots = wallet.pendingLots ?? [];
-  const expiringSoon = wallet.expiringSoonPoints ?? 0;
+  const expiringSoon = 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -340,12 +333,6 @@ export function LoyaltyWalletView({
           >
             {tx("Điểm tích lũy & Hạng thành viên", "Loyalty points & Tier")}
           </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#71717a" }}>
-            {tx(
-              `1 điểm = ${(wallet.pointValueVnd ?? 1000).toLocaleString("vi-VN")}₫ · Tích ${wallet.earnRatePercent ?? 1}% tiền hàng (trừ phí ship) · Dùng tối đa ${wallet.limits?.maxRedeemPercent ?? 30}%/đơn`,
-              `1 pt = ${(wallet.pointValueVnd ?? 1000).toLocaleString("vi-VN")} VND · Earn ${wallet.earnRatePercent ?? 1}% (excl. shipping) · Up to ${wallet.limits?.maxRedeemPercent ?? 30}%/order`,
-            )}
-          </p>
         </div>
 
         {wallet.tier && (
@@ -363,51 +350,6 @@ export function LoyaltyWalletView({
             >
               {getTierLabel(wallet.tier.code, isEn)} (×{wallet.tier.multiplier})
             </span>
-            {wallet.tier.monthlyVoucherClaimable && (
-              <button
-                disabled={claimingTierBenefit}
-                onClick={async () => {
-                  setClaimingTierBenefit(true);
-                  try {
-                    await claimMonthlyTierBenefit();
-                    await onRefresh();
-                    showToast(
-                      tx(
-                        "Đã nhận mã ưu đãi hàng tháng vào Kho Voucher.",
-                        "Claimed monthly tier voucher.",
-                      ),
-                    );
-                  } catch (err) {
-                    showToast(
-                      err instanceof Error
-                        ? err.message
-                        : tx(
-                          "Chưa thể nhận ưu đãi lúc này.",
-                          "Unable to claim right now.",
-                        ),
-                    );
-                  } finally {
-                    setClaimingTierBenefit(false);
-                  }
-                }}
-                style={{
-                  minHeight: 44,
-                  padding: "0 14px",
-                  borderRadius: 4,
-                  border: "none",
-                  background: "#e5482d",
-                  color: "#ffffff",
-                  fontSize: 13.5,
-                  fontWeight: 600,
-                  cursor: claimingTierBenefit ? "wait" : "pointer",
-                }}
-                type="button"
-              >
-                {claimingTierBenefit
-                  ? tx("Đang nhận...", "Claiming...")
-                  : tx("Nhận mã ưu đãi tháng", "Claim monthly voucher")}
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -541,156 +483,7 @@ export function LoyaltyWalletView({
           </div>
         </div>
 
-        <div
-          style={{
-            padding: 16,
-            border: "1px solid #e4e4e7",
-            borderRadius: 4,
-            background: "#ffffff",
-          }}
-        >
-          <div style={{ fontSize: 12.5, color: "#71717a" }}>
-            {tx("Đang chờ duyệt", "Pending approval")}
-          </div>
-          <div
-            style={{
-              fontSize: 22,
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-              color: "#18181b",
-              marginTop: 4,
-            }}
-          >
-            {wallet.pendingPoints ?? 0} {tx("điểm", "pts")}
-          </div>
-          <div style={{ fontSize: 12.5, color: "#71717a", marginTop: 2 }}>
-            {pendingLots.length > 0 ? (
-              <button
-                onClick={() => setShowPendingDetails((v) => !v)}
-                style={{
-                  padding: 0,
-                  border: "none",
-                  background: "transparent",
-                  color: "#18181b",
-                  fontSize: 12.5,
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-                type="button"
-              >
-                {showPendingDetails
-                  ? tx("Ẩn chi tiết lô chờ duyệt", "Hide pending lots")
-                  : tx(
-                    `Xem ${pendingLots.length} lô chờ mở khóa`,
-                    `View ${pendingLots.length} pending lot(s)`,
-                  )}
-              </button>
-            ) : (
-              tx("Mở khóa sau thời hạn đổi trả", "Unlocks after return window")
-            )}
-          </div>
-        </div>
-
-        <div
-          style={{
-            padding: 16,
-            border: "1px solid #e4e4e7",
-            borderRadius: 4,
-            background: "#ffffff",
-          }}
-        >
-          <div style={{ fontSize: 12.5, color: "#71717a" }}>
-            {tx("Sắp hết hạn (30 ngày)", "Expiring in 30 days")}
-          </div>
-          <div
-            style={{
-              fontSize: 22,
-              fontWeight: 600,
-              fontVariantNumeric: "tabular-nums",
-              color: expiringSoon > 0 ? "#e5482d" : "#18181b",
-              marginTop: 4,
-            }}
-          >
-            {expiringSoon} {tx("điểm", "pts")}
-          </div>
-          <div style={{ fontSize: 12.5, color: "#71717a", marginTop: 2 }}>
-            {wallet.nextExpiryAt
-              ? `${tx("Hạn gần nhất:", "Next expiry:")} ${formatDateShort(wallet.nextExpiryAt, locale)}`
-              : tx("Không có điểm sắp hết hạn", "None expiring soon")}
-          </div>
-        </div>
       </div>
-
-      {/* Expandable Pending Lots Detail */}
-      {showPendingDetails && pendingLots.length > 0 && (
-        <section
-          style={{
-            padding: 16,
-            border: "1px solid #e4e4e7",
-            borderRadius: 4,
-            background: "#ffffff",
-          }}
-        >
-          <h2
-            style={{
-              fontSize: 15,
-              fontWeight: 600,
-              margin: "0 0 10px",
-              color: "#18181b",
-            }}
-          >
-            {tx(
-              `Chi tiết các lô điểm đang chờ duyệt (${pendingLots.length})`,
-              `Pending point lots (${pendingLots.length})`,
-            )}
-          </h2>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {pendingLots.map((lot) => (
-              <div
-                key={lot.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 8,
-                  padding: "10px 12px",
-                  background: "#f6f6f7",
-                  borderRadius: 4,
-                  fontSize: 13,
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, color: "#18181b" }}>
-                    {lot.shopOrderId
-                      ? tx(
-                        `Đơn hàng #${lot.shopOrderId.slice(0, 8).toUpperCase()}`,
-                        `Order #${lot.shopOrderId.slice(0, 8).toUpperCase()}`,
-                      )
-                      : tx("Điểm thưởng chờ duyệt", "Pending reward points")}
-                  </div>
-                  <div style={{ fontSize: 12, color: "#71717a", marginTop: 2 }}>
-                    {tx("Mở khóa:", "Unlocks:")}{" "}
-                    {formatDateShort(lot.unlockAt, locale)}
-                    {lot.expiresAt
-                      ? ` · ${tx("Hết hạn:", "Expires:")} ${formatDateShort(lot.expiresAt, locale)}`
-                      : ""}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    fontWeight: 600,
-                    color: "#18181b",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                >
-                  +{lot.points} {tx("điểm", "pts")}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* Daily Check-in (rendered only when backend exposes /v1/loyalty/checkin) */}
       {checkinState && (
@@ -753,9 +546,9 @@ export function LoyaltyWalletView({
                 : claimingCheckin
                   ? tx("Đang xử lý...", "Checking in...")
                   : tx(
-                      `Điểm danh nhận +${checkinState.todayRewardPoints} điểm`,
-                      `Check in for +${checkinState.todayRewardPoints} pts`,
-                    )}
+                    `Điểm danh nhận +${checkinState.todayRewardPoints} điểm`,
+                    `Check in for +${checkinState.todayRewardPoints} pts`,
+                  )}
             </button>
           </div>
 
@@ -998,7 +791,6 @@ export function LoyaltyWalletView({
               { key: "ALL", label: tx("Tất cả", "All") },
               { key: "EARN", label: tx("Cộng điểm", "Earned") },
               { key: "SPEND", label: tx("Đã tiêu / Đổi", "Spent") },
-              { key: "EXPIRE", label: tx("Hết hạn", "Expired") },
               { key: "ADJUST", label: tx("Thu hồi & Điều chỉnh", "Adjustments") },
             ] as const
           ).map((tab) => {

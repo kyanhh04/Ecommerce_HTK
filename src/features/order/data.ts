@@ -380,15 +380,6 @@ export async function redeemLoyaltyReward(
   );
 }
 
-export async function claimMonthlyTierBenefit(
-  accessToken?: string,
-): Promise<{ tier: string; month: string }> {
-  return gatewayRequest<{ tier: string; month: string }>(
-    "/v1/loyalty/tier-benefit/claim",
-    { method: "POST", accessToken: resolveAccessToken(accessToken), body: "{}" },
-  );
-}
-
 export async function getShopLoyalty(
   shopId: string,
   accessToken?: string,

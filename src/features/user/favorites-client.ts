@@ -15,7 +15,11 @@
  */
 
 import { authFetch } from "@/lib/api/client";
+import { useMockData } from "@/lib/api/data-source";
 import { getStoredLocale } from "@/lib/i18n/client";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface FavoriteProductItem {
   id: string;
@@ -53,7 +57,53 @@ export async function fetchFavorites(): Promise<FavoriteProductItem[]> {
   const data = (await res.json()) as
     | FavoriteProductItem[]
     | { items?: FavoriteProductItem[] };
-  return Array.isArray(data) ? data : data.items || [];
+  const items = Array.isArray(data) ? data : data.items || [];
+  if (useMockData || items.length === 0) return items;
+
+  // Hide favorites whose product is inactive or whose shop is not approved (ACTIVE)
+  try {
+    const pubRes = await fetch("/v1/products?page=1&pageSize=100", {
+      cache: "no-store",
+    });
+    if (pubRes.ok) {
+      const pubData = (await pubRes.json()) as {
+        items?: Array<{ productId?: string }>;
+        total?: number;
+      };
+      const activeIds = new Set(
+        (pubData.items ?? [])
+          .map((p) => p.productId?.toLowerCase())
+          .filter((id): id is string => Boolean(id)),
+      );
+      if (typeof pubData.total === "number" && pubData.total <= 100) {
+        return items.filter(
+          (item) =>
+            !UUID_REGEX.test(item.productId) ||
+            activeIds.has(item.productId.toLowerCase()),
+        );
+      }
+      const checked = await Promise.all(
+        items.map(async (item) => {
+          const lowerId = item.productId.toLowerCase();
+          if (!UUID_REGEX.test(lowerId) || activeIds.has(lowerId)) return item;
+          try {
+            const checkRes = await fetch(
+              `/v1/products/${encodeURIComponent(item.productId)}`,
+              { cache: "no-store" },
+            );
+            return checkRes.status === 404 ? null : item;
+          } catch {
+            return item;
+          }
+        }),
+      );
+      return checked.filter((item): item is FavoriteProductItem => item !== null);
+    }
+  } catch {
+    // Fallback to raw favorites if catalog endpoint is transiently unreachable
+  }
+
+  return items;
 }
 
 export async function checkFavorite(productId: string): Promise<boolean> {

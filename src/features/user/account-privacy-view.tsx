@@ -16,26 +16,44 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/client";
-import { toast as globalToast } from "@/lib/toast";
+import {
+  getPersonalizationServerSnapshot,
+  getPersonalizationSnapshot,
+  setPersonalizationEnabled,
+  subscribePersonalizationPreference,
+} from "@/features/catalog/recommendation-client";
 import { AccountSidebar } from "./account-sidebar";
 
 export function AccountPrivacyView() {
   const { tx } = useI18n();
   const [hideNameOnReview, setHideNameOnReview] = useState(true);
-  const [personalizedAds, setPersonalizedAds] = useState(true);
+  const personalizedAds = useSyncExternalStore(
+    subscribePersonalizationPreference,
+    getPersonalizationSnapshot,
+    getPersonalizationServerSnapshot,
+  );
   const [showOnlineStatus, setShowOnlineStatus] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    globalToast.show(msg);
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 2500);
   };
 
   return (
     <div className="account-profile-page-wrapper">
       <div className="account-profile-container">
+        {toastMessage && (
+          <div className="profile-toast">
+            <span>✓</span>
+            <span>{toastMessage}</span>
+          </div>
+        )}
+
         <nav aria-label="Breadcrumb" className="profile-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span className="crumb-sep">/</span>
@@ -113,9 +131,10 @@ export function AccountPrivacyView() {
                   <input
                     checked={personalizedAds}
                     onChange={(e) => {
-                      setPersonalizedAds(e.target.checked);
+                      const next = e.target.checked;
+                      setPersonalizationEnabled(next);
                       showToast(
-                        e.target.checked
+                        next
                           ? tx(
                               "Đã bật gợi ý cá nhân hóa",
                               "Personalized recommendations enabled",

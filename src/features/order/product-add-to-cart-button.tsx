@@ -20,6 +20,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getShopInfo } from "@/features/catalog/types";
 import { useI18n } from "@/lib/i18n/client";
+import { toast as globalToast } from "@/lib/toast";
 import { addToCart } from "./cart-client";
 import { CartAddedToast, useCartToast } from "./cart-toast";
 
@@ -73,12 +74,23 @@ export function ProductAddToCart({
       shopLogoUrl: fallbackShop.logoUrl ?? null,
     };
 
-    await addToCart(selectedSkuId, quantity, meta);
+    try {
+      await addToCart(selectedSkuId, quantity, meta);
 
-    if (goToCart) {
-      router.push("/cart");
-    } else {
-      showCartToast({ productName, variantName, quantity });
+      if (goToCart) {
+        router.push("/cart");
+      } else {
+        showCartToast({ productName, variantName, quantity });
+      }
+    } catch (err) {
+      globalToast.show(
+        err instanceof Error
+          ? err.message
+          : tx(
+              "Không thể thêm sản phẩm vào giỏ hàng.",
+              "Could not add product to cart.",
+            ),
+      );
     }
   };
 

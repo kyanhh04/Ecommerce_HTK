@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,9 +26,12 @@ import {
   getProductReviewSummary,
   getPublicKnowledgeDoc,
   getPublicSkuStocks,
-  getSimilarProducts,
   submitProductReview,
 } from "@/features/catalog/data";
+import {
+  requestRecommendations,
+  trackProductBehaviorEvent,
+} from "@/features/catalog/recommendation-client";
 import {
   type Product,
   type ProductReviewAiSummary,
@@ -66,9 +69,6 @@ import {
 } from "@/features/user/favorites-client";
 import { formatVnd } from "@/lib/format";
 import { translateCategoryName, useI18n, type SupportedLocale } from "@/lib/i18n/client";
-import { toast as globalToast } from "@/lib/toast";
-import { getMyLoyaltyWallet } from "@/features/order/data";
-import { claimReviewBonusPoints } from "@/features/order/loyalty-extras";
 
 interface ProductDetailViewProps {
   productId?: string;
@@ -119,6 +119,11 @@ export function ProductDetailView({
   const [sameShopProducts, setSameShopProducts] = useState<ProductSummary[]>([]);
   const [sameShopTotal, setSameShopTotal] = useState(0);
   const [similarProducts, setSimilarProducts] = useState<RecommendedProductItem[]>([]);
+  const [similarRecMeta, setSimilarRecMeta] = useState<{
+    recommendationRequestId?: string;
+    traceable?: boolean;
+  } | null>(null);
+  const viewedProductIdRef = useRef<string | null>(null);
   const [shopVouchers, setShopVouchers] = useState<VoucherRecord[]>([]);
   const [claimingVoucherId, setClaimingVoucherId] = useState<string | null>(null);
   const [isFollowingShop, setIsFollowingShop] = useState(false);
@@ -131,30 +136,6 @@ export function ProductDetailView({
   const [stockBySkuId, setStockBySkuId] = useState<Record<string, PublicSkuStock>>(
     {},
   );
-  const [loyaltyEarnMeta, setLoyaltyEarnMeta] = useState<{
-    earnRatePercent: number;
-    pointValueVnd: number;
-    multiplier: number;
-  }>({ earnRatePercent: 1, pointValueVnd: 1000, multiplier: 1 });
-
-  useEffect(() => {
-    let active = true;
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) return;
-    void getMyLoyaltyWallet(token)
-      .then((wallet) => {
-        if (!active || !wallet) return;
-        setLoyaltyEarnMeta({
-          earnRatePercent: wallet.earnRatePercent ?? 1,
-          pointValueVnd: wallet.pointValueVnd ?? 1000,
-          multiplier: wallet.tier?.multiplier ?? 1,
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
   const [reviews, setReviews] = useState<ProductReviewItem[]>([]);
   const [reviewSummary, setReviewSummary] = useState<ProductReviewSummary | null>(
     null,
@@ -186,11 +167,15 @@ export function ProductDetailView({
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   // Toast & action busy
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { cartToast, showCartToast } = useCartToast();
   const [isAdding, setIsAdding] = useState(false);
 
   const triggerToast = useCallback((msg: string) => {
-    globalToast.show(msg);
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 3200);
   }, []);
 
   const loadAllProductData = useCallback(async (id: string) => {
@@ -225,6 +210,15 @@ export function ProductDetailView({
       setSelectedSkuId(firstAvailableSku?.skuId ?? "");
       setQuantity(1);
 
+      if (viewedProductIdRef.current !== prod.productId) {
+        viewedProductIdRef.current = prod.productId;
+        trackProductBehaviorEvent({
+          type: "product.viewed.v1",
+          productId: prod.productId,
+          skuId: firstAvailableSku?.skuId,
+        });
+      }
+
       const skuIds = prod.skus.map((s) => s.skuId);
       const session = getStoredSession();
       const accessToken = session?.tokens?.accessToken;
@@ -258,7 +252,13 @@ export function ProductDetailView({
           }),
         listShopPublicVouchers(prod.shopId, 1, 6, accessToken),
         loggedIn && accessToken ? fetchFollowedShopIds(accessToken) : Promise.resolve([]),
-        getSimilarProducts(prod.productId, locale, accessToken),
+        requestRecommendations({
+          context: "similar",
+          productId: prod.productId,
+          limit: 5,
+          locale,
+          accessToken,
+        }),
         getPublicKnowledgeDoc("shipping-delivery-policy", locale),
         getPublicKnowledgeDoc("return-refund-policy", locale),
       ]);
@@ -315,12 +315,19 @@ export function ProductDetailView({
         );
       }
 
-      if (similarRes.status === "fulfilled") {
+      if (similarRes.status === "fulfilled" && similarRes.value) {
+        setSimilarRecMeta({
+          recommendationRequestId: similarRes.value.recommendationRequestId,
+          traceable: similarRes.value.traceable,
+        });
         setSimilarProducts(
-          similarRes.value
+          similarRes.value.items
             .filter((item) => item.productId !== prod.productId)
             .slice(0, 5),
         );
+      } else {
+        setSimilarRecMeta(null);
+        setSimilarProducts([]);
       }
 
       setPolicyDocs({
@@ -353,7 +360,11 @@ export function ProductDetailView({
     const run = async () => {
       await Promise.resolve();
       if (!active) return;
-      if (!pid || (reviews.length === 0 && (reviewSummary?.totalCount ?? 0) === 0)) {
+      const totalReviewsCount = Math.max(
+        reviews.length,
+        reviewSummary?.totalCount ?? 0,
+      );
+      if (!pid || totalReviewsCount < 5) {
         setAiReviewSummary(null);
         return;
       }
@@ -503,8 +514,11 @@ export function ProductDetailView({
         await removeFavorite(product.productId);
         setIsSaved(false);
         setSaveCount((c) => Math.max(0, c - 1));
-        globalToast.success(
-          tx("Đã bỏ khỏi yêu thích", "Removed from favorites"),
+        triggerToast(
+          tx(
+            "Đã bỏ sản phẩm khỏi danh sách yêu thích",
+            "Removed from your favorites",
+          ),
         );
       } else {
         await addFavorite({
@@ -518,19 +532,15 @@ export function ProductDetailView({
         });
         setIsSaved(true);
         setSaveCount((c) => c + 1);
-        globalToast.success(
-          tx("Đã thêm vào yêu thích", "Added to favorites"),
-          {
-            description: product.name,
-            action: {
-              label: tx("Xem yêu thích", "View favorites"),
-              href: "/account?tab=favorites",
-            },
-          },
+        triggerToast(
+          tx(
+            "Đã lưu sản phẩm vào danh sách yêu thích",
+            "Saved to your favorites",
+          ),
         );
       }
     } catch {
-      globalToast.error(
+      triggerToast(
         tx(
           "Không thể cập nhật danh sách yêu thích",
           "Unable to update favorites",
@@ -622,29 +632,45 @@ export function ProductDetailView({
     }
 
     setIsAdding(true);
-    await addToCart(activeSku.skuId, quantity, {
-      productId: product.productId,
-      productName: product.name,
-      variantName: activeSku.variantName,
-      unitPriceVnd: unitPrice,
-      imageUrl: galleryImages[0]?.url ?? FALLBACK_PLACEHOLDER,
-      shopId: shop?.id ?? product.shopId,
-      shopName: shop?.name ?? "",
-      shopSlug: shop?.slug ?? product.shopId,
-      shopLogoUrl: shop?.logoUrl ?? null,
-      shopBadge: shop?.verifiedAt ? tx("Chính hãng", "Official") : "",
-    });
-
-    setIsAdding(false);
-
-    if (redirectCheckout) {
-      router.push("/checkout");
-    } else {
-      showCartToast({
+    try {
+      trackProductBehaviorEvent({
+        type: "cart.add-clicked.v1",
+        productId: product.productId,
+        skuId: activeSku.skuId,
+      });
+      await addToCart(activeSku.skuId, quantity, {
+        productId: product.productId,
         productName: product.name,
         variantName: activeSku.variantName,
-        quantity,
+        unitPriceVnd: unitPrice,
+        imageUrl: galleryImages[0]?.url ?? FALLBACK_PLACEHOLDER,
+        shopId: shop?.id ?? product.shopId,
+        shopName: shop?.name ?? "",
+        shopSlug: shop?.slug ?? product.shopId,
+        shopLogoUrl: shop?.logoUrl ?? null,
+        shopBadge: shop?.verifiedAt ? tx("Chính hãng", "Official") : "",
       });
+
+      if (redirectCheckout) {
+        router.push("/checkout");
+      } else {
+        showCartToast({
+          productName: product.name,
+          variantName: activeSku.variantName,
+          quantity,
+        });
+      }
+    } catch (err) {
+      triggerToast(
+        err instanceof Error
+          ? err.message
+          : tx(
+            "Không thể thêm sản phẩm vào giỏ hàng.",
+            "Could not add product to cart.",
+          ),
+      );
+    } finally {
+      setIsAdding(false);
     }
   };
 
@@ -680,10 +706,9 @@ export function ProductDetailView({
 
     setIsSubmittingReview(true);
     try {
-      const trimmedComment = draftComment.trim();
       await submitProductReview(product.productId, {
         rating: draftRating,
-        comment: trimmedComment,
+        comment: draftComment.trim(),
         variantName:
           draftVariant ||
           reviewEligibility.purchasedVariants[0] ||
@@ -691,22 +716,13 @@ export function ProductDetailView({
           tx("Tiêu chuẩn", "Standard"),
         reviewerName: session.user?.fullName || undefined,
       });
-      const bonus = await claimReviewBonusPoints({
-        targetKey: `product:${product.productId}`,
-        commentLength: trimmedComment.length,
-      });
       setDraftComment("");
       setShowReviewForm(false);
       triggerToast(
-        bonus && bonus.pointsAwarded > 0
-          ? tx(
-              `Cảm ơn bạn! Đánh giá đã được lưu và cộng thưởng +${bonus.pointsAwarded} điểm tích lũy.`,
-              `Thank you! Review published and +${bonus.pointsAwarded} loyalty points awarded.`,
-            )
-          : tx(
-              "Cảm ơn bạn! Đánh giá đã được lưu vào hệ thống.",
-              "Thank you! Your review has been published.",
-            ),
+        tx(
+          "Cảm ơn bạn! Đánh giá đã được lưu vào hệ thống.",
+          "Thank you! Your review has been published.",
+        ),
       );
 
       const [revRes, prodRes] = await Promise.allSettled([
@@ -828,6 +844,24 @@ export function ProductDetailView({
   return (
     <div className="craft-pdp-wrapper">
       <CartAddedToast toast={cartToast} />
+
+      {/* Toast Alert */}
+      {toastMessage && (
+        <div className="craft-pdp-toast" role="alert">
+          <svg
+            fill="none"
+            height="18"
+            stroke="currentColor"
+            strokeWidth="2"
+            viewBox="0 0 24 24"
+            width="18"
+          >
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+            <polyline points="22 4 12 14.01 9 11.01" />
+          </svg>
+          <span>{toastMessage}</span>
+        </div>
+      )}
 
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="craft-pdp-breadcrumb">
@@ -1038,61 +1072,14 @@ export function ProductDetailView({
                 <span>
                   {activeSku?.promoEndAt
                     ? tx(
-                        `Ưu đãi đến ${formatDateVi(activeSku.promoEndAt, locale)}`,
-                        `Promo until ${formatDateVi(activeSku.promoEndAt, locale)}`,
-                      )
+                      `Ưu đãi đến ${formatDateVi(activeSku.promoEndAt, locale)}`,
+                      `Promo until ${formatDateVi(activeSku.promoEndAt, locale)}`,
+                    )
                     : `${shopVouchers[0].code}: ${formatVoucherHeadline(shopVouchers[0], locale)}`}
                 </span>
               </div>
             )}
           </div>
-
-          {(() => {
-            const estPts = Math.floor(
-              ((unitPrice * (loyaltyEarnMeta.earnRatePercent / 100)) /
-                Math.max(1, loyaltyEarnMeta.pointValueVnd)) *
-                loyaltyEarnMeta.multiplier,
-            );
-            if (estPts <= 0) return null;
-            return (
-              <div
-                style={{
-                  fontSize: 13,
-                  color: "#71717a",
-                  marginTop: -6,
-                  marginBottom: 8,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  padding: "8px 12px",
-                  background: "#f6f6f7",
-                  borderRadius: 4,
-                  border: "1px solid #e4e4e7",
-                }}
-              >
-                <span>
-                  {tx(
-                    "Điểm tích lũy dự kiến khi hoàn tất đơn hàng",
-                    "Estimated loyalty points upon order completion",
-                  )}
-                  {loyaltyEarnMeta.multiplier > 1
-                    ? ` (×${loyaltyEarnMeta.multiplier})`
-                    : ""}
-                </span>
-                <strong
-                  style={{
-                    color: "#18181b",
-                    fontWeight: 600,
-                    fontVariantNumeric: "tabular-nums",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  +{estPts} {tx("điểm", "pts")}
-                </strong>
-              </div>
-            );
-          })()}
 
           {/* Live Shop Vouchers from promotion-service */}
           {shopVouchers.length > 0 && (
@@ -1895,7 +1882,9 @@ export function ProductDetailView({
               </p>
             </div>
 
-            {(loadingAiSummary || aiReviewSummary) && displayRatingCount > 0 && (
+            {displayRatingCount >= 5 &&
+              (loadingAiSummary ||
+                (aiReviewSummary && aiReviewSummary.totalAnalyzed >= 5)) && (
               <div
                 style={{
                   background: "#F6F6F7",
@@ -2223,13 +2212,27 @@ export function ProductDetailView({
               </div>
 
               <div className="craft-related-products-list">
-                {similarProducts.map((rel) => {
+                {similarProducts.map((rel, idx) => {
                   const thumbUrl = rel.imageUrls?.[0] ?? FALLBACK_PLACEHOLDER;
                   return (
                     <Link
                       className="craft-related-item"
                       href={`/products/${rel.productId}`}
                       key={rel.productId}
+                      onClick={() =>
+                        trackProductBehaviorEvent({
+                          type: "product.clicked.v1",
+                          productId: rel.productId,
+                          skuId: rel.defaultSkuId,
+                          recommendationRequestId: similarRecMeta?.traceable
+                            ? similarRecMeta.recommendationRequestId
+                            : undefined,
+                          position:
+                            typeof rel.position === "number"
+                              ? rel.position
+                              : idx,
+                        })
+                      }
                       style={{ textDecoration: "none", color: "inherit" }}
                     >
                       <div className="craft-related-thumb-wrap">

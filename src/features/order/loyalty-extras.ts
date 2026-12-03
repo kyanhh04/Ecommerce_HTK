@@ -20,7 +20,7 @@ import { gatewayRequest } from "@/lib/api/client";
 import { getStoredSession } from "@/features/user/auth-client";
 import type { LoyaltyWalletSummary } from "./types";
 
-export const CHECKIN_REWARD_SCHEDULE = [1, 1, 2, 2, 3, 3, 5] as const;
+export const CHECKIN_REWARD_SCHEDULE = [100, 100, 200, 200, 300, 300, 500] as const;
 
 export interface DailyCheckinState {
   streakDays: number;
@@ -113,13 +113,12 @@ export async function claimDailyCheckin(
  */
 export async function claimReviewBonusPoints(input: {
   targetKey: string;
-  commentLength: number;
+  commentLength?: number;
   hasMedia?: boolean;
   accessToken?: string;
 }): Promise<{ pointsAwarded: number } | null> {
   const token = input.accessToken ?? getStoredSession()?.tokens?.accessToken;
   if (!token) return null;
-  const isDetailed = input.commentLength >= 30 || Boolean(input.hasMedia);
   try {
     const res = await gatewayRequest<{ pointsAwarded?: number }>(
       "/v1/loyalty/review-bonus",
@@ -128,7 +127,6 @@ export async function claimReviewBonusPoints(input: {
         accessToken: token,
         body: JSON.stringify({
           targetKey: input.targetKey,
-          detailed: isDetailed,
         }),
       },
     );

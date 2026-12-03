@@ -16,7 +16,14 @@
 
 "use client";
 
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -50,16 +57,16 @@ import {
 } from "./data";
 import {
   getProviderDisplayName,
-  SHIPPING_ADDRESS_PRESETS,
+  loadVietnamLocations,
+  VIETNAM_PROVINCES,
+  type VietnamProvinceNode,
 } from "@/features/shipping/shipping-client";
 import {
   formatVoucherHeadline,
   formatVoucherSubtitle,
   getMyVoucherWallet,
-  isFreeshipVoucher,
   listPublicPlatformVouchers,
   listShopPublicVouchers,
-  saveVoucherByCode,
   type VoucherRecord,
 } from "@/features/promotion/voucher-client";
 import type {
@@ -196,6 +203,7 @@ export function CheckoutClientView() {
 
   // Modal state for choosing / creating address
   const [isEditAddressOpen, setIsEditAddressOpen] = useState(false);
+  const [vnLocations, setVnLocations] = useState<VietnamProvinceNode[]>([]);
   const [tempName, setTempName] = useState("");
   const [tempPhone, setTempPhone] = useState("");
   const [tempProvince, setTempProvince] = useState("");
@@ -205,6 +213,63 @@ export function CheckoutClientView() {
   const [isSavingAddress, setIsSavingAddress] = useState(false);
   const [addressFormError, setAddressFormError] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isEditAddressOpen || vnLocations.length > 0) return;
+    let active = true;
+    void loadVietnamLocations().then((data) => {
+      if (active && data.length > 0) setVnLocations(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isEditAddressOpen, vnLocations.length]);
+
+  const provinceOptions = useMemo(
+    () =>
+      vnLocations.length > 0
+        ? vnLocations.map((p) => p.name)
+        : [...VIETNAM_PROVINCES],
+    [vnLocations],
+  );
+
+  const selectedProvinceNode = useMemo(() => {
+    const target = tempProvince.trim().toLowerCase();
+    if (!target) return null;
+    return (
+      vnLocations.find((p) => p.name.toLowerCase() === target) ??
+      vnLocations.find(
+        (p) =>
+          p.name.toLowerCase().includes(target) ||
+          target.includes(p.name.toLowerCase()),
+      ) ??
+      null
+    );
+  }, [vnLocations, tempProvince]);
+
+  const districtOptions = useMemo(
+    () => selectedProvinceNode?.districts ?? [],
+    [selectedProvinceNode],
+  );
+
+  const selectedDistrictNode = useMemo(() => {
+    const target = tempDistrict.trim().toLowerCase();
+    if (!target) return null;
+    return (
+      districtOptions.find((d) => d.name.toLowerCase() === target) ??
+      districtOptions.find(
+        (d) =>
+          d.name.toLowerCase().includes(target) ||
+          target.includes(d.name.toLowerCase()),
+      ) ??
+      null
+    );
+  }, [districtOptions, tempDistrict]);
+
+  const wardOptions = useMemo(
+    () => selectedDistrictNode?.wards ?? [],
+    [selectedDistrictNode],
+  );
 
   const router = useRouter();
 
@@ -216,6 +281,26 @@ export function CheckoutClientView() {
   const [resolvedItems, setResolvedItems] = useState<RichCartItem[]>([]);
   const [isLoadingItems, setIsLoadingItems] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isSubmitting) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [isSubmitting]);
   const [liveQuoteReview, setLiveQuoteReview] = useState<CheckoutReview | null>(
     null,
   );
@@ -399,13 +484,8 @@ export function CheckoutClientView() {
   const [selectedPlatformCode, setSelectedPlatformCode] = useState("");
   const [selectedPlatformShipCode, setSelectedPlatformShipCode] = useState("");
   const [selectedShopCodes, setSelectedShopCodes] = useState<Record<string, string>>({});
-  const [selectedShopShipCodes, setSelectedShopShipCodes] = useState<Record<string, string>>({});
-  const [voucherCodeInput, setVoucherCodeInput] = useState("");
-  const [isApplyingCode, setIsApplyingCode] = useState(false);
-  const [voucherFeedback, setVoucherFeedback] = useState<{
-    type: "ok" | "err";
-    text: string;
-  } | null>(null);
+  const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
+  const hasAutoSelectedVouchersRef = useRef(false);
 
   const shopIdsKey = shopGroups.map((g) => g.shopId).join(",");
   useEffect(() => {
@@ -437,7 +517,7 @@ export function CheckoutClientView() {
         byShop[id] = mergeVouchers(
           walletItems.filter((v) => v.issuer === "SHOP" && v.ownerShopId === id),
           shopPages[i]?.items ?? [],
-        );
+        ).filter((v) => v.type !== "SHIPPING");
       });
       setShopVoucherOptions(byShop);
     });
@@ -475,26 +555,7 @@ export function CheckoutClientView() {
     return result;
   }, [shopGroups, selectedShopCodes, shopVoucherOptions]);
 
-  const shopShipDiscountByShop = useMemo(() => {
-    const result: Record<string, number> = {};
-    for (const g of shopGroups) {
-      const shipCode =
-        selectedShopShipCodes[g.shopId] || selectedShopCodes[g.shopId];
-      const v = shopVoucherOptions[g.shopId]?.find((o) => o.code === shipCode);
-      result[g.shopId] = estimateShippingBenefitDiscount(
-        v,
-        g.shippingFeeVnd,
-        g.itemsSum,
-      );
-    }
-    return result;
-  }, [shopGroups, selectedShopShipCodes, selectedShopCodes, shopVoucherOptions]);
-
   const estimatedShopDiscount = Object.values(shopDiscountByShop).reduce((a, b) => a + b, 0);
-  const estimatedShopShippingDiscount = Object.values(shopShipDiscountByShop).reduce(
-    (a, b) => a + b,
-    0,
-  );
 
   const estimatedPlatformDiscount = useMemo(() => {
     const v = platformVoucherOptions.find((o) => o.code === selectedPlatformCode);
@@ -517,8 +578,7 @@ export function CheckoutClientView() {
       0,
     );
     const residualShip = eligibleGroups.reduce(
-      (s, g) =>
-        s + Math.max(0, g.shippingFeeVnd - (shopShipDiscountByShop[g.shopId] ?? 0)),
+      (s, g) => s + g.shippingFeeVnd,
       0,
     );
     return estimateShippingBenefitDiscount(v, residualShip, spendBasis);
@@ -528,11 +588,9 @@ export function CheckoutClientView() {
     selectedPlatformCode,
     shopGroups,
     shopDiscountByShop,
-    shopShipDiscountByShop,
   ]);
 
-  const totalShippingDiscount =
-    estimatedShopShippingDiscount + estimatedPlatformShippingDiscount;
+  const totalShippingDiscount = estimatedPlatformShippingDiscount;
 
   const prePointsTotal = Math.max(
     0,
@@ -546,7 +604,7 @@ export function CheckoutClientView() {
     0,
     loyaltyWallet?.balancePoints ?? 0,
   );
-  const pointValueVnd = loyaltyWallet?.pointValueVnd ?? 1000;
+  const pointValueVnd = loyaltyWallet?.pointValueVnd ?? 1;
   const minRedeemPoints = loyaltyWallet?.limits?.minRedeemPoints ?? 10;
   const maxRedeemPercent = loyaltyWallet?.limits?.maxRedeemPercent ?? 30;
   const maxOrderRedeemVnd = Math.floor((prePointsTotal * maxRedeemPercent) / 100);
@@ -594,132 +652,13 @@ export function CheckoutClientView() {
     totalItemPrice - estimatedShopDiscount,
   );
   const platformResidualShipping = shopGroups.reduce(
-    (sum, g) =>
-      sum + Math.max(0, g.shippingFeeVnd - (shopShipDiscountByShop[g.shopId] ?? 0)),
+    (sum, g) => sum + g.shippingFeeVnd,
     0,
   );
 
-  const handleApplyVoucherCode = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const clean = voucherCodeInput.trim().toUpperCase();
-    if (!clean) {
-      setVoucherFeedback({
-        type: "err",
-        text: tx("Vui lòng nhập mã giảm giá.", "Please enter a voucher code."),
-      });
-      return;
-    }
-
-    const token = activeSession?.tokens?.accessToken;
-    const knownPlatform = platformVoucherOptions.find((v) => v.code === clean);
-    let targetShopId = Object.keys(shopVoucherOptions).find((sid) =>
-      shopVoucherOptions[sid]?.some((v) => v.code === clean),
-    );
-    let resolvedVoucher: VoucherRecord | undefined =
-      knownPlatform ||
-      (targetShopId
-        ? shopVoucherOptions[targetShopId]?.find((v) => v.code === clean)
-        : undefined);
-
-    if (!resolvedVoucher && token) {
-      setIsApplyingCode(true);
-      setVoucherFeedback(null);
-      try {
-        resolvedVoucher = await saveVoucherByCode(clean, token);
-      } catch (err) {
-        setVoucherFeedback({
-          type: "err",
-          text:
-            err instanceof Error
-              ? err.message
-              : tx("Mã giảm giá không hợp lệ hoặc đã hết lượt.", "Invalid or exhausted voucher code."),
-        });
-        setIsApplyingCode(false);
-        return;
-      } finally {
-        setIsApplyingCode(false);
-      }
-    }
-
-    if (!resolvedVoucher) {
-      setVoucherFeedback({
-        type: "err",
-        text: token
-          ? tx(`Không tìm thấy mã "${clean}".`, `Voucher "${clean}" not found.`)
-          : tx("Vui lòng đăng nhập để kiểm tra và lưu mã.", "Please sign in to apply custom codes."),
-      });
-      return;
-    }
-
-    if (resolvedVoucher.issuer === "PLATFORM") {
-      setPlatformVoucherOptions((prev) => mergeVouchers([resolvedVoucher!], prev));
-      const isShip = isFreeshipVoucher(resolvedVoucher) && resolvedVoucher.type === "SHIPPING";
-      if (platformSpendAfterShopDiscount < resolvedVoucher.minSpendVnd) {
-        setVoucherFeedback({
-          type: "err",
-          text: tx(
-            `Mã ${clean} yêu cầu đơn tối thiểu ${formatVnd(resolvedVoucher.minSpendVnd)} (sau giảm của shop).`,
-            `${clean} requires min spend ${formatVnd(resolvedVoucher.minSpendVnd)}.`,
-          ),
-        });
-        return;
-      }
-      if (isShip) {
-        setSelectedPlatformShipCode(clean);
-      } else {
-        setSelectedPlatformCode(clean);
-      }
-      setVoucherCodeInput("");
-      setVoucherFeedback({
-        type: "ok",
-        text: tx(`Đã áp dụng mã ${clean}!`, `Applied code ${clean}!`),
-      });
-      return;
-    }
-
-    targetShopId = resolvedVoucher.ownerShopId || targetShopId;
-    const matchingGroup = shopGroups.find((g) => g.shopId === targetShopId);
-    if (!targetShopId || !matchingGroup) {
-      setVoucherFeedback({
-        type: "err",
-        text: tx(
-          `Mã ${clean} chỉ áp dụng cho shop khác không có trong đơn này.`,
-          `${clean} belongs to a different shop not in this checkout.`,
-        ),
-      });
-      return;
-    }
-    setShopVoucherOptions((prev) => ({
-      ...prev,
-      [targetShopId!]: mergeVouchers([resolvedVoucher!], prev[targetShopId!] ?? []),
-    }));
-    if (matchingGroup.itemsSum < resolvedVoucher.minSpendVnd) {
-      setVoucherFeedback({
-        type: "err",
-        text: tx(
-          `Mã ${clean} yêu cầu đơn của ${matchingGroup.shopName} tối thiểu ${formatVnd(resolvedVoucher.minSpendVnd)}.`,
-          `${clean} requires ${formatVnd(resolvedVoucher.minSpendVnd)} from ${matchingGroup.shopName}.`,
-        ),
-      });
-      return;
-    }
-    if (resolvedVoucher.type === "SHIPPING") {
-      setSelectedShopShipCodes((prev) => ({ ...prev, [targetShopId!]: clean }));
-    } else {
-      setSelectedShopCodes((prev) => ({ ...prev, [targetShopId!]: clean }));
-    }
-    setVoucherCodeInput("");
-    setVoucherFeedback({
-      type: "ok",
-      text: tx(`Đã áp dụng mã ${clean} cho ${matchingGroup.shopName}!`, `Applied ${clean} to ${matchingGroup.shopName}!`),
-    });
-  };
-
-  const handleAutoBestVouchers = () => {
+  const handleAutoBestVouchers = useCallback(() => {
     const nextShopMerch: Record<string, string> = {};
-    const nextShopShip: Record<string, string> = {};
     let shopDiscTotal = 0;
-    const residualShipPerShop: Record<string, number> = {};
 
     for (const g of shopGroups) {
       const opts = shopVoucherOptions[g.shopId] ?? [];
@@ -734,18 +673,6 @@ export function CheckoutClientView() {
       }
       if (bestMerchCode) nextShopMerch[g.shopId] = bestMerchCode;
       shopDiscTotal += bestMerchVal;
-
-      let bestShipCode = "";
-      let bestShipVal = 0;
-      for (const v of opts.filter((o) => o.type === "SHIPPING" || Boolean(o.shippingBenefit))) {
-        const val = estimateShippingBenefitDiscount(v, g.shippingFeeVnd, g.itemsSum);
-        if (val > bestShipVal) {
-          bestShipVal = val;
-          bestShipCode = v.code;
-        }
-      }
-      if (bestShipCode) nextShopShip[g.shopId] = bestShipCode;
-      residualShipPerShop[g.shopId] = Math.max(0, g.shippingFeeVnd - bestShipVal);
     }
 
     const platformSpend = Math.max(0, totalItemPrice - shopDiscTotal);
@@ -759,7 +686,7 @@ export function CheckoutClientView() {
       }
     }
 
-    const residualShipTotal = Object.values(residualShipPerShop).reduce((a, b) => a + b, 0);
+    const residualShipTotal = shopGroups.reduce((a, g) => a + g.shippingFeeVnd, 0);
     let bestPlatShipCode = "";
     let bestPlatShipVal = 0;
     for (const v of platformShipOptions) {
@@ -771,17 +698,35 @@ export function CheckoutClientView() {
     }
 
     setSelectedShopCodes(nextShopMerch);
-    setSelectedShopShipCodes(nextShopShip);
     setSelectedPlatformCode(bestPlatCode);
     setSelectedPlatformShipCode(bestPlatShipCode);
-    setVoucherFeedback({
-      type: "ok",
-      text: tx(
-        "Đã tự động chọn tổ hợp mã giảm giá & freeship tiết kiệm nhất!",
-        "Auto-selected the highest-saving voucher combination!",
-      ),
-    });
-  };
+  }, [
+    shopGroups,
+    shopVoucherOptions,
+    totalItemPrice,
+    platformMerchOptions,
+    platformShipOptions,
+  ]);
+
+  useEffect(() => {
+    if (hasAutoSelectedVouchersRef.current) return;
+    const hasShopVouchers = Object.values(shopVoucherOptions).some((list) => list.length > 0);
+    if (
+      shopGroups.length > 0 &&
+      (platformVoucherOptions.length > 0 || hasShopVouchers)
+    ) {
+      hasAutoSelectedVouchersRef.current = true;
+      const timer = setTimeout(() => {
+        handleAutoBestVouchers();
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    shopGroups.length,
+    platformVoucherOptions.length,
+    shopVoucherOptions,
+    handleAutoBestVouchers,
+  ]);
 
   const localizedPaymentOptions = useMemo(
     () => getCheckoutPaymentOptions(locale),
@@ -1061,16 +1006,12 @@ export function CheckoutClientView() {
       const shopVoucherSelection = Object.entries(selectedShopCodes)
         .filter(([shopId, code]) => code && acceptedShopIds.has(shopId))
         .map(([shopId, code]) => ({ shopId, code }));
-      const shopShippingSelection = Object.entries(selectedShopShipCodes)
-        .filter(([shopId, code]) => code && acceptedShopIds.has(shopId))
-        .map(([shopId, code]) => ({ shopId, code }));
 
       const applySelectedVouchers = async (target: CheckoutReview) => {
         if (
           !selectedPlatformCode &&
           !selectedPlatformShipCode &&
-          !shopVoucherSelection.length &&
-          !shopShippingSelection.length
+          !shopVoucherSelection.length
         ) {
           return target;
         }
@@ -1081,7 +1022,7 @@ export function CheckoutClientView() {
             ? { platformShippingCode: selectedPlatformShipCode }
             : {}),
           shopVouchers: shopVoucherSelection,
-          shopShippingVouchers: shopShippingSelection,
+          shopShippingVouchers: [],
         });
       };
 
@@ -1117,6 +1058,12 @@ export function CheckoutClientView() {
           );
           return;
         }
+      }
+
+      // If user pressed Back / left checkout before final confirmation, cancel the draft instead of confirming silently
+      if (!isMountedRef.current) {
+        void cancelCheckout(review.checkoutId).catch(() => { });
+        return;
       }
 
       let confirmed: CheckoutReview;
@@ -1180,7 +1127,9 @@ export function CheckoutClientView() {
           throw err;
         }
       }
-      setLiveQuoteReview(null);
+      if (isMountedRef.current) {
+        setLiveQuoteReview(null);
+      }
 
       const paymentId = confirmed.paymentId ?? confirmed.payment?.paymentId ?? "";
       const recipientFullAddress = formatFullAddress(selectedAddress);
@@ -1220,7 +1169,8 @@ export function CheckoutClientView() {
 
       if (selectedOptionId === "COD") {
         await clearCart({ localOnly: true });
-        router.push(
+        if (!isMountedRef.current) return;
+        router.replace(
           `/checkout/result?checkoutId=${encodeURIComponent(confirmed.checkoutId)}&paymentId=${encodeURIComponent(paymentId)}&provider=COD&status=COD_PENDING`,
         );
         return;
@@ -1231,11 +1181,14 @@ export function CheckoutClientView() {
         (confirmed.orderStatus === "CONFIRMED" && !confirmed.payment?.action)
       ) {
         await clearCart({ localOnly: true });
-        router.push(
+        if (!isMountedRef.current) return;
+        router.replace(
           `/checkout/result?checkoutId=${encodeURIComponent(confirmed.checkoutId)}&paymentId=${encodeURIComponent(paymentId)}&provider=NO_CHARGE&status=SUCCEEDED`,
         );
         return;
       }
+
+      if (!isMountedRef.current) return;
 
       if (selectedOptionId === "BANK_TRANSFER") {
         router.push(
@@ -1255,16 +1208,20 @@ export function CheckoutClientView() {
         `/checkout/payment/vnpay?paymentId=${encodeURIComponent(paymentId)}&checkoutId=${encodeURIComponent(confirmed.checkoutId)}`,
       );
     } catch (err) {
-      setCheckoutError(
-        err instanceof Error
-          ? err.message
-          : tx(
-            "Không thể tạo đơn hàng lúc này. Vui lòng thử lại.",
-            "Unable to create order right now. Please try again.",
-          ),
-      );
+      if (isMountedRef.current) {
+        setCheckoutError(
+          err instanceof Error
+            ? err.message
+            : tx(
+              "Không thể tạo đơn hàng lúc này. Vui lòng thử lại.",
+              "Unable to create order right now. Please try again.",
+            ),
+        );
+      }
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -1355,7 +1312,7 @@ export function CheckoutClientView() {
           <Link
             className="checkout-brand-area"
             href="/"
-            title={tx("Về trang chủ HTK", "Back to HTK Home")}
+            title={tx("Về trang chủ", "Back to Home")}
           >
             <svg
               fill="none"
@@ -1371,7 +1328,6 @@ export function CheckoutClientView() {
               <polyline points="9 22 9 12 15 12 15 22" />
             </svg>
             <span className="checkout-brand-logo">{tx("Trang chủ", "Home")}</span>
-            <span className="checkout-brand-badge">HTK</span>
           </Link>
 
           <nav
@@ -1434,7 +1390,7 @@ export function CheckoutClientView() {
               >
                 <span>
                   {selectedAddress
-                    ? tx("Thêm / Đổi địa chỉ", "Add / Change address")
+                    ? tx("Thêm địa chỉ", "Add address")
                     : tx("Thêm địa chỉ", "Add address")}
                 </span>
               </button>
@@ -1620,32 +1576,19 @@ export function CheckoutClientView() {
                     {(shopVoucherOptions[group.shopId] ?? []).length > 0 && (
                       <div className="checkout-pkg-controls">
                         <div className="checkout-pkg-control-row">
-                          <span className="checkout-pkg-control-label">
-                            {tx("Ưu đãi của Shop", "Shop Vouchers")}
-                          </span>
-                          {(shopDiscountByShop[group.shopId] > 0 ||
-                            shopShipDiscountByShop[group.shopId] > 0) && (
-                              <span style={{ color: "#e5482d", fontSize: 13, fontWeight: 700 }}>
-                                -
-                                {formatVnd(
-                                  (shopDiscountByShop[group.shopId] ?? 0) +
-                                  (shopShipDiscountByShop[group.shopId] ?? 0),
-                                )}
-                              </span>
-                            )}
+                          {shopDiscountByShop[group.shopId] > 0 && (
+                            <span style={{ color: "#e5482d", fontSize: 13, fontWeight: 700 }}>
+                              -{formatVnd(shopDiscountByShop[group.shopId] ?? 0)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="checkout-voucher-chip-list">
                           {(shopVoucherOptions[group.shopId] ?? []).map((v) => {
-                            const isShip = v.type === "SHIPPING";
-                            const isSelected = isShip
-                              ? selectedShopShipCodes[group.shopId] === v.code
-                              : selectedShopCodes[group.shopId] === v.code;
+                            const isSelected = selectedShopCodes[group.shopId] === v.code;
                             const eligible = group.itemsSum >= v.minSpendVnd;
                             const missingVnd = Math.max(0, v.minSpendVnd - group.itemsSum);
-                            const savingVnd = isShip
-                              ? estimateShippingBenefitDiscount(v, group.shippingFeeVnd, group.itemsSum)
-                              : estimateVoucherDiscount(v, group.itemsSum);
+                            const savingVnd = estimateVoucherDiscount(v, group.itemsSum);
 
                             return (
                               <button
@@ -1653,31 +1596,24 @@ export function CheckoutClientView() {
                                 disabled={!eligible && !isSelected}
                                 key={v.id}
                                 onClick={() => {
-                                  if (isShip) {
-                                    setSelectedShopShipCodes((prev) => ({
-                                      ...prev,
-                                      [group.shopId]: isSelected ? "" : v.code,
-                                    }));
-                                  } else {
-                                    setSelectedShopCodes((prev) => ({
-                                      ...prev,
-                                      [group.shopId]: isSelected ? "" : v.code,
-                                    }));
-                                  }
+                                  setSelectedShopCodes((prev) => ({
+                                    ...prev,
+                                    [group.shopId]: isSelected ? "" : v.code,
+                                  }));
                                 }}
                                 title={formatVoucherSubtitle(v, locale)}
                                 type="button"
                               >
-                                <span className={`checkout-vchip-tag ${isShip ? "is-ship" : ""}`}>
+                                <span className="checkout-vchip-tag">
                                   {v.code}
                                 </span>
                                 <span className="checkout-vchip-main">
                                   <strong>{formatVoucherHeadline(v, locale)}</strong>
                                   <small>
                                     {!eligible
-                                      ? tx(`Thêm ${formatVnd(missingVnd)}`, `Add ${formatVnd(missingVnd)}`)
+                                      ? tx(`Thêm ${formatVnd(missingVnd)} để sử dụng voucher`, `Add ${formatVnd(missingVnd)} to use this voucher`)
                                       : savingVnd > 0
-                                        ? tx(`Tiết kiệm ${formatVnd(savingVnd)}`, `Save ${formatVnd(savingVnd)}`)
+                                        ? tx(`Giảm ${formatVnd(savingVnd)} tiền hàng`, `Save ${formatVnd(savingVnd)} on items`)
                                         : formatVoucherSubtitle(v, locale)}
                                   </small>
                                 </span>
@@ -1693,24 +1629,7 @@ export function CheckoutClientView() {
                       <span className="checkout-shipping-fee-text">
                         {tx("Tiền hàng:", "Subtotal:")} {formatVnd(group.itemsSum)} ·{" "}
                         {getProviderDisplayName(group.shippingProvider, locale)}:{" "}
-                        {shopShipDiscountByShop[group.shopId] > 0 ? (
-                          <>
-                            <del style={{ color: "#94a3b8", marginRight: 4 }}>
-                              {formatVnd(group.shippingFeeVnd)}
-                            </del>
-                            <strong style={{ color: "#0f766e" }}>
-                              {formatVnd(
-                                Math.max(
-                                  0,
-                                  group.shippingFeeVnd -
-                                  (shopShipDiscountByShop[group.shopId] ?? 0),
-                                ),
-                              )}
-                            </strong>
-                          </>
-                        ) : (
-                          <strong>{formatVnd(group.shippingFeeVnd)}</strong>
-                        )}
+                        <strong>{formatVnd(group.shippingFeeVnd)}</strong>
                       </span>
                       <span className="checkout-shipping-package-sum">
                         {tx("Thành tiền:", "Total:")}{" "}
@@ -1718,9 +1637,7 @@ export function CheckoutClientView() {
                           {formatVnd(
                             Math.max(
                               0,
-                              groupTotal -
-                              (shopDiscountByShop[group.shopId] ?? 0) -
-                              (shopShipDiscountByShop[group.shopId] ?? 0),
+                              groupTotal - (shopDiscountByShop[group.shopId] ?? 0),
                             ),
                           )}
                         </strong>
@@ -1732,167 +1649,226 @@ export function CheckoutClientView() {
             )}
           </section>
 
-          {/* Section 2.5: Platform Vouchers & Promo Code */}
+          {/* Section 2.5: Platform Vouchers & Promo Code (Compact trigger + Popup) */}
           <section
             aria-labelledby="voucher-sec-title"
             className="checkout-card"
             id="checkout-vouchers-section"
           >
-            <div className="checkout-card-header">
-              <div className="checkout-card-title-group">
-                <svg
-                  className="checkout-card-icon"
-                  fill="none"
-                  height="18"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  width="18"
-                >
-                  <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z" />
-                  <line strokeDasharray="2" x1="13" x2="13" y1="5" y2="19" />
-                </svg>
+            <div className="checkout-voucher-trigger-row">
+              <div>
                 <h2 className="checkout-card-title" id="voucher-sec-title">
-                  {tx("HTK Voucher & Mã giảm giá", "HTK Vouchers & Promo Codes")}
+                  {tx("Voucher & Mã giảm giá", "Vouchers & Promo Codes")}
                 </h2>
+                <div className="checkout-voucher-selected-summary" style={{ marginTop: 6 }}>
+                  {estimatedPlatformDiscount > 0 || estimatedPlatformShippingDiscount > 0 ? (
+                    <>
+                      {estimatedPlatformDiscount > 0 && (
+                        <span
+                          className="checkout-voucher-applied-pill"
+                          style={{
+                            color: "#e5482d",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {tx("Giảm tiền hàng", "Item discount")}: -{formatVnd(estimatedPlatformDiscount)}
+                        </span>
+                      )}
+                      {estimatedPlatformShippingDiscount > 0 && (
+                        <span
+                          className="checkout-voucher-applied-pill"
+                          style={{
+                            color: "#e5482d",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {tx("Giảm phí ship", "Shipping discount")}: -{formatVnd(estimatedPlatformShippingDiscount)}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span>
+                      {tx(
+                        "Chưa chọn mã giảm giá nào",
+                        "No voucher selected",
+                      )}
+                    </span>
+                  )}
+                </div>
               </div>
               <button
-                className="checkout-card-action-btn"
-                onClick={handleAutoBestVouchers}
+                className="checkout-voucher-open-btn"
+                onClick={() => setIsVoucherModalOpen(true)}
                 type="button"
               >
-                {tx("Chọn mã tốt nhất", "Auto-apply best")}
+                {selectedPlatformCode || selectedPlatformShipCode
+                  ? tx("Đổi Voucher", "Change voucher")
+                  : tx("Chọn Voucher", "Select voucher")}
               </button>
-            </div>
-
-            <form
-              className="checkout-promo-input-row"
-              onSubmit={(e) => void handleApplyVoucherCode(e)}
-            >
-              <input
-                aria-label={tx("Nhập mã giảm giá", "Enter promo code")}
-                className="checkout-promo-input"
-                onChange={(e) => {
-                  setVoucherCodeInput(e.target.value);
-                  if (voucherFeedback) setVoucherFeedback(null);
-                }}
-                placeholder={tx(
-                  "Nhập mã voucher Toàn sàn hoặc Shop (vd: HTK50K, FREESHIP30K...)",
-                  "Enter Platform or Shop voucher code (e.g. HTK50K, FREESHIP30K...)",
-                )}
-                type="text"
-                value={voucherCodeInput}
-              />
-              <button
-                className="checkout-promo-apply-btn"
-                disabled={isApplyingCode || !voucherCodeInput.trim()}
-                type="submit"
-              >
-                {isApplyingCode ? tx("Đang áp...", "Applying...") : tx("Áp dụng", "Apply")}
-              </button>
-            </form>
-
-            {voucherFeedback && (
-              <p
-                style={{
-                  margin: "8px 0 0",
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  color: voucherFeedback.type === "ok" ? "#0f766e" : "#e5482d",
-                }}
-              >
-                {voucherFeedback.text}
-              </p>
-            )}
-
-            <div className="checkout-voucher-groups">
-              {platformMerchOptions.length > 0 && (
-                <div>
-                  <div className="checkout-vgroup-label">
-                    {tx("Mã giảm giá Toàn Sàn", "Platform Discount Vouchers")}
-                  </div>
-                  <div className="checkout-voucher-chip-list">
-                    {platformMerchOptions.map((v) => {
-                      const isSelected = selectedPlatformCode === v.code;
-                      const eligible = platformSpendAfterShopDiscount >= v.minSpendVnd;
-                      const missing = Math.max(0, v.minSpendVnd - platformSpendAfterShopDiscount);
-                      const saving = estimateVoucherDiscount(v, platformSpendAfterShopDiscount);
-                      return (
-                        <button
-                          className={`checkout-vchip ${isSelected ? "is-selected" : ""} ${!eligible ? "is-disabled" : ""}`}
-                          disabled={!eligible && !isSelected}
-                          key={v.id}
-                          onClick={() =>
-                            setSelectedPlatformCode(isSelected ? "" : v.code)
-                          }
-                          title={formatVoucherSubtitle(v, locale)}
-                          type="button"
-                        >
-                          <span className="checkout-vchip-tag">{v.code}</span>
-                          <span className="checkout-vchip-main">
-                            <strong>{formatVoucherHeadline(v, locale)}</strong>
-                            <small>
-                              {!eligible
-                                ? tx(`Cần thêm ${formatVnd(missing)}`, `Add ${formatVnd(missing)}`)
-                                : tx(`Giảm ${formatVnd(saving)} · ${formatVoucherSubtitle(v, locale)}`, `Save ${formatVnd(saving)}`)}
-                            </small>
-                          </span>
-                          {isSelected && <span className="checkout-vchip-check">✓</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {platformShipOptions.length > 0 && (
-                <div>
-                  <div className="checkout-vgroup-label">
-                    {tx("Mã Miễn / Trợ phí vận chuyển Sàn", "Platform Freeship Vouchers")}
-                  </div>
-                  <div className="checkout-voucher-chip-list">
-                    {platformShipOptions.map((v) => {
-                      const isSelected = selectedPlatformShipCode === v.code;
-                      const eligible = platformSpendAfterShopDiscount >= v.minSpendVnd;
-                      const missing = Math.max(0, v.minSpendVnd - platformSpendAfterShopDiscount);
-                      const saving = estimateShippingBenefitDiscount(
-                        v,
-                        platformResidualShipping,
-                        platformSpendAfterShopDiscount,
-                      );
-                      return (
-                        <button
-                          className={`checkout-vchip ${isSelected ? "is-selected" : ""} ${!eligible ? "is-disabled" : ""}`}
-                          disabled={!eligible && !isSelected}
-                          key={v.id}
-                          onClick={() =>
-                            setSelectedPlatformShipCode(isSelected ? "" : v.code)
-                          }
-                          title={formatVoucherSubtitle(v, locale)}
-                          type="button"
-                        >
-                          <span className="checkout-vchip-tag is-ship">{v.code}</span>
-                          <span className="checkout-vchip-main">
-                            <strong>{formatVoucherHeadline(v, locale)}</strong>
-                            <small>
-                              {!eligible
-                                ? tx(`Cần thêm ${formatVnd(missing)}`, `Add ${formatVnd(missing)}`)
-                                : saving > 0
-                                  ? tx(`Giảm ship ${formatVnd(saving)}`, `Ship -${formatVnd(saving)}`)
-                                  : formatVoucherSubtitle(v, locale)}
-                            </small>
-                          </span>
-                          {isSelected && <span className="checkout-vchip-check">✓</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           </section>
+
+          {isVoucherModalOpen && (
+            <div
+              className="checkout-voucher-modal-backdrop"
+              onClick={() => setIsVoucherModalOpen(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setIsVoucherModalOpen(false);
+              }}
+              role="presentation"
+            >
+              <div
+                aria-labelledby="voucher-modal-title"
+                aria-modal="true"
+                className="checkout-voucher-modal"
+                onClick={(e) => e.stopPropagation()}
+                role="dialog"
+              >
+                <div className="checkout-voucher-modal-header">
+                  <h2 className="checkout-voucher-modal-title" id="voucher-modal-title">
+                    {tx("Chọn Voucher", "Select Voucher")}
+                  </h2>
+                  <div className="checkout-voucher-modal-actions">
+                    <button
+                      className="checkout-card-action-btn"
+                      onClick={handleAutoBestVouchers}
+                      type="button"
+                    >
+                      {tx("Chọn mã tốt nhất", "Auto-apply best")}
+                    </button>
+                    <button
+                      aria-label={tx("Đóng hộp thoại chọn voucher", "Close voucher dialog")}
+                      className="checkout-voucher-modal-close"
+                      onClick={() => setIsVoucherModalOpen(false)}
+                      type="button"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        fill="none"
+                        height="18"
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="1.5"
+                        viewBox="0 0 24 24"
+                        width="18"
+                      >
+                        <line x1="18" x2="6" y1="6" y2="18" />
+                        <line x1="6" x2="18" y1="6" y2="18" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="checkout-voucher-modal-body">
+                  <div className="checkout-voucher-groups">
+                    {platformMerchOptions.length > 0 && (
+                      <div>
+                        <div className="checkout-vgroup-label">
+                          {tx("Mã giảm giá Toàn Sàn", "Platform Discount Vouchers")}
+                        </div>
+                        <div className="checkout-voucher-chip-list">
+                          {platformMerchOptions.map((v) => {
+                            const isSelected = selectedPlatformCode === v.code;
+                            const eligible = platformSpendAfterShopDiscount >= v.minSpendVnd;
+                            const missing = Math.max(0, v.minSpendVnd - platformSpendAfterShopDiscount);
+                            const saving = estimateVoucherDiscount(v, platformSpendAfterShopDiscount);
+                            return (
+                              <button
+                                className={`checkout-vchip ${isSelected ? "is-selected" : ""} ${!eligible ? "is-disabled" : ""}`}
+                                disabled={!eligible && !isSelected}
+                                key={v.id}
+                                onClick={() =>
+                                  setSelectedPlatformCode(isSelected ? "" : v.code)
+                                }
+                                title={formatVoucherSubtitle(v, locale)}
+                                type="button"
+                              >
+                                <span className="checkout-vchip-tag">{v.code}</span>
+                                <span className="checkout-vchip-main">
+                                  <strong>{formatVoucherHeadline(v, locale)}</strong>
+                                  <small>
+                                    {!eligible
+                                      ? tx(`Cần thêm ${formatVnd(missing)}`, `Add ${formatVnd(missing)}`)
+                                      : tx(`Giảm ${formatVnd(saving)} · ${formatVoucherSubtitle(v, locale)}`, `Save ${formatVnd(saving)}`)}
+                                  </small>
+                                </span>
+                                {isSelected && <span className="checkout-vchip-check">✓</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {platformShipOptions.length > 0 && (
+                      <div>
+                        <div className="checkout-vgroup-label">
+                          {tx("Mã Miễn / Trợ phí vận chuyển Sàn", "Platform Freeship Vouchers")}
+                        </div>
+                        <div className="checkout-voucher-chip-list">
+                          {platformShipOptions.map((v) => {
+                            const isSelected = selectedPlatformShipCode === v.code;
+                            const eligible = platformSpendAfterShopDiscount >= v.minSpendVnd;
+                            const missing = Math.max(0, v.minSpendVnd - platformSpendAfterShopDiscount);
+                            const saving = estimateShippingBenefitDiscount(
+                              v,
+                              platformResidualShipping,
+                              platformSpendAfterShopDiscount,
+                            );
+                            return (
+                              <button
+                                className={`checkout-vchip ${isSelected ? "is-selected" : ""} ${!eligible ? "is-disabled" : ""}`}
+                                disabled={!eligible && !isSelected}
+                                key={v.id}
+                                onClick={() =>
+                                  setSelectedPlatformShipCode(isSelected ? "" : v.code)
+                                }
+                                title={formatVoucherSubtitle(v, locale)}
+                                type="button"
+                              >
+                                <span className="checkout-vchip-tag is-ship">{v.code}</span>
+                                <span className="checkout-vchip-main">
+                                  <strong>{formatVoucherHeadline(v, locale)}</strong>
+                                  <small>
+                                    {!eligible
+                                      ? tx(`Cần thêm ${formatVnd(missing)}`, `Add ${formatVnd(missing)}`)
+                                      : saving > 0
+                                        ? tx(`Giảm ship ${formatVnd(saving)}`, `Ship -${formatVnd(saving)}`)
+                                        : formatVoucherSubtitle(v, locale)}
+                                  </small>
+                                </span>
+                                {isSelected && <span className="checkout-vchip-check">✓</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {platformMerchOptions.length === 0 && platformShipOptions.length === 0 && (
+                      <p style={{ margin: 0, fontSize: 13.5, color: "#71717a" }}>
+                        {tx(
+                          "Hiện chưa có mã giảm giá khả dụng.",
+                          "No available vouchers right now.",
+                        )}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="checkout-voucher-modal-footer">
+                  <button
+                    className="checkout-voucher-modal-done"
+                    onClick={() => setIsVoucherModalOpen(false)}
+                    type="button"
+                  >
+                    {tx("Xong", "Done")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Section 3: Payment Methods */}
           <section aria-labelledby="pay-title" className="checkout-card">
@@ -1973,33 +1949,7 @@ export function CheckoutClientView() {
                     `Phí vận chuyển (${shopGroups.length} shop)`,
                     `Shipping fee (${shopGroups.length} shops)`,
                   )}
-                  {isLoggedIn && selectedAddress && (
-                    <button
-                      disabled={isQuotingShipping}
-                      onClick={() => void handleRefreshLiveShippingQuote()}
-                      style={{
-                        border: "1px solid #cbd5e1",
-                        background: "#f8fafc",
-                        color: "#0f766e",
-                        borderRadius: 4,
-                        padding: "1px 6px",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        cursor: isQuotingShipping ? "wait" : "pointer",
-                      }}
-                      title={tx(
-                        "Tính lại cước vận chuyển theo kho và cân nặng thực tế",
-                        "Recalculate freight quote by warehouse & parcel weight",
-                      )}
-                      type="button"
-                    >
-                      {isQuotingShipping
-                        ? tx("Đang tính...", "Quoting...")
-                        : liveQuoteReview
-                          ? tx("Làm mới cước", "Refresh quote")
-                          : tx("Tính cước", "Get quote")}
-                    </button>
-                  )}
+
                 </span>
                 <span className="checkout-summary-row-val">
                   {formatVnd(totalShippingFee)}
@@ -2017,42 +1967,6 @@ export function CheckoutClientView() {
                     <span>{formatVnd(group.shippingFeeVnd)}</span>
                   </div>
                 ))}
-
-              {(selectedPlatformCode || selectedPlatformShipCode) && (
-                <div className="checkout-summary-row" style={{ alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 12.5, color: "#64748b" }}>
-                    {tx("Mã Sàn đang áp:", "Platform codes:")}
-                  </span>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {selectedPlatformCode && (
-                      <span className="checkout-pkg-applied-pill">
-                        {selectedPlatformCode}
-                        <button
-                          aria-label={tx("Bỏ mã", "Remove")}
-                          className="checkout-pkg-remove-voucher"
-                          onClick={() => setSelectedPlatformCode("")}
-                          type="button"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    )}
-                    {selectedPlatformShipCode && (
-                      <span className="checkout-pkg-applied-pill">
-                        {selectedPlatformShipCode}
-                        <button
-                          aria-label={tx("Bỏ mã ship", "Remove")}
-                          className="checkout-pkg-remove-voucher"
-                          onClick={() => setSelectedPlatformShipCode("")}
-                          type="button"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
 
               {estimatedShopDiscount > 0 && (
                 <div className="checkout-summary-row">
@@ -2383,93 +2297,100 @@ export function CheckoutClientView() {
               </div>
 
               <div className="checkout-form-field">
-                <label className="checkout-form-label" htmlFor="f-zone-preset">
-                  {tx(
-                    "Chọn nhanh khu vực giao hàng (khuyên dùng)",
-                    "Quick-select supported delivery zone (recommended)",
-                  )}
+                <label className="checkout-form-label" htmlFor="f-province">
+                  {tx("Tỉnh / Thành phố *", "Province / City *")}
                 </label>
                 <select
                   className="checkout-form-input"
-                  id="f-zone-preset"
+                  id="f-province"
                   onChange={(e) => {
-                    const idx = Number(e.target.value);
-                    const preset = SHIPPING_ADDRESS_PRESETS[idx];
-                    if (preset) {
-                      setTempProvince(preset.province);
-                      setTempDistrict(preset.district);
-                      setTempWard(preset.ward);
-                      if (addressFormError) setAddressFormError(null);
-                    }
+                    setTempProvince(e.target.value);
+                    setTempDistrict("");
+                    setTempWard("");
+                    if (addressFormError) setAddressFormError(null);
                   }}
-                  defaultValue=""
+                  value={tempProvince}
                 >
                   <option value="">
-                    {tx(
-                      "-- Chọn Tỉnh / Quận / Phường mẫu --",
-                      "-- Choose a Province / District / Ward --",
-                    )}
+                    {tx("-- Chọn Tỉnh / Thành phố --", "-- Select Province / City --")}
                   </option>
-                  {SHIPPING_ADDRESS_PRESETS.map((preset, idx) => (
-                    <option key={preset.label} value={idx}>
-                      {preset.label}
+                  {tempProvince && !provinceOptions.includes(tempProvince) && (
+                    <option value={tempProvince}>{tempProvince}</option>
+                  )}
+                  {provinceOptions.map((province) => (
+                    <option key={province} value={province}>
+                      {province}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="checkout-form-field">
-                <label className="checkout-form-label" htmlFor="f-province">
-                  {tx("Tỉnh / Thành phố *", "Province / City *")}
-                </label>
-                <input
-                  className="checkout-form-input"
-                  id="f-province"
-                  onChange={(e) => {
-                    setTempProvince(e.target.value);
-                    if (addressFormError) setAddressFormError(null);
-                  }}
-                  placeholder={tx(
-                    "Ví dụ: Hà Nội / TP. Hồ Chí Minh",
-                    "e.g. Hanoi / Ho Chi Minh City",
-                  )}
-                  type="text"
-                  value={tempProvince}
-                />
-              </div>
-
-              <div className="checkout-form-field">
                 <label className="checkout-form-label" htmlFor="f-district">
                   {tx("Quận / Huyện *", "District *")}
                 </label>
-                <input
+                <select
                   className="checkout-form-input"
+                  disabled={!tempProvince}
                   id="f-district"
                   onChange={(e) => {
                     setTempDistrict(e.target.value);
+                    setTempWard("");
                     if (addressFormError) setAddressFormError(null);
                   }}
-                  placeholder={tx("Ví dụ: Cầu Giấy", "e.g. Cau Giay")}
-                  type="text"
                   value={tempDistrict}
-                />
+                >
+                  <option value="">
+                    {!tempProvince
+                      ? tx(
+                        "-- Chọn Tỉnh / Thành phố trước --",
+                        "-- Select Province / City first --",
+                      )
+                      : tx("-- Chọn Quận / Huyện --", "-- Select District --")}
+                  </option>
+                  {tempDistrict &&
+                    !districtOptions.some((d) => d.name === tempDistrict) && (
+                      <option value={tempDistrict}>{tempDistrict}</option>
+                    )}
+                  {districtOptions.map((district) => (
+                    <option key={district.name} value={district.name}>
+                      {district.name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="checkout-form-field">
                 <label className="checkout-form-label" htmlFor="f-ward">
                   {tx("Phường / Xã *", "Ward *")}
                 </label>
-                <input
+                <select
                   className="checkout-form-input"
+                  disabled={!tempDistrict}
                   id="f-ward"
                   onChange={(e) => {
                     setTempWard(e.target.value);
                     if (addressFormError) setAddressFormError(null);
                   }}
-                  placeholder={tx("Ví dụ: Dịch Vọng Hậu", "e.g. Dich Vong Hau")}
-                  type="text"
                   value={tempWard}
-                />
+                >
+                  <option value="">
+                    {!tempDistrict
+                      ? tx(
+                        "-- Chọn Quận / Huyện trước --",
+                        "-- Select District first --",
+                      )
+                      : tx("-- Chọn Phường / Xã --", "-- Select Ward --")}
+                  </option>
+                  {tempWard && !wardOptions.includes(tempWard) && (
+                    <option value={tempWard}>{tempWard}</option>
+                  )}
+                  {wardOptions.map((ward) => (
+                    <option key={ward} value={ward}>
+                      {ward}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="checkout-form-field">

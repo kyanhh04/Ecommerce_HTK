@@ -20,11 +20,15 @@ import type {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function getBanners(locale?: string): Promise<Banner[]> {
+export async function getBanners(
+  locale?: string,
+  revalidateSeconds?: number,
+): Promise<Banner[]> {
   if (useMockData) return mockBanners;
   try {
     const response = await gatewayRequest<{ items: Banner[] }>("/v1/banners", {
       headers: locale ? { "Accept-Language": locale } : undefined,
+      revalidateSeconds,
     });
     return response.items;
   } catch {
@@ -32,10 +36,13 @@ export async function getBanners(locale?: string): Promise<Banner[]> {
   }
 }
 
-export async function getCategories(): Promise<Category[]> {
+export async function getCategories(
+  revalidateSeconds?: number,
+): Promise<Category[]> {
   if (useMockData) return mockCategories;
   const response = await gatewayRequest<{ items: Category[] }>(
     "/v1/categories",
+    { revalidateSeconds },
   );
   return response.items;
 }
@@ -43,10 +50,12 @@ export async function getCategories(): Promise<Category[]> {
 export async function getProducts(
   page = 1,
   pageSize = 20,
+  revalidateSeconds?: number,
 ): Promise<ProductPage> {
   if (useMockData) return mockProductPage;
   return gatewayRequest<ProductPage>(
     `/v1/products?page=${page}&pageSize=${pageSize}`,
+    { revalidateSeconds },
   );
 }
 
@@ -175,10 +184,12 @@ export async function submitProductReview(
 
 export async function getPublicSkuStocks(
   skuIds: string[],
+  revalidateSeconds?: number,
 ): Promise<PublicSkuStock[]> {
   if (!skuIds.length) return [];
   const res = await gatewayRequest<{ items: PublicSkuStock[] }>(
     `/v1/skus/stock?skuIds=${encodeURIComponent(skuIds.join(","))}`,
+    { revalidateSeconds },
   );
   return Array.isArray(res?.items) ? res.items : [];
 }
@@ -206,10 +217,14 @@ export async function searchCatalogProducts(params?: {
   return gatewayRequest<ProductPage>(`/v1/products?${searchParams.toString()}`);
 }
 
-export async function getPublicShops(): Promise<PublicShopInfo[]> {
+export async function getPublicShops(
+  revalidateSeconds?: number,
+): Promise<PublicShopInfo[]> {
   if (useMockData) return [];
   try {
-    const shops = await gatewayRequest<PublicShopInfo[]>("/v1/shops/public");
+    const shops = await gatewayRequest<PublicShopInfo[]>("/v1/shops/public", {
+      revalidateSeconds,
+    });
     return Array.isArray(shops) ? shops : [];
   } catch {
     return [];

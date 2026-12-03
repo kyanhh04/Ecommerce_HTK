@@ -215,11 +215,22 @@ export function getAuthToken(): string | null {
   }
 }
 
+interface CartSyncResult {
+  ok: boolean;
+  status: number;
+  message?: string;
+}
+
 // Sync with backend API if user is authenticated
-async function syncWithBackend(skuId: string, quantity: number): Promise<boolean> {
-  if (useMockData || !UUID_REGEX.test(skuId)) return false;
+async function syncWithBackend(
+  skuId: string,
+  quantity: number,
+): Promise<CartSyncResult> {
+  if (useMockData || !UUID_REGEX.test(skuId)) {
+    return { ok: true, status: 200 };
+  }
   const token = getAuthToken();
-  if (!token) return false;
+  if (!token) return { ok: true, status: 200 };
 
   try {
     const res = await authFetch(`/v1/cart/items/${encodeURIComponent(skuId)}`, {
@@ -229,9 +240,17 @@ async function syncWithBackend(skuId: string, quantity: number): Promise<boolean
       },
       body: JSON.stringify({ quantity }),
     });
-    return res.ok;
+    if (res.ok) return { ok: true, status: res.status };
+    let message: string | undefined;
+    try {
+      const body = (await res.json()) as { message?: string; code?: string };
+      message = body?.message || body?.code;
+    } catch {
+      // ignore non-json error body
+    }
+    return { ok: false, status: res.status, message };
   } catch {
-    return false;
+    return { ok: false, status: 0 };
   }
 }
 
@@ -299,8 +318,38 @@ export async function addToCart(
 
   let newQuantity = quantity;
   if (existingIndex > -1) {
-    cart[existingIndex].quantity += quantity;
-    newQuantity = cart[existingIndex].quantity;
+    newQuantity = cart[existingIndex].quantity + quantity;
+  }
+
+  const isEn = getStoredLocale() === "en";
+  const unavailableShopMessage = isEn
+    ? "This shop is not approved or cannot accept orders right now."
+    : "Gian hàng hiện chưa được duyệt hoặc không thể nhận đơn.";
+
+  if (!useMockData && UUID_REGEX.test(skuId)) {
+    if (getAuthToken()) {
+      const syncResult = await syncWithBackend(skuId, newQuantity);
+      if (!syncResult.ok && syncResult.status >= 400 && syncResult.status < 500) {
+        throw new Error(syncResult.message || unavailableShopMessage);
+      }
+    } else {
+      try {
+        const skuRes = await fetch(`/v1/skus/${encodeURIComponent(skuId)}`, {
+          cache: "no-store",
+        });
+        if (skuRes.status === 404 || skuRes.status === 403 || skuRes.status === 409) {
+          throw new Error(unavailableShopMessage);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === unavailableShopMessage) {
+          throw err;
+        }
+      }
+    }
+  }
+
+  if (existingIndex > -1) {
+    cart[existingIndex].quantity = newQuantity;
   } else {
     cart.push({ skuId, quantity });
   }
@@ -317,7 +366,6 @@ export async function addToCart(
   }
 
   dispatchCartChange();
-  await syncWithBackend(skuId, newQuantity);
 }
 
 export async function updateCartItemQuantity(
@@ -495,15 +543,14 @@ export async function resolveCartDetails(cartItems: CartItem[]): Promise<RichCar
       hasInvalidShopId ||
       isLegacyProductKey;
 
+    let isSkuUnavailable = false;
     // 1. Fetch real SKU details (and heal legacy productId-keyed items)
     if (needsSkuFetch) {
       try {
-        let fetchedSku = false;
         const res = await fetch(`/v1/skus/${encodeURIComponent(item.skuId)}`, {
           cache: "no-store",
         });
         if (res.ok) {
-          fetchedSku = true;
           const data = (await res.json()) as {
             productId: string;
             productName: string;
@@ -531,7 +578,6 @@ export async function resolveCartDetails(cartItems: CartItem[]): Promise<RichCar
             const prod = (await prodRes.json()) as Product;
             const realSku = pickDefaultSku(prod.skus ?? []);
             if (realSku?.skuId) {
-              fetchedSku = true;
               effectiveSkuId = realSku.skuId;
               healedCart = true;
               metaUpdated = true;
@@ -547,26 +593,31 @@ export async function resolveCartDetails(cartItems: CartItem[]): Promise<RichCar
                 shopId: prod.shopId,
               };
             }
-          }
-        }
-
-        if (fetchedSku && resolved?.shopId && !shopMap.has(resolved.shopId) && UUID_REGEX.test(resolved.shopId)) {
-          try {
-            const shopRes = await fetch(
-              `/v1/shops/${encodeURIComponent(resolved.shopId)}`,
-              { cache: "no-store" },
-            );
-            if (shopRes.ok) {
-              const shopData = (await shopRes.json()) as PublicShopInfo;
-              if (shopData?.id) shopMap.set(shopData.id, shopData);
-            }
-          } catch {
-            // ignore
+          } else if (res.status === 404 && prodRes.status === 404) {
+            isSkuUnavailable = true;
           }
         }
       } catch {
         // Ignore network errors
       }
+    }
+
+    // Drop items belonging to unapproved/suspended/deleted shops (not in /v1/shops/public)
+    if (
+      !useMockData &&
+      (isSkuUnavailable ||
+        (shopMap.size > 0 &&
+          resolved?.shopId &&
+          UUID_REGEX.test(resolved.shopId) &&
+          !shopMap.has(resolved.shopId)))
+    ) {
+      healedCart = true;
+      metaUpdated = true;
+      legacyRemovedIds.add(item.skuId);
+      legacyRemovedIds.add(effectiveSkuId);
+      delete storedMeta[item.skuId];
+      delete storedMeta[effectiveSkuId];
+      continue;
     }
 
     if (useMockData && !resolved?.productName) {

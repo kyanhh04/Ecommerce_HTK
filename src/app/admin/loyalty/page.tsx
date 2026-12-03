@@ -180,7 +180,16 @@ export default function AdminLoyaltyPage() {
     setMessage(null);
     setSavingConfig(true);
     try {
-      const updated = await updateAdminLoyaltyConfig(config);
+      const updated = await updateAdminLoyaltyConfig({
+        pointValueVnd: config.pointValueVnd,
+        earnRateBps: config.earnRateBps,
+        minRedeemPoints: config.minRedeemPoints,
+        maxRedeemPercent: config.maxRedeemPercent,
+        defaultPlatformSharePct: config.defaultPlatformSharePct,
+        defaultShopSharePct: config.defaultShopSharePct,
+        tierThresholdsJson: config.tierThresholdsJson,
+        tierMultipliersJson: config.tierMultipliersJson,
+      });
       setConfig(updated);
       const msg = "Đã lưu cấu hình chính sách điểm tích lũy và ngưỡng hạng.";
       setMessage(msg);
@@ -553,34 +562,6 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 13 }}>
-                  Thời gian giữ Pending (ngày)
-                  <input
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        pendingHoldDays: Number(e.target.value),
-                      })
-                    }
-                    style={INPUT_STYLE}
-                    type="number"
-                    value={config.pendingHoldDays}
-                  />
-                </label>
-                <label style={{ fontSize: 13 }}>
-                  Hạn sử dụng điểm (ngày)
-                  <input
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        pointExpiryDays: Number(e.target.value),
-                      })
-                    }
-                    style={INPUT_STYLE}
-                    type="number"
-                    value={config.pointExpiryDays}
-                  />
-                </label>
-                <label style={{ fontSize: 13 }}>
                   Tối thiểu mỗi lần tiêu (điểm)
                   <input
                     onChange={(e) =>
@@ -635,26 +616,6 @@ export default function AdminLoyaltyPage() {
                     type="number"
                     value={config.defaultShopSharePct}
                   />
-                </label>
-                <label style={{ fontSize: 13 }}>
-                  Mã ưu đãi hàng tháng theo hạng
-                  <select
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        tierMonthlyVoucherId: e.target.value || null,
-                      })
-                    }
-                    style={INPUT_STYLE}
-                    value={config.tierMonthlyVoucherId ?? ""}
-                  >
-                    <option value="">-- Không chọn --</option>
-                    {vouchers.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.code} · {v.title?.vi || v.id.slice(0, 8)}
-                      </option>
-                    ))}
-                  </select>
                 </label>
               </div>
 

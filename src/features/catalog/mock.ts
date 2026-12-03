@@ -61,32 +61,32 @@ export const mockCategories: Category[] = [
   {
     categoryId: "22f56e3c-020a-46d6-805f-c70cc90a9d62",
     name: "Thời trang",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-1.jpg",
+    imageUrl: "/ecommerce-media/categories/category-1.jpg",
   },
   {
     categoryId: "f15d0ac4-25af-47cc-b58d-87ce85beb923",
     name: "Phụ kiện",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-2.jpg",
+    imageUrl: "/ecommerce-media/categories/category-2.jpg",
   },
   {
     categoryId: "c3a9d201-1b45-4e78-90ef-331245678901",
     name: "Điện tử",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-3.jpg",
+    imageUrl: "/ecommerce-media/categories/category-3.jpg",
   },
   {
     categoryId: "d4b0e312-2c56-4f89-a1f0-442356789012",
     name: "Nhà cửa",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-4.jpg",
+    imageUrl: "/ecommerce-media/categories/category-4.jpg",
   },
   {
     categoryId: "e5c1f423-3d67-409a-b201-553467890123",
     name: "Giày dép",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-5.jpg",
+    imageUrl: "/ecommerce-media/categories/category-5.jpg",
   },
   {
     categoryId: "f6d20534-4e78-41ab-c312-664578901234",
     name: "Sách",
-    imageUrl: "http://localhost:9000/ecommerce-media/categories/category-6.jpg",
+    imageUrl: "/ecommerce-media/categories/category-6.jpg",
   },
 ];
 
@@ -157,7 +157,7 @@ export const mockProducts: Product[] = [
     categoryId: "22f56e3c-020a-46d6-805f-c70cc90a9d62",
     name: "Áo thun basic cotton form rộng",
     description: "Chất liệu 100% cotton co giãn 4 chiều, thoáng mát, form unisex hiện đại.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000001-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000001-1.jpg"],
     minPriceVnd: 120000,
     status: "ACTIVE",
     skus: [
@@ -181,7 +181,7 @@ export const mockProducts: Product[] = [
     categoryId: "f15d0ac4-25af-47cc-b58d-87ce85beb923",
     name: "Túi vải Canvas Eco hằng ngày",
     description: "Túi vải dày dặn có khóa kéo và ngăn phụ, quai đeo chịu lực tốt, thân thiện môi trường.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000025-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000025-1.jpg"],
     minPriceVnd: 180000,
     status: "ACTIVE",
     skus: [
@@ -199,7 +199,7 @@ export const mockProducts: Product[] = [
     categoryId: "c3a9d201-1b45-4e78-90ef-331245678901",
     name: "Tai nghe chụp tai Bluetooth Wireless Pro",
     description: "Âm thanh Hi-Res, chống ồn chủ động ANC, thời lượng pin 40 giờ liên tục.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000016-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000016-1.jpg"],
     minPriceVnd: 890000,
     status: "ACTIVE",
     skus: [
@@ -217,7 +217,7 @@ export const mockProducts: Product[] = [
     categoryId: "c3a9d201-1b45-4e78-90ef-331245678901",
     name: "Đồng hồ thông minh Smartwatch S2",
     description: "Màn hình AMOLED 1.4 inch, đo nhịp tim, oxy trong máu SpO2, chống nước 5ATM.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/categories/category-7.jpg"],
+    imageUrls: ["/ecommerce-media/categories/category-7.jpg"],
     minPriceVnd: 1250000,
     status: "ACTIVE",
     skus: [
@@ -235,7 +235,7 @@ export const mockProducts: Product[] = [
     categoryId: "c3a9d201-1b45-4e78-90ef-331245678901",
     name: "Bàn phím cơ không dây Custom RGB Tenkeyless",
     description: "Switch Gateron Pro êm ái, kết nối 3 chế độ (Bluetooth / 2.4G / Type-C), pin 4000mAh.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/categories/category-8.jpg"],
+    imageUrls: ["/ecommerce-media/categories/category-8.jpg"],
     minPriceVnd: 1490000,
     status: "ACTIVE",
     skus: [
@@ -253,7 +253,7 @@ export const mockProducts: Product[] = [
     categoryId: "d4b0e312-2c56-4f89-a1f0-442356789012",
     name: "Bình giữ nhiệt Inox 304 cao cấp 500ml",
     description: "Giữ nóng 12 tiếng, giữ lạnh 24 tiếng, nắp có ron silicone chống tràn tuyệt đối.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000027-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000027-1.jpg"],
     minPriceVnd: 245000,
     status: "ACTIVE",
     skus: [
@@ -271,7 +271,7 @@ export const mockProducts: Product[] = [
     categoryId: "e5c1f423-3d67-409a-b201-553467890123",
     name: "Giày Sneaker Dynamic thể thao thoáng khí",
     description: "Đế đệm khí EVA đàn hồi cao, giảm chấn động khi chạy bộ, phối màu trẻ trung.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000011-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000011-1.jpg"],
     minPriceVnd: 650000,
     status: "ACTIVE",
     skus: [
@@ -289,7 +289,7 @@ export const mockProducts: Product[] = [
     categoryId: "f15d0ac4-25af-47cc-b58d-87ce85beb923",
     name: "Balo chống nước đa năng công sở & du lịch",
     description: "Vải Oxford trượt nước, có ngăn chống sốc laptop 15.6 inch và cổng sạc USB tích hợp.",
-    imageUrls: ["http://localhost:9000/ecommerce-media/products/50000000-0000-4000-8000-000000000029-1.jpg"],
+    imageUrls: ["/ecommerce-media/products/50000000-0000-4000-8000-000000000029-1.jpg"],
     minPriceVnd: 390000,
     status: "ACTIVE",
     skus: [

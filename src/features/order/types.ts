@@ -210,8 +210,8 @@ export interface LoyaltyWalletSummary {
   limits?: {
     minRedeemPoints: number;
     maxRedeemPercent: number;
-    pendingHoldDays: number;
-    pointExpiryDays: number;
+    pendingHoldDays?: number;
+    pointExpiryDays?: number;
   };
   tier?: {
     code: "NEW" | "SILVER" | "GOLD" | "DIAMOND";
@@ -222,8 +222,6 @@ export interface LoyaltyWalletSummary {
     nextThresholdVnd: number | null;
     remainingVnd: number;
     progressPercent: number;
-    monthlyVoucherId?: string | null;
-    monthlyVoucherClaimable?: boolean;
   };
   pendingLots?: Array<{
     id: string;
@@ -284,15 +282,14 @@ export interface ShopLoyaltyReport {
 export interface AdminLoyaltyConfig {
   pointValueVnd: number;
   earnRateBps: number;
-  pendingHoldDays: number;
-  pointExpiryDays: number;
+  pendingHoldDays?: number;
+  pointExpiryDays?: number;
   minRedeemPoints: number;
   maxRedeemPercent: number;
   defaultPlatformSharePct: number;
   defaultShopSharePct: number;
   tierThresholdsJson: Record<string, number>;
   tierMultipliersJson: Record<string, number>;
-  tierMonthlyVoucherId?: string | null;
 }
 
 export interface AdminLoyaltyReport {

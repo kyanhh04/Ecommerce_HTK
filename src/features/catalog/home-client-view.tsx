@@ -22,6 +22,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   useTransition,
 } from "react";
 import Link from "next/link";
@@ -31,15 +32,44 @@ import type {
   ProductSummary,
   PublicShopInfo,
   PublicSkuStock,
+  RecommendedProductItem,
 } from "./types";
 import { mockBanners } from "./mock";
 import { getBanners, getPublicSkuStocks } from "./data";
+import {
+  getPersonalizedRecommendations,
+  getPersonalizationServerSnapshot,
+  getPersonalizationSnapshot,
+  subscribePersonalizationPreference,
+  trackProductBehaviorEvent,
+  type RecommendationResponsePayload,
+} from "./recommendation-client";
 import { formatVnd } from "@/lib/format";
+import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n } from "@/lib/i18n/client";
 import { useMockData } from "@/lib/api/data-source";
+import { getStoredSession } from "@/features/user/auth-client";
 import { getShopInfo } from "./types";
 import { addProductSummaryToCart } from "@/features/order/cart-client";
 import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
+
+function subscribeAuthChange(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("auth-changed", onStoreChange);
+  window.addEventListener("storage", onStoreChange);
+  return () => {
+    window.removeEventListener("auth-changed", onStoreChange);
+    window.removeEventListener("storage", onStoreChange);
+  };
+}
+
+function getAuthTokenSnapshot(): string | null {
+  return getStoredSession()?.tokens?.accessToken ?? null;
+}
+
+function getAuthTokenServerSnapshot(): string | null {
+  return null;
+}
 
 interface HomeClientViewProps {
   initialCategories: Category[];
@@ -164,6 +194,45 @@ export function HomeClientView({
   // Real inventory stock map for Flash Sale SKUs
   const [flashStocks, setFlashStocks] =
     useState<PublicSkuStock[]>(initialFlashStocks);
+
+  // Personalized recommendations when signed in and opted in
+  const authToken = useSyncExternalStore(
+    subscribeAuthChange,
+    getAuthTokenSnapshot,
+    getAuthTokenServerSnapshot,
+  );
+  const personalizationEnabled = useSyncExternalStore(
+    subscribePersonalizationPreference,
+    getPersonalizationSnapshot,
+    getPersonalizationServerSnapshot,
+  );
+  const [personalizedRec, setPersonalizedRec] =
+    useState<RecommendationResponsePayload | null>(null);
+
+  useEffect(() => {
+    if (!authToken || !personalizationEnabled || useMockData) return;
+    let active = true;
+    void getPersonalizedRecommendations({
+      accessToken: authToken,
+      locale,
+      limit: 10,
+    }).then((result) => {
+      if (active) {
+        setPersonalizedRec(result);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [authToken, personalizationEnabled, locale]);
+
+  const showPersonalizedSection = Boolean(
+    authToken &&
+    personalizationEnabled &&
+    !useMockData &&
+    personalizedRec?.items &&
+    personalizedRec.items.length > 0,
+  );
 
   // Flash Sale countdown timer synced with real promoEndAt from Database
   // Initialized to null so SSR and initial client hydration render deterministically without mismatch
@@ -409,13 +478,29 @@ export function HomeClientView({
 
   // Add to cart handler
   const handleAddToCart = async (product: ProductSummary) => {
-    const liveShop = shopMap.get(product.shopId);
-    const added = await addProductSummaryToCart(product, { shop: liveShop });
-    showCartToast({
-      productName: added.productName,
-      variantName: added.variantName,
-      quantity: added.quantity,
+    trackProductBehaviorEvent({
+      type: "cart.add-clicked.v1",
+      productId: product.productId,
+      skuId: product.defaultSkuId,
     });
+    const liveShop = shopMap.get(product.shopId);
+    try {
+      const added = await addProductSummaryToCart(product, { shop: liveShop });
+      showCartToast({
+        productName: added.productName,
+        variantName: added.variantName,
+        quantity: added.quantity,
+      });
+    } catch (err) {
+      globalToast.show(
+        err instanceof Error
+          ? err.message
+          : tx(
+              "Không thể thêm sản phẩm vào giỏ hàng.",
+              "Could not add product to cart.",
+            ),
+      );
+    }
   };
 
   // Filter & sort products strictly using real DB fields (soldCount, ratingAvg, shop rating, createdAt)
@@ -443,6 +528,136 @@ export function HomeClientView({
     }
     return products;
   }, [products, activeTab, shopMap]);
+
+  const renderGridProductCard = (
+    product: ProductSummary | RecommendedProductItem,
+    key: string,
+    recTrace?: { recommendationRequestId?: string; position?: number },
+  ) => {
+    const liveShop = shopMap.get(product.shopId);
+    const fallbackShop = useMockData ? getShopInfo(product.shopId) : null;
+    const shopName = liveShop?.name || fallbackShop?.name || "";
+    const shopLocation =
+      product.shippingFrom ||
+      liveShop?.address ||
+      fallbackShop?.location ||
+      "";
+    const view = getProductViewFields(product);
+    const reasonText =
+      "reason" in product && typeof product.reason === "string"
+        ? product.reason
+        : null;
+
+    return (
+      <div className="craft-product-card" key={key}>
+        <Link
+          className="craft-card-top-link"
+          href={`/products/${product.productId}`}
+          onClick={() =>
+            trackProductBehaviorEvent({
+              type: "product.clicked.v1",
+              productId: product.productId,
+              skuId: product.defaultSkuId,
+              recommendationRequestId: recTrace?.recommendationRequestId,
+              position: recTrace?.position,
+            })
+          }
+        >
+          <div className="craft-img-container">
+            {view.originBadge && (
+              <span className="craft-img-badge official">
+                {view.originBadge}
+              </span>
+            )}
+
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              alt={product.name}
+              className="craft-product-image"
+              loading="lazy"
+              src={view.imageUrl}
+            />
+          </div>
+
+          <div className="craft-card-info">
+            <h3 className="craft-product-name" title={product.name}>
+              {product.name}
+            </h3>
+
+            {reasonText && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "#0f766e",
+                  marginTop: 2,
+                  lineHeight: 1.35,
+                }}
+              >
+                {reasonText}
+              </div>
+            )}
+
+            {(shopName || shopLocation) && (
+              <div className="craft-shop-location">
+                <span
+                  className="shop-title"
+                  title={
+                    shopName && shopLocation
+                      ? `${shopName} - ${shopLocation}`
+                      : shopName || shopLocation
+                  }
+                >
+                  {shopName && shopLocation
+                    ? `${shopName} · ${shopLocation}`
+                    : shopName || shopLocation}
+                </span>
+              </div>
+            )}
+
+            <div className="craft-price-rating-row">
+              <div className="price-group">
+                <span className="current-price">
+                  {formatVnd(product.minPriceVnd)}
+                </span>
+                {view.originalPrice > product.minPriceVnd && (
+                  <span className="original-price">
+                    {formatVnd(view.originalPrice)}
+                  </span>
+                )}
+              </div>
+
+              <div className="rating-sold-group">
+                {view.rating !== null && (
+                  <>
+                    <span className="rating-score">
+                      {view.rating.toFixed(1)}/5
+                    </span>
+                    <span className="rating-dot">·</span>
+                  </>
+                )}
+                <span className="sold-number">
+                  {tx("Đã bán", "Sold")}{" "}
+                  {view.soldCount >= 1000
+                    ? `${(view.soldCount / 1000).toFixed(1)}k`
+                    : view.soldCount}
+                </span>
+              </div>
+            </div>
+          </div>
+        </Link>
+
+        <div className="craft-card-action">
+          <button
+            className="craft-add-btn"
+            onClick={() => handleAddToCart(product)}
+            type="button"
+          >
+            {tx("Thêm vào giỏ", "Add to cart")}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="craft-home-wrapper">
@@ -720,6 +935,13 @@ export function HomeClientView({
                     <Link
                       className="flash-sale-card-link"
                       href={`/products/${item.productId}`}
+                      onClick={() =>
+                        trackProductBehaviorEvent({
+                          type: "product.clicked.v1",
+                          productId: item.productId,
+                          skuId: item.defaultSkuId,
+                        })
+                      }
                     >
                       <div className="flash-sale-img-wrap">
                         <span className="flash-discount-badge">
@@ -796,6 +1018,47 @@ export function HomeClientView({
       )}
 
       {/* =================================================================== */}
+      {/* 3B. GỢI Ý DÀNH RIÊNG CHO BẠN (PERSONALIZED RECOMMENDATIONS)         */}
+      {/* =================================================================== */}
+      {showPersonalizedSection && personalizedRec && (
+        <section
+          aria-label={tx("Gợi ý dành riêng cho bạn", "Recommended for you")}
+          className="craft-recommend-section"
+        >
+          <div className="craft-recommend-header">
+            <div className="recommend-title-wrap">
+              <h2 className="craft-section-title">
+                {tx("Gợi ý dành riêng cho bạn", "Recommended for you")}
+              </h2>
+              <p className="craft-section-subtitle">
+                {tx(
+                  "Dựa trên các sản phẩm bạn đã xem, tìm kiếm và thêm vào giỏ",
+                  "Based on products you recently viewed, clicked, and added to cart",
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="craft-products-grid">
+            {personalizedRec.items.map((item, idx) =>
+              renderGridProductCard(
+                item,
+                `rec-${item.productId}`,
+                personalizedRec.traceable && personalizedRec.recommendationRequestId
+                  ? {
+                      recommendationRequestId:
+                        personalizedRec.recommendationRequestId,
+                      position:
+                        typeof item.position === "number" ? item.position : idx,
+                    }
+                  : undefined,
+              ),
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================== */}
       {/* 4. SẢN PHẨM GỢI Ý HÔM NAY (REAL PRODUCTS + REAL FILTER/SORT)        */}
       {/* =================================================================== */}
       <section
@@ -863,107 +1126,9 @@ export function HomeClientView({
           </div>
         ) : (
           <div className="craft-products-grid">
-            {displayedProducts.map((product) => {
-              const liveShop = shopMap.get(product.shopId);
-              const fallbackShop = useMockData
-                ? getShopInfo(product.shopId)
-                : null;
-              const shopName = liveShop?.name || fallbackShop?.name || "";
-              const shopLocation =
-                product.shippingFrom ||
-                liveShop?.address ||
-                fallbackShop?.location ||
-                "";
-              const view = getProductViewFields(product);
-
-              return (
-                <div className="craft-product-card" key={product.productId}>
-                  <Link
-                    className="craft-card-top-link"
-                    href={`/products/${product.productId}`}
-                  >
-                    <div className="craft-img-container">
-                      {view.originBadge && (
-                        <span className="craft-img-badge official">
-                          {view.originBadge}
-                        </span>
-                      )}
-
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        alt={product.name}
-                        className="craft-product-image"
-                        loading="lazy"
-                        src={view.imageUrl}
-                      />
-                    </div>
-
-                    <div className="craft-card-info">
-                      <h3 className="craft-product-name" title={product.name}>
-                        {product.name}
-                      </h3>
-
-                      {(shopName || shopLocation) && (
-                        <div className="craft-shop-location">
-                          <span
-                            className="shop-title"
-                            title={
-                              shopName && shopLocation
-                                ? `${shopName} - ${shopLocation}`
-                                : shopName || shopLocation
-                            }
-                          >
-                            {shopName && shopLocation
-                              ? `${shopName} · ${shopLocation}`
-                              : shopName || shopLocation}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="craft-price-rating-row">
-                        <div className="price-group">
-                          <span className="current-price">
-                            {formatVnd(product.minPriceVnd)}
-                          </span>
-                          {view.originalPrice > product.minPriceVnd && (
-                            <span className="original-price">
-                              {formatVnd(view.originalPrice)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="rating-sold-group">
-                          {view.rating !== null && (
-                            <>
-                              <span className="rating-score">
-                                {view.rating.toFixed(1)}/5
-                              </span>
-                              <span className="rating-dot">·</span>
-                            </>
-                          )}
-                          <span className="sold-number">
-                            {tx("Đã bán", "Sold")}{" "}
-                            {view.soldCount >= 1000
-                              ? `${(view.soldCount / 1000).toFixed(1)}k`
-                              : view.soldCount}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-
-                  <div className="craft-card-action">
-                    <button
-                      className="craft-add-btn"
-                      onClick={() => handleAddToCart(product)}
-                      type="button"
-                    >
-                      {tx("Thêm vào giỏ", "Add to cart")}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {displayedProducts.map((product) =>
+              renderGridProductCard(product, `today-${product.productId}`),
+            )}
           </div>
         )}
 

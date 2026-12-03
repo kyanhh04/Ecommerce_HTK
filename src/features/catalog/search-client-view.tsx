@@ -20,7 +20,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatVnd } from "@/lib/format";
-import { toast as globalToast } from "@/lib/toast";
 import {
   getStoredLocale,
   translateCategoryName,
@@ -32,6 +31,7 @@ import {
   getPublicShops,
   searchCatalogProducts,
 } from "@/features/catalog/data";
+import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
 import {
   deleteImageSearchSession,
   describeImageSearchError,
@@ -103,13 +103,32 @@ function editDistance(a: string, b: string): number {
   return prev[n];
 }
 
+function tokenMatchesWords(words: string[], tok: string): boolean {
+  // Short Vietnamese words (<= 3 chars, e.g. "ao", "tra", "loa", "den") require exact whole-word match
+  // so "ao" matches "Áo thun" and NEVER matches "cao cấp", "thể thao", "gạo", or "thảo dược".
+  if (tok.length <= 3) {
+    return words.some((word) => word === tok);
+  }
+  return words.some((word) => word === tok || word.startsWith(tok));
+}
+
+function wordBoundaryMatchTokens(haystack: string, tokens: string[]): boolean {
+  if (tokens.length === 0) return true;
+  const words = haystack.split(/[^a-z0-9]+/).filter(Boolean);
+  return tokens.every((tok) => tokenMatchesWords(words, tok));
+}
+
 function fuzzyMatchTokens(haystack: string, tokens: string[]): boolean {
+  if (tokens.length === 0) return true;
   const words = haystack.split(/[^a-z0-9]+/).filter(Boolean);
   return tokens.every((tok) => {
-    if (haystack.includes(tok)) return true;
-    if (tok.length < 3) return false;
+    if (tokenMatchesWords(words, tok)) return true;
+    // Never fuzzy-match 1-3 char words ("ao" with dist=1 would match "an", "am", "bo", "co"...)
+    if (tok.length < 4) return false;
     const maxDist = tok.length >= 6 ? 2 : 1;
-    return words.some((word) => editDistance(tok, word) <= maxDist);
+    return words.some(
+      (word) => word.length >= 4 && editDistance(tok, word) <= maxDist,
+    );
   });
 }
 
@@ -139,16 +158,7 @@ export function SearchClientView({
     "SIMILARITY" | "POPULAR" | "NEWEST" | "BEST_SELLER" | "PRICE_ASC" | "PRICE_DESC"
   >(initialImageQueryId ? "SIMILARITY" : "POPULAR");
   const [page, setPage] = useState<number>(1);
-  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!isMobileFilterOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsMobileFilterOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobileFilterOpen]);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Image search states
   const [activeImageQueryId, setActiveImageQueryId] = useState<string | null>(
@@ -160,7 +170,6 @@ export function SearchClientView({
   const [imageSearchItems, setImageSearchItems] = useState<ImageSearchProduct[]>([]);
   const [imageNextCursor, setImageNextCursor] = useState<string | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
-  const [imageExpiresAt, setImageExpiresAt] = useState<string | null>(null);
   const [isLoadingImageSearch, setIsLoadingImageSearch] = useState<boolean>(
     Boolean(initialImageQueryId),
   );
@@ -176,7 +185,10 @@ export function SearchClientView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    globalToast.show(msg);
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((cur) => (cur === msg ? null : cur));
+    }, 3000);
   };
 
   // Sync with URL query changes (e.g. when user searches from Header while on /search)
@@ -201,7 +213,6 @@ export function SearchClientView({
         setImageSearchItems([]);
         setImageNextCursor(null);
         setImagePreviewUrl(null);
-        setImageExpiresAt(null);
         setImageSearchError(null);
         setImageSearchNeedsLogin(false);
         setIsLoadingImageSearch(false);
@@ -228,7 +239,6 @@ export function SearchClientView({
       if (cached.page) {
         setImageSearchItems(cached.page.items || []);
         setImageNextCursor(cached.page.nextCursor ?? null);
-        setImageExpiresAt(cached.page.expiresAt ?? null);
         setImageSearchError(null);
         setImageSearchNeedsLogin(false);
         setIsLoadingImageSearch(false);
@@ -243,7 +253,6 @@ export function SearchClientView({
         if (!active) return;
         setImageSearchItems(result.items || []);
         setImageNextCursor(result.nextCursor ?? null);
-        setImageExpiresAt(result.expiresAt ?? null);
       } catch (err) {
         if (!active) return;
         const info = describeImageSearchError(err);
@@ -448,16 +457,24 @@ export function SearchClientView({
     if (normQ === "sale" || normQ === "flash sale" || normQ === "giam gia") {
       return allProducts.filter((prod) => prod.originalPrice > prod.currentPrice);
     }
-    const tokens = normQ.split(/\s+/).filter(Boolean);
+    const tokens = normQ.split(/[^a-z0-9]+/).filter(Boolean);
+    if (tokens.length === 0) return allProducts;
 
     const exactMatches = allProducts.filter((prod) => {
-      const haystack = normalizeVi(
+      const nameHaystack = normalizeVi(prod.name);
+      if (wordBoundaryMatchTokens(nameHaystack, tokens)) return true;
+      const fullHaystack = normalizeVi(
         `${prod.name} ${prod.category} ${prod.shopName}`,
       );
-      if (haystack.includes(normQ)) return true;
-      return tokens.every((tok) => haystack.includes(tok));
+      return wordBoundaryMatchTokens(fullHaystack, tokens);
     });
-    if (exactMatches.length > 0) return exactMatches;
+    if (exactMatches.length > 0) {
+      return [...exactMatches].sort((a, b) => {
+        const aInName = wordBoundaryMatchTokens(normalizeVi(a.name), tokens) ? 1 : 0;
+        const bInName = wordBoundaryMatchTokens(normalizeVi(b.name), tokens) ? 1 : 0;
+        return bInName - aInName;
+      });
+    }
 
     return allProducts.filter((prod) =>
       fuzzyMatchTokens(
@@ -623,7 +640,6 @@ export function SearchClientView({
       setActiveImageQueryId(result.queryId);
       setImageSearchItems(result.items || []);
       setImageNextCursor(result.nextCursor ?? null);
-      setImageExpiresAt(result.expiresAt ?? null);
       setImagePreviewUrl(previewUrl);
       setImageSearchError(null);
       setImageSearchNeedsLogin(false);
@@ -638,10 +654,15 @@ export function SearchClientView({
       setPage(1);
       router.replace(`/search?imageQueryId=${encodeURIComponent(result.queryId)}`);
       showToast(
-        tx(
-          "Đã tìm thấy sản phẩm tương tự theo hình ảnh",
-          "Found similar products from your image",
-        ),
+        (result.items?.length ?? 0) > 0
+          ? tx(
+              "Đã tìm thấy sản phẩm tương tự theo hình ảnh",
+              "Found similar products from your image",
+            )
+          : tx(
+              "Không tìm thấy sản phẩm tương đồng phù hợp với hình ảnh này",
+              "No matching similar products found for this image",
+            ),
       );
     },
     [router, tx],
@@ -667,7 +688,6 @@ export function SearchClientView({
         return merged;
       });
       setImageNextCursor(nextPage.nextCursor ?? null);
-      setImageExpiresAt(nextPage.expiresAt ?? null);
     } catch (err) {
       const info = describeImageSearchError(err);
       showToast(info.message);
@@ -685,7 +705,6 @@ export function SearchClientView({
     setImageSearchItems([]);
     setImageNextCursor(null);
     setImagePreviewUrl(null);
-    setImageExpiresAt(null);
     setImageSearchError(null);
     setImageSearchNeedsLogin(false);
     setIsImageUploadOpen(false);
@@ -700,7 +719,7 @@ export function SearchClientView({
       }
     }
     showToast(
-      tx("Đã xóa phiên tìm kiếm bằng hình ảnh", "Cleared image search session"),
+      tx("Đã xóa tìm kiếm bằng hình ảnh", "Cleared image search"),
     );
   };
 
@@ -751,6 +770,10 @@ export function SearchClientView({
   };
 
   const handleBuyNow = (prod: SearchProductItem) => {
+    trackProductBehaviorEvent({
+      type: "product.clicked.v1",
+      productId: prod.id,
+    });
     router.push(`/products/${encodeURIComponent(prod.id)}`);
   };
 
@@ -774,6 +797,29 @@ export function SearchClientView({
   return (
     <div className="search-page-wrapper">
       <div className="search-container">
+        {/* Toast Floating Notification */}
+        {toastMsg && (
+          <div
+            style={{
+              position: "fixed",
+              top: 24,
+              right: 24,
+              background: "#18181b",
+              color: "#ffffff",
+              padding: "12px 20px",
+              borderRadius: "4px",
+              fontSize: "13.5px",
+              fontWeight: 600,
+              zIndex: 99999,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+            }}
+          >
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
         {/* 1. Breadcrumbs */}
         <nav className="search-breadcrumb-nav" aria-label="Breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
@@ -874,15 +920,6 @@ export function SearchClientView({
                         {tx("Tìm thấy", "Found")}{" "}
                         <strong>{filteredProducts.length}</strong>{" "}
                         {tx("sản phẩm tương đồng", "similar products")}
-                        {imageExpiresAt
-                          ? ` • ${tx("Phiên lưu đến", "Session valid until")} ${new Date(imageExpiresAt).toLocaleTimeString(
-                              locale === "en" ? "en-US" : "vi-VN",
-                              {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              },
-                            )}`
-                          : ""}
                       </>
                     )
                   ) : isLoading ? (
@@ -937,7 +974,7 @@ export function SearchClientView({
                   className="search-image-clear-btn"
                   onClick={() => void handleDeleteImageSession()}
                 >
-                  {tx("Xóa phiên ảnh", "Clear image session")}
+                  {tx("Xóa tìm bằng ảnh", "Clear image search")}
                 </button>
               )}
             </div>
@@ -958,14 +995,6 @@ export function SearchClientView({
 
           {/* Sort Control Row */}
           <div className="search-sort-row">
-            <button
-              aria-expanded={isMobileFilterOpen}
-              className="search-mobile-filter-btn"
-              onClick={() => setIsMobileFilterOpen(true)}
-              type="button"
-            >
-              <span>{tx("Bộ lọc", "Filters")}</span>
-            </button>
             <span className="search-sort-label">{tx("Sắp xếp theo:", "Sort by:")}</span>
             <div className="search-sort-buttons-wrap">
               {isImageSearchActive && (
@@ -1190,36 +1219,20 @@ export function SearchClientView({
         </div>
 
         {/* 3. MAIN 2-COLUMN SECTION: SIDEBAR + RESULTS / EMPTY STATE */}
-        <div
-          className={`search-mobile-drawer-backdrop ${isMobileFilterOpen ? "is-open" : ""}`}
-          onClick={() => setIsMobileFilterOpen(false)}
-        />
         <div className="search-content-grid">
-          {/* Left Sidebar Filter Panel (Drawer on mobile <= 820px) */}
-          <aside
-            className={`search-filter-sidebar ${isMobileFilterOpen ? "is-mobile-open" : ""}`}
-          >
+          {/* Left Sidebar Filter Panel */}
+          <aside className="search-filter-sidebar">
             <div className="filter-sidebar-header">
               <div className="filter-sidebar-title">
                 <span>{tx("Bộ lọc tìm kiếm", "Search Filters")}</span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn-filter-reset"
-                  onClick={handleResetFilters}
-                >
-                  {tx("Thiết lập lại", "Reset")}
-                </button>
-                <button
-                  aria-label={tx("Đóng bộ lọc", "Close filters")}
-                  className="search-mobile-drawer-close"
-                  onClick={() => setIsMobileFilterOpen(false)}
-                  type="button"
-                >
-                  ✕
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn-filter-reset"
+                onClick={handleResetFilters}
+              >
+                {tx("Thiết lập lại", "Reset")}
+              </button>
             </div>
 
             {/* Filter Group 1: Danh mục sản phẩm (REAL CATEGORIES FROM API) */}
@@ -1521,14 +1534,6 @@ export function SearchClientView({
                 </label>
               </div>
             </div>
-
-            <button
-              className="search-mobile-drawer-apply"
-              onClick={() => setIsMobileFilterOpen(false)}
-              type="button"
-            >
-              {tx("Xem kết quả", "Show results")}
-            </button>
           </aside>
 
           {/* Right Main Column */}
@@ -1648,6 +1653,12 @@ export function SearchClientView({
                     <div className="search-product-card" key={prod.id}>
                       <Link
                         href={`/products/${encodeURIComponent(prod.id)}`}
+                        onClick={() =>
+                          trackProductBehaviorEvent({
+                            type: "product.clicked.v1",
+                            productId: prod.id,
+                          })
+                        }
                         style={{ textDecoration: "none", color: "inherit" }}
                       >
                         <div className="product-image-container">
@@ -1721,6 +1732,12 @@ export function SearchClientView({
                         <div className="product-info-top">
                           <Link
                             href={`/products/${encodeURIComponent(prod.id)}`}
+                            onClick={() =>
+                              trackProductBehaviorEvent({
+                                type: "product.clicked.v1",
+                                productId: prod.id,
+                              })
+                            }
                             style={{ textDecoration: "none", color: "inherit" }}
                           >
                             <h3

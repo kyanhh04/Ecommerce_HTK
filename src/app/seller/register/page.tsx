@@ -54,7 +54,7 @@ export default function SellerRegisterPage() {
   const [detailAddress, setDetailAddress] = useState("");
 
   // Agreement & Status
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
   const [isCheckingShop, setIsCheckingShop] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -217,9 +217,9 @@ export default function SellerRegisterPage() {
           shopDesc.trim() ||
           (selectedCategory
             ? tx(
-                `Gian hàng ngành ${selectedCategory}`,
-                `Shop in ${translateCategoryName(selectedCategory, locale)}`,
-              )
+              `Gian hàng ngành ${selectedCategory}`,
+              `Shop in ${translateCategoryName(selectedCategory, locale)}`,
+            )
             : undefined),
         phone: phone.trim(),
         email: email.trim() || session.user.email,
@@ -246,18 +246,20 @@ export default function SellerRegisterPage() {
       }
 
       setIsSuccess(true);
-      setTimeout(() => {
-        router.push("/seller");
-        router.refresh();
-      }, 1500);
+      if (shop.status === "ACTIVE") {
+        setTimeout(() => {
+          router.push("/seller");
+          router.refresh();
+        }, 1500);
+      }
     } catch (err: unknown) {
       const errorMsg =
         err instanceof Error
           ? err.message
           : tx(
-              "Đăng ký gian hàng thất bại. Vui lòng thử lại.",
-              "Shop registration failed. Please try again.",
-            );
+            "Đăng ký gian hàng thất bại. Vui lòng thử lại.",
+            "Shop registration failed. Please try again.",
+          );
       setSubmitError(errorMsg);
     } finally {
       setIsLoading(false);
@@ -302,18 +304,39 @@ export default function SellerRegisterPage() {
                 <polyline points="22 4 12 14.01 9 11.01" />
               </svg>
             </div>
-            <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#18181b", marginBottom: "8px" }}>
+            <h1 style={{ fontSize: "22px", fontWeight: 600, color: "#18181b", marginBottom: "12px" }}>
               {registeredStatus === "ACTIVE"
                 ? tx(
-                    "Chúc mừng! Gian hàng đã được kích hoạt",
-                    "Congratulations! Your shop is active",
-                  )
+                  "Gian hàng đã được kích hoạt",
+                  "Your shop is now active",
+                )
                 : tx(
-                    "Đăng ký gian hàng thành công — Đang chờ xét duyệt",
-                    "Shop registration submitted — Pending review",
-                  )}
+                  "Đăng ký gian hàng thành công",
+                  "Shop registration submitted",
+                )}
             </h1>
-            <p style={{ color: "#71717a", fontSize: "14px", marginBottom: "24px" }}>
+            {registeredStatus !== "ACTIVE" && (
+              <div
+                role="status"
+                style={{
+                  display: "inline-block",
+                  padding: "8px 14px",
+                  marginBottom: "16px",
+                  borderRadius: "4px",
+                  backgroundColor: "#f6f6f7",
+                  border: "1px solid #e4e4e7",
+                  color: "#18181b",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                }}
+              >
+                {tx(
+                  "Chờ quản trị viên cấp quyền bán hàng trên sàn",
+                  "Waiting for admin approval to sell on the marketplace",
+                )}
+              </div>
+            )}
+            <p style={{ color: "#71717a", fontSize: "14px", lineHeight: 1.5, marginBottom: "24px" }}>
               {registeredStatus === "ACTIVE" ? (
                 <>
                   {tx("Gian hàng", "Your shop")} <strong>{shopName}</strong>{" "}
@@ -327,19 +350,44 @@ export default function SellerRegisterPage() {
                   {tx("Hồ sơ gian hàng", "Application for")}{" "}
                   <strong>{shopName}</strong>{" "}
                   {tx(
-                    "đã được lưu vào hệ thống ở trạng thái chờ duyệt. Bạn vẫn có thể xem Kênh Người Bán trong khi chờ Quản trị viên phê duyệt.",
-                    "has been saved as pending approval. You can still preview Seller Center while an admin reviews it.",
+                    "đã được ghi nhận. Trong thời gian chờ quản trị viên xét duyệt và cấp quyền bán hàng trên sàn, gian hàng sẽ chưa hiển thị công khai và chưa thể đăng bán sản phẩm.",
+                    "has been submitted. While waiting for admin approval, your shop will not be publicly visible and product publishing is disabled.",
                   )}
                 </>
               )}
             </p>
-            <Link
-              href="/seller"
-              className="seller-reg-btn-submit"
-              style={{ textDecoration: "none", display: "inline-block" }}
-            >
-              {tx("Truy cập Kênh Người Bán →", "Go to Seller Center →")}
-            </Link>
+            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+              <Link
+                href="/seller"
+                className="seller-reg-btn-submit"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", minHeight: "44px" }}
+              >
+                {registeredStatus === "ACTIVE"
+                  ? tx("Truy cập Kênh Người Bán", "Go to Seller Center")
+                  : tx("Xem trạng thái gian hàng", "View shop status")}
+              </Link>
+              {registeredStatus !== "ACTIVE" && (
+                <Link
+                  href="/"
+                  style={{
+                    textDecoration: "none",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: "44px",
+                    padding: "0 20px",
+                    borderRadius: "4px",
+                    border: "1px solid #18181b",
+                    color: "#18181b",
+                    backgroundColor: "#ffffff",
+                    fontSize: "14px",
+                    fontWeight: 600,
+                  }}
+                >
+                  {tx("Về trang chủ", "Back to home")}
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -434,16 +482,14 @@ export default function SellerRegisterPage() {
               )}
             </div>
             <div
-              className={`seller-reg-url-container ${
-                isUrlInvalid ? "is-invalid" : ""
-              }`}
+              className={`seller-reg-url-container ${isUrlInvalid ? "is-invalid" : ""
+                }`}
             >
               <span className="seller-reg-url-prefix">/shops/</span>
               <input
                 id="shopUrl"
-                className={`seller-reg-url-input ${
-                  isUrlInvalid ? "is-invalid" : ""
-                }`}
+                className={`seller-reg-url-input ${isUrlInvalid ? "is-invalid" : ""
+                  }`}
                 onChange={handleSlugChange}
                 placeholder="gom-su-moc-mien"
                 required

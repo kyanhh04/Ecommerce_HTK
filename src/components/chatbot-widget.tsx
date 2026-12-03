@@ -150,8 +150,13 @@ export function ChatbotWidget() {
     }
   }, [tx]);
 
-  // Hide on /messages and /admin so it doesn't overlap chat composer or admin controls
-  if (pathname?.startsWith("/messages") || pathname?.startsWith("/admin")) {
+  // Hide on /messages, /admin, and auth pages (/login, /register)
+  if (
+    pathname?.startsWith("/messages") ||
+    pathname?.startsWith("/admin") ||
+    pathname?.startsWith("/login") ||
+    pathname?.startsWith("/register")
+  ) {
     return null;
   }
 
