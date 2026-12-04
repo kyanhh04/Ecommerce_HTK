@@ -18,7 +18,7 @@
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import { getStoredSession, logoutUser } from "@/features/user/auth-client";
 import {
@@ -290,6 +290,47 @@ const VALID_TABS: AccountSidebarTab[] = [
   "favorites",
 ];
 
+const TAB_ROUTE_MAP: Record<AccountSidebarTab, string> = {
+  profile: "/account",
+  address: "/account/address",
+  password: "/account/password",
+  orders: "/account/orders",
+  notifications: "/account/notifications",
+  vouchers: "/account/vouchers",
+  loyalty: "/account/loyalty",
+  favorites: "/account?tab=favorites",
+};
+
+function resolveTabFromLocation(
+  pathname: string,
+  search: string,
+  fallback: AccountSidebarTab,
+): AccountSidebarTab {
+  const tabParam = new URLSearchParams(search).get("tab");
+  if (tabParam && VALID_TABS.includes(tabParam as AccountSidebarTab)) {
+    return tabParam as AccountSidebarTab;
+  }
+  const normalized = pathname.replace(/\/+$/, "");
+  switch (normalized) {
+    case "/account":
+      return "profile";
+    case "/account/address":
+      return "address";
+    case "/account/password":
+      return "password";
+    case "/account/orders":
+      return "orders";
+    case "/account/notifications":
+      return "notifications";
+    case "/account/vouchers":
+      return "vouchers";
+    case "/account/loyalty":
+      return "loyalty";
+    default:
+      return fallback;
+  }
+}
+
 function getSidebarLabel(
   tab: AccountSidebarTab,
   locale: SupportedLocale,
@@ -320,6 +361,7 @@ export function AccountDashboardView({
 }: AccountDashboardViewProps) {
   const { locale, tx } = useI18n();
   const router = useRouter();
+  const pathname = usePathname();
 
   const [activeSidebarTab, setActiveSidebarTab] =
     useState<AccountSidebarTab>(initialSidebarTab);
@@ -329,6 +371,47 @@ export function AccountDashboardView({
     setPrevInitialTab(initialSidebarTab);
     setActiveSidebarTab(initialSidebarTab);
   }
+
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    if (pathname) {
+      setActiveSidebarTab(
+        resolveTabFromLocation(
+          pathname,
+          typeof window !== "undefined" ? window.location.search : "",
+          initialSidebarTab,
+        ),
+      );
+    }
+  }
+
+  const handleSelectSidebarTab = useCallback((tab: AccountSidebarTab) => {
+    setActiveSidebarTab(tab);
+    if (typeof window !== "undefined") {
+      const targetUrl = TAB_ROUTE_MAP[tab];
+      const currentUrl = window.location.pathname + window.location.search;
+      if (targetUrl && currentUrl !== targetUrl) {
+        window.history.pushState(null, "", targetUrl);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveSidebarTab(
+        resolveTabFromLocation(
+          window.location.pathname,
+          window.location.search,
+          initialSidebarTab,
+        ),
+      );
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [initialSidebarTab]);
 
   // Unified global toast helper
   const showToast = useCallback((msg: string) => {
@@ -1198,12 +1281,12 @@ export function AccountDashboardView({
     }
   };
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (silent = false) => {
     const session = getStoredSession();
     const token = session?.tokens?.accessToken;
     if (!token) return;
     try {
-      setIsLoadingNotifications(true);
+      if (!silent) setIsLoadingNotifications(true);
       const [unreadCount, page] = await Promise.all([
         fetchUnreadNotificationCount(),
         fetchNotificationsApi({ limit: 50 }),
@@ -1233,7 +1316,7 @@ export function AccountDashboardView({
     } catch {
       // ignore
     } finally {
-      setIsLoadingNotifications(false);
+      if (!silent) setIsLoadingNotifications(false);
     }
   }, [locale]);
 
@@ -1357,7 +1440,7 @@ export function AccountDashboardView({
       void fetchVouchers();
     };
     const handleNotifChange = () => {
-      void fetchNotifications();
+      void fetchNotifications(true);
     };
     window.addEventListener("auth-changed", handleAuthChange);
     window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, handleNotifChange);
@@ -1705,7 +1788,7 @@ export function AccountDashboardView({
           <nav className="account-menu-card">
             <button
               className={`account-menu-item ${activeSidebarTab === "profile" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("profile")}
+              onClick={() => handleSelectSidebarTab("profile")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1719,7 +1802,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "address" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("address")}
+              onClick={() => handleSelectSidebarTab("address")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1733,7 +1816,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "password" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("password")}
+              onClick={() => handleSelectSidebarTab("password")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1749,7 +1832,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "orders" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("orders")}
+              onClick={() => handleSelectSidebarTab("orders")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1768,7 +1851,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "notifications" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("notifications")}
+              onClick={() => handleSelectSidebarTab("notifications")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1783,7 +1866,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "vouchers" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("vouchers")}
+              onClick={() => handleSelectSidebarTab("vouchers")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1797,7 +1880,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "loyalty" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("loyalty")}
+              onClick={() => handleSelectSidebarTab("loyalty")}
               type="button"
             >
               <div className="account-menu-left">
@@ -1828,7 +1911,7 @@ export function AccountDashboardView({
 
             <button
               className={`account-menu-item ${activeSidebarTab === "favorites" ? "is-active" : ""}`}
-              onClick={() => setActiveSidebarTab("favorites")}
+              onClick={() => handleSelectSidebarTab("favorites")}
               type="button"
             >
               <div className="account-menu-left">
@@ -2941,7 +3024,7 @@ export function AccountDashboardView({
                     {tx("Đổi điểm lấy voucher hoặc điểm danh nhận thêm điểm.", "Redeem for vouchers or check in daily.")}
                   </div>
                   <button
-                    onClick={() => setActiveSidebarTab("loyalty")}
+                    onClick={() => handleSelectSidebarTab("loyalty")}
                     style={{
                       minHeight: 40,
                       padding: "0 14px",
@@ -2964,7 +3047,7 @@ export function AccountDashboardView({
             <LoyaltyWalletView
               error={loyaltyError}
               loading={loyaltyLoading}
-              onNavigateTab={(tab) => setActiveSidebarTab(tab)}
+              onNavigateTab={(tab) => handleSelectSidebarTab(tab)}
               onRefresh={async () => {
                 await Promise.all([fetchLoyaltyData(), fetchVouchers()]);
               }}
@@ -3040,7 +3123,7 @@ export function AccountDashboardView({
                           const key = item.id.replace("loyalty-expiry:", "");
                           markExpiryNotificationRead(key, loyaltyWallet?.userId);
                           setExpiryNotifRev((r) => r + 1);
-                          setActiveSidebarTab("loyalty");
+                          handleSelectSidebarTab("loyalty");
                           return;
                         }
                         if (!item.isRead) {

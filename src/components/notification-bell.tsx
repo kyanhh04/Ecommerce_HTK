@@ -64,21 +64,24 @@ export function NotificationBell({
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const loadLatest = useCallback(async () => {
-    if (!isAuthenticated) {
-      setItems([]);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const page = await fetchNotifications({ limit: 8 });
-      setItems(page.items);
-    } catch {
-      setItems([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAuthenticated]);
+  const loadLatest = useCallback(
+    async (silent = false) => {
+      if (!isAuthenticated) {
+        setItems([]);
+        return;
+      }
+      if (!silent) setIsLoading(true);
+      try {
+        const page = await fetchNotifications({ limit: 8 });
+        setItems(page.items);
+      } catch {
+        if (!silent) setItems([]);
+      } finally {
+        if (!silent) setIsLoading(false);
+      }
+    },
+    [isAuthenticated],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -107,7 +110,7 @@ export function NotificationBell({
       }
     };
     const handleExternalChange = () => {
-      void loadLatest();
+      void loadLatest(true);
     };
 
     document.addEventListener("mousedown", handleClickOutside);

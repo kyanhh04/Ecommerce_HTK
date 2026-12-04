@@ -414,7 +414,7 @@ export function adminGetPlatformVouchers(
   pageSize = 20,
 ): Promise<AdminVoucherListResponse> {
   return adminRequest<AdminVoucherListResponse>(
-    `/v1/admin/vouchers?${queryString({ page, pageSize })}`,
+    `/v1/admin/vouchers${queryString({ page, pageSize })}`,
   );
 }
 
@@ -449,7 +449,7 @@ export function adminGetShopVouchers(
   shopId?: string,
 ): Promise<AdminVoucherListResponse> {
   return adminRequest<AdminVoucherListResponse>(
-    `/v1/admin/shop-vouchers?${queryString({ page, pageSize, shopId })}`,
+    `/v1/admin/shop-vouchers${queryString({ page, pageSize, shopId })}`,
   );
 }
 
@@ -479,7 +479,7 @@ export function adminGetTransactions(params: {
   method?: string;
 } = {}): Promise<AdminPaymentTransactionsResponse> {
   return adminRequest<AdminPaymentTransactionsResponse>(
-    `/v1/admin/settlements/transactions?${queryString(params)}`,
+    `/v1/admin/settlements/transactions${queryString(params)}`,
   );
 }
 
@@ -499,7 +499,7 @@ export function adminGetSettlementReceipts(
     items: AdminSettlementReceipt[];
     page: number;
     pageSize: number;
-  }>(`/v1/admin/settlements/receipts?${queryString({ page, pageSize })}`);
+  }>(`/v1/admin/settlements/receipts${queryString({ page, pageSize })}`);
 }
 
 export function adminGetSettlementPositions(params: {
@@ -513,7 +513,7 @@ export function adminGetSettlementPositions(params: {
   items: AdminSettlementPosition[];
 }> {
   return adminRequest(
-    `/v1/admin/settlements/positions?${queryString(params)}`,
+    `/v1/admin/settlements/positions${queryString(params)}`,
   );
 }
 

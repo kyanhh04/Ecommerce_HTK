@@ -26,7 +26,6 @@ import {
   type VoucherDistributionScope,
   type VoucherRecord,
   type VoucherStatus,
-  type VoucherType,
 } from "@/features/promotion/voucher-client";
 import {
   createSellerVoucher,
@@ -99,17 +98,10 @@ export function SellerVoucherPanel({
   const [code, setCode] = useState("");
   const [titleVi, setTitleVi] = useState("");
   const [descriptionVi, setDescriptionVi] = useState("");
-  const [type, setType] = useState<VoucherType>("FIXED");
+  const [type, setType] = useState<"FIXED" | "PERCENT">("FIXED");
   const [amountVnd, setAmountVnd] = useState("20000");
   const [percentage, setPercentage] = useState("10");
   const [maxDiscountVnd, setMaxDiscountVnd] = useState("50000");
-  const [enableShipBenefit, setEnableShipBenefit] = useState(false);
-  const [shipBenefitType, setShipBenefitType] = useState<"FIXED" | "PERCENT">(
-    "FIXED",
-  );
-  const [shipAmountVnd, setShipAmountVnd] = useState("15000");
-  const [shipPercentage, setShipPercentage] = useState("100");
-  const [shipMaxDiscountVnd, setShipMaxDiscountVnd] = useState("25000");
   const [minSpendVnd, setMinSpendVnd] = useState("100000");
   const [distributionScope, setDistributionScope] =
     useState<VoucherDistributionScope>("PUBLIC");
@@ -171,11 +163,6 @@ export function SellerVoucherPanel({
     setAmountVnd("20000");
     setPercentage("10");
     setMaxDiscountVnd("50000");
-    setEnableShipBenefit(false);
-    setShipBenefitType("FIXED");
-    setShipAmountVnd("15000");
-    setShipPercentage("100");
-    setShipMaxDiscountVnd("25000");
     setMinSpendVnd("100000");
     setDistributionScope("PUBLIC");
     setTotalLimit("100");
@@ -191,27 +178,10 @@ export function SellerVoucherPanel({
     setCode(v.code);
     setTitleVi(v.title?.vi || v.title?.en || v.code);
     setDescriptionVi(v.description?.vi || v.description?.en || "");
-    setType(v.type);
+    setType(v.type === "SHIPPING" ? "FIXED" : v.type);
     setAmountVnd(v.amountVnd ? String(v.amountVnd) : "20000");
     setPercentage(v.percentage ? String(v.percentage) : "10");
     setMaxDiscountVnd(v.maxDiscountVnd ? String(v.maxDiscountVnd) : "50000");
-    if (v.shippingBenefit) {
-      setEnableShipBenefit(true);
-      setShipBenefitType(v.shippingBenefit.type);
-      setShipAmountVnd(
-        v.shippingBenefit.amountVnd ? String(v.shippingBenefit.amountVnd) : "15000",
-      );
-      setShipPercentage(
-        v.shippingBenefit.percentage ? String(v.shippingBenefit.percentage) : "100",
-      );
-      setShipMaxDiscountVnd(
-        v.shippingBenefit.maxDiscountVnd
-          ? String(v.shippingBenefit.maxDiscountVnd)
-          : "25000",
-      );
-    } else {
-      setEnableShipBenefit(false);
-    }
     setMinSpendVnd(String(v.minSpendVnd ?? 0));
     setDistributionScope(v.distributionScope ?? "PUBLIC");
     setTotalLimit(String(v.totalLimit));
@@ -271,29 +241,6 @@ export function SellerVoucherPanel({
       Math.max(1, Math.round(Number(perUserLimit) || 1)),
     );
 
-    const includeShippingBenefit = type === "SHIPPING" || enableShipBenefit;
-    const shippingBenefitPayload = includeShippingBenefit
-      ? shipBenefitType === "FIXED"
-        ? {
-            type: "FIXED" as const,
-            amountVnd: Math.max(1000, Math.round(Number(shipAmountVnd) || 0)),
-            percentage: null,
-            maxDiscountVnd: null,
-          }
-        : {
-            type: "PERCENT" as const,
-            amountVnd: null,
-            percentage: Math.min(
-              100,
-              Math.max(1, Math.round(Number(shipPercentage) || 1)),
-            ),
-            maxDiscountVnd: Math.max(
-              1000,
-              Math.round(Number(shipMaxDiscountVnd) || 0),
-            ),
-          }
-      : undefined;
-
     const payload: SellerVoucherPayload = {
       code: cleanCode,
       title: { vi: cleanTitle, en: cleanTitle },
@@ -308,21 +255,16 @@ export function SellerVoucherPanel({
       type,
       ...(type === "FIXED"
         ? { amountVnd: Math.max(1000, Math.round(Number(amountVnd) || 0)) }
-        : type === "PERCENT"
-          ? {
-              percentage: Math.min(
-                100,
-                Math.max(1, Math.round(Number(percentage) || 1)),
-              ),
-              maxDiscountVnd: Math.max(
-                1000,
-                Math.round(Number(maxDiscountVnd) || 0),
-              ),
-            }
-          : {}),
-      ...(shippingBenefitPayload
-        ? { shippingBenefit: shippingBenefitPayload }
-        : {}),
+        : {
+            percentage: Math.min(
+              100,
+              Math.max(1, Math.round(Number(percentage) || 1)),
+            ),
+            maxDiscountVnd: Math.max(
+              1000,
+              Math.round(Number(maxDiscountVnd) || 0),
+            ),
+          }),
       minSpendVnd: parsedMin,
       distributionScope,
       totalLimit: parsedTotal,
@@ -616,7 +558,9 @@ export function SellerVoucherPanel({
             <select
               className="sc-input"
               id="sv-type"
-              onChange={(e) => setType(e.target.value as VoucherType)}
+              onChange={(e) =>
+                setType(e.target.value as "FIXED" | "PERCENT")
+              }
               value={type}
             >
               <option value="FIXED">
@@ -624,12 +568,6 @@ export function SellerVoucherPanel({
               </option>
               <option value="PERCENT">
                 {tx("Giảm theo phần trăm (%)", "Percentage (%)")}
-              </option>
-              <option value="SHIPPING">
-                {tx(
-                  "Mã Freeship (Chỉ trợ giá vận chuyển)",
-                  "Freeship only (Shipping subsidy)",
-                )}
               </option>
             </select>
           </div>
@@ -650,7 +588,7 @@ export function SellerVoucherPanel({
                 value={amountVnd}
               />
             </div>
-          ) : type === "PERCENT" ? (
+          ) : (
             <>
               <div>
                 <label className="sc-field-label" htmlFor="sv-pct">
@@ -682,108 +620,6 @@ export function SellerVoucherPanel({
                   value={maxDiscountVnd}
                 />
               </div>
-            </>
-          ) : null}
-
-          {type !== "SHIPPING" && (
-            <div style={{ display: "flex", alignItems: "flex-end", paddingBottom: 8 }}>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  fontSize: 13,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  checked={enableShipBenefit}
-                  onChange={(e) => setEnableShipBenefit(e.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  {tx(
-                    "Kèm ưu đãi phí vận chuyển",
-                    "Include shipping fee subsidy",
-                  )}
-                </span>
-              </label>
-            </div>
-          )}
-
-          {(type === "SHIPPING" || enableShipBenefit) && (
-            <>
-              <div>
-                <label className="sc-field-label" htmlFor="sv-ship-type">
-                  {tx("Kiểu trợ giá ship *", "Shipping benefit type *")}
-                </label>
-                <select
-                  className="sc-input"
-                  id="sv-ship-type"
-                  onChange={(e) =>
-                    setShipBenefitType(e.target.value as "FIXED" | "PERCENT")
-                  }
-                  value={shipBenefitType}
-                >
-                  <option value="FIXED">
-                    {tx("Giảm ship cố định (₫)", "Fixed shipping off (₫)")}
-                  </option>
-                  <option value="PERCENT">
-                    {tx("Giảm ship theo %", "Percent shipping off (%)")}
-                  </option>
-                </select>
-              </div>
-              {shipBenefitType === "FIXED" ? (
-                <div>
-                  <label className="sc-field-label" htmlFor="sv-ship-amt">
-                    {tx("Mức giảm phí ship (₫) *", "Shipping discount (₫) *")}
-                  </label>
-                  <input
-                    className="sc-input"
-                    id="sv-ship-amt"
-                    min={1000}
-                    onChange={(e) => setShipAmountVnd(e.target.value)}
-                    required
-                    step={1000}
-                    type="number"
-                    value={shipAmountVnd}
-                  />
-                </div>
-              ) : (
-                <>
-                  <div>
-                    <label className="sc-field-label" htmlFor="sv-ship-pct">
-                      {tx("% giảm phí ship *", "Shipping % off *")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="sv-ship-pct"
-                      max={100}
-                      min={1}
-                      onChange={(e) => setShipPercentage(e.target.value)}
-                      required
-                      type="number"
-                      value={shipPercentage}
-                    />
-                  </div>
-                  <div>
-                    <label className="sc-field-label" htmlFor="sv-ship-cap">
-                      {tx("Giảm ship tối đa (₫) *", "Max shipping cap (₫) *")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="sv-ship-cap"
-                      min={1000}
-                      onChange={(e) => setShipMaxDiscountVnd(e.target.value)}
-                      required
-                      step={1000}
-                      type="number"
-                      value={shipMaxDiscountVnd}
-                    />
-                  </div>
-                </>
-              )}
             </>
           )}
 

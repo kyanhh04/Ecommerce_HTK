@@ -101,7 +101,10 @@ export default function AdminVouchersPage() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    const timer = window.setTimeout(() => {
+      void loadAll();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadAll]);
 
   const handleCreate = async (e: FormEvent) => {
@@ -110,41 +113,58 @@ export default function AdminVouchersPage() {
     setMessage(null);
     setBusyId("create");
     try {
+      const safeTotalLimit = Math.min(
+        1_000_000,
+        Math.max(1, Math.round(Number(totalLimit) || 1)),
+      );
+      const safePerUserLimit = Math.min(
+        safeTotalLimit,
+        Math.max(1, Math.round(Number(perUserLimit) || 1)),
+      );
       const payload: CreateAdminVoucherInput = {
         code: code.trim().toUpperCase(),
         title: {
           vi: titleVi.trim(),
-          en: (titleEn.trim() || titleVi.trim()),
+          en: titleEn.trim() || titleVi.trim(),
         },
         description: {
           vi: titleVi.trim(),
-          en: (titleEn.trim() || titleVi.trim()),
+          en: titleEn.trim() || titleVi.trim(),
         },
         type,
-        minSpendVnd: Math.max(0, Number(minSpendVnd) || 0),
+        minSpendVnd: Math.max(0, Math.round(Number(minSpendVnd) || 0)),
         distributionScope: scope,
-        totalLimit: Math.max(1, Number(totalLimit) || 1),
-        perUserLimit: Math.max(1, Number(perUserLimit) || 1),
+        totalLimit: safeTotalLimit,
+        perUserLimit: safePerUserLimit,
         startsAt: new Date(startsAt).toISOString(),
         endsAt: new Date(endsAt).toISOString(),
       };
       if (type === "FIXED") {
-        payload.amountVnd = Math.max(1, Number(amountVnd) || 1000);
+        payload.amountVnd = Math.max(1, Math.round(Number(amountVnd) || 1000));
       } else if (type === "PERCENT") {
-        payload.percentage = Math.min(100, Math.max(1, Number(percentage) || 10));
-        payload.maxDiscountVnd = Math.max(1, Number(maxDiscountVnd) || 50000);
+        payload.percentage = Math.min(
+          100,
+          Math.max(1, Math.round(Number(percentage) || 10)),
+        );
+        payload.maxDiscountVnd = Math.max(
+          1,
+          Math.round(Number(maxDiscountVnd) || 50000),
+        );
       } else {
         payload.shippingBenefit = {
           type: "FIXED",
-          amountVnd: Math.max(1, Number(amountVnd) || 30000),
+          amountVnd: Math.max(1, Math.round(Number(amountVnd) || 30000)),
         };
       }
       const created = await adminCreateVoucher(payload);
-      setMessage(`Đã tạo voucher ${created.code} (trạng thái ${created.status}).`);
+      setMessage(
+        `Đã tạo voucher ${created.code} (trạng thái ${created.status}). Nhấn "Kích hoạt" trong danh sách để mở áp dụng.`,
+      );
       setCode("");
       setTitleVi("");
       setTitleEn("");
       setShowCreate(false);
+      setTab("PLATFORM");
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tạo voucher thất bại.");
@@ -497,13 +517,12 @@ export default function AdminVouchersPage() {
                     </td>
                     <td>
                       <span
-                        className={`admin-badge ${
-                          v.adminSuspended || v.status === "ARCHIVED"
+                        className={`admin-badge ${v.adminSuspended || v.status === "ARCHIVED"
                             ? "admin-badge-suspended"
                             : v.status === "ACTIVE"
                               ? "admin-badge-active"
                               : "admin-badge-pending"
-                        }`}
+                          }`}
                       >
                         {v.adminSuspended ? "SUSPENDED" : v.status}
                       </span>
