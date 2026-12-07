@@ -8,6 +8,10 @@ import {
   forgotPasswordSendOtp,
   forgotPasswordVerifyOtp,
 } from "@/features/user/auth-client";
+import {
+  getPostLoginRedirect,
+  isAdminRole,
+} from "@/features/user/role-policy";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
 import { useI18n } from "@/lib/i18n/client";
 import "@/styles/auth.css";
@@ -66,15 +70,28 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const res = await loginUser(emailTrimmed, password);
+      const requestedRedirect =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("redirect")
+          : null;
+      const destination = getPostLoginRedirect(
+        res.user?.role,
+        requestedRedirect,
+      );
       setSuccessMessage(
-        res.message ||
-          tx(
-            "Đăng nhập thành công! Đang chuyển hướng về trang chủ...",
-            "Signed in! Redirecting to home...",
-          ),
+        isAdminRole(res.user?.role)
+          ? tx(
+              "Đăng nhập thành công! Đang chuyển hướng vào trang quản trị...",
+              "Signed in! Redirecting to Admin Portal...",
+            )
+          : res.message ||
+              tx(
+                "Đăng nhập thành công! Đang chuyển hướng về trang chủ...",
+                "Signed in! Redirecting to home...",
+              ),
       );
       setTimeout(() => {
-        router.push("/");
+        router.push(destination);
         router.refresh();
       }, 400);
     } catch (err: unknown) {

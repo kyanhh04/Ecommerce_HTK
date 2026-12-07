@@ -15,6 +15,7 @@
  */
 
 import { Metadata } from "next";
+import { BuyerOnlyGuard } from "@/components/buyer-only-guard";
 import { AccountDashboardView } from "@/features/account/account-dashboard-view";
 
 export const metadata: Metadata = {
@@ -24,5 +25,9 @@ export const metadata: Metadata = {
 };
 
 export default function AccountOrdersPage() {
-  return <AccountDashboardView initialSidebarTab="orders" />;
+  return (
+    <BuyerOnlyGuard>
+      <AccountDashboardView initialSidebarTab="orders" />
+    </BuyerOnlyGuard>
+  );
 }

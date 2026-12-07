@@ -923,7 +923,7 @@ body:has(.seller-reg-page) .site-full-footer {
    CRAFT / MULTI-VENDOR SPEC HEADER & FOOTER
    -------------------------------------------------------------------------- */
 .craft-header {
-  background: #ffffff;
+  background: var(--surface, #ffffff);
   width: 100%;
   position: sticky;
   top: 0;
@@ -932,7 +932,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-header-topbar {
-  background: #0b5c56;
+  background: var(--brand-hover, #115e59);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   padding: 4px 16px;
   font-size: 12px;
@@ -1152,7 +1152,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-header-main {
-  background: #0f746c;
+  background: var(--brand, #0f766e);
   padding: 10px 16px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.1);
 }
@@ -1196,7 +1196,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-search-form {
   display: flex;
   align-items: center;
-  background: #ffffff;
+  background: var(--surface, #ffffff);
   border: 1.5px solid transparent;
   border-radius: 6px;
   padding: 2px 2px 2px 14px;
@@ -1205,7 +1205,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-search-form:focus-within {
-  border-color: #0b5751;
+  border-color: var(--brand-hover, #115e59);
 }
 
 .craft-search-input {
@@ -1213,13 +1213,13 @@ body:has(.seller-reg-page) .site-full-footer {
   border: none;
   outline: none;
   font-size: 13.5px;
-  color: #0f172a;
+  color: var(--text, #0f172a);
   background: transparent;
 }
 
 .craft-search-btn {
-  background: #0b5751;
-  color: #ffffff;
+  background: var(--brand-hover, #115e59);
+  color: var(--text-on-action, #ffffff);
   border: none;
   border-radius: 4px;
   height: 36px;
@@ -1232,7 +1232,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-search-btn:hover {
-  background: #083c38;
+  background: var(--brand, #0f766e);
 }
 
 .craft-search-dropdown {
@@ -2005,8 +2005,8 @@ body:has(.seller-reg-page) .site-full-footer {
    -------------------------------------------------------------------------- */
 .craft-footer {
   width: 100%;
-  background: #ffffff;
-  border-top: 1px solid #e2e8f0;
+  background: var(--surface, #ffffff);
+  border-top: 1px solid var(--border, #cbd5e1);
   margin-top: 48px;
 }
 
@@ -2025,7 +2025,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-footer-brand-title {
   font-size: 18px;
   font-weight: 800;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   margin: 0 0 12px;
   display: flex;
   align-items: center;
@@ -2033,14 +2033,14 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-brand-store-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   flex-shrink: 0;
 }
 
 .craft-footer-brand-desc {
   font-size: 12px;
   line-height: 1.6;
-  color: #64748b;
+  color: var(--muted, #475569);
   margin: 0 0 14px;
 }
 

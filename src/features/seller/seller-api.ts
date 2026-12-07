@@ -125,6 +125,21 @@ export interface CategoryItem {
   name: string;
 }
 
+export interface SellerCategoryRequest {
+  requestId: string;
+  shopId: string;
+  requesterUserId: string;
+  proposedName: string;
+  reason?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdCategoryId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface OrderItemSnapshot {
   skuId: string;
   productId: string;
@@ -346,6 +361,53 @@ export async function getCategories(): Promise<CategoryItem[]> {
 
   const data = (await res.json()) as { items: CategoryItem[] };
   return data.items || [];
+}
+
+/**
+ * Lấy danh sách đề xuất danh mục mới của shop
+ * GET /v1/shops/:shopId/category-requests
+ */
+export async function getShopCategoryRequests(
+  shopId: string,
+): Promise<SellerCategoryRequest[]> {
+  const res = await authFetch(
+    `/v1/shops/${encodeURIComponent(shopId)}/category-requests`,
+    { method: "GET", cache: "no-store" },
+  );
+  if (!res.ok) {
+    return [];
+  }
+  const data = (await res.json()) as { items?: SellerCategoryRequest[] };
+  return data.items || [];
+}
+
+/**
+ * Gửi đề xuất tạo danh mục mới cho Admin duyệt
+ * POST /v1/shops/:shopId/category-requests
+ */
+export async function createShopCategoryRequest(
+  shopId: string,
+  payload: { name: string; reason?: string },
+): Promise<SellerCategoryRequest> {
+  const res = await authFetch(
+    `/v1/shops/${encodeURIComponent(shopId)}/category-requests`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      body.message ||
+        localeText(
+          "Không thể gửi đề xuất danh mục mới.",
+          "Failed to submit category request.",
+        ),
+    );
+  }
+  return body as SellerCategoryRequest;
 }
 
 /**

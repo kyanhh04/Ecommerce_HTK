@@ -29,19 +29,28 @@ import type {
   CreateAdminVoucherInput,
 } from "@/features/admin/types";
 import { formatVnd } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
 
 type VoucherTab = "PLATFORM" | "SHOP";
+type TxFn = (vi: string, en: string) => string;
 
-function formatBenefit(v: AdminVoucher): string {
-  if (v.type === "FIXED") return `Giảm ${formatVnd(v.amountVnd ?? 0)}`;
+function formatBenefit(v: AdminVoucher, tx: TxFn): string {
+  if (v.type === "FIXED") {
+    return `${tx("Giảm", "Off")} ${formatVnd(v.amountVnd ?? 0)}`;
+  }
   if (v.type === "PERCENT") {
-    return `Giảm ${v.percentage ?? 0}%${v.maxDiscountVnd ? ` (tối đa ${formatVnd(v.maxDiscountVnd)})` : ""}`;
+    return `${tx("Giảm", "Off")} ${v.percentage ?? 0}%${
+      v.maxDiscountVnd
+        ? ` (${tx("tối đa", "max")} ${formatVnd(v.maxDiscountVnd)})`
+        : ""
+    }`;
   }
   const sb = v.shippingBenefit;
-  if (!sb) return "Miễn phí vận chuyển";
+  if (!sb) return tx("Miễn phí vận chuyển", "Free shipping");
   return sb.type === "FIXED"
     ? `Freeship ${formatVnd(sb.amountVnd ?? 0)}`
-    : `Freeship ${sb.percentage ?? 0}% (tối đa ${formatVnd(sb.maxDiscountVnd ?? 0)})`;
+    : `Freeship ${sb.percentage ?? 0}% (${tx("tối đa", "max")} ${formatVnd(sb.maxDiscountVnd ?? 0)})`;
 }
 
 function defaultDates() {
@@ -55,16 +64,15 @@ function defaultDates() {
 }
 
 export default function AdminVouchersPage() {
+  const { locale, tx } = useI18n();
   const [tab, setTab] = useState<VoucherTab>("PLATFORM");
   const [platformVouchers, setPlatformVouchers] = useState<AdminVoucher[]>([]);
   const [shopVouchers, setShopVouchers] = useState<AdminVoucher[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const dates = defaultDates();
   const [code, setCode] = useState("");
   const [titleVi, setTitleVi] = useState("");
   const [titleEn, setTitleEn] = useState("");
@@ -76,8 +84,8 @@ export default function AdminVouchersPage() {
   const [scope, setScope] = useState<"PUBLIC" | "TARGETED" | "CODE_ONLY">("PUBLIC");
   const [totalLimit, setTotalLimit] = useState("500");
   const [perUserLimit, setPerUserLimit] = useState("1");
-  const [startsAt, setStartsAt] = useState(dates.startsAt);
-  const [endsAt, setEndsAt] = useState(dates.endsAt);
+  const [startsAt, setStartsAt] = useState(() => defaultDates().startsAt);
+  const [endsAt, setEndsAt] = useState(() => defaultDates().endsAt);
 
   const [suspendReasons, setSuspendReasons] = useState<Record<string, string>>({});
 
@@ -92,13 +100,16 @@ export default function AdminVouchersPage() {
       setPlatformVouchers(plat.items ?? []);
       setShopVouchers(shop.items ?? []);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Không thể tải danh sách voucher.",
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tx("Không thể tải danh sách voucher.", "Unable to load vouchers.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tx]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -109,8 +120,6 @@ export default function AdminVouchersPage() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setMessage(null);
     setBusyId("create");
     try {
       const safeTotalLimit = Math.min(
@@ -157,8 +166,11 @@ export default function AdminVouchersPage() {
         };
       }
       const created = await adminCreateVoucher(payload);
-      setMessage(
-        `Đã tạo voucher ${created.code} (trạng thái ${created.status}). Nhấn "Kích hoạt" trong danh sách để mở áp dụng.`,
+      toast.success(
+        tx(
+          `Đã tạo voucher ${created.code} (trạng thái ${created.status}). Nhấn "Kích hoạt" trong danh sách để mở áp dụng.`,
+          `Created voucher ${created.code} (${created.status}). Click "Activate" in the list to publish it.`,
+        ),
       );
       setCode("");
       setTitleVi("");
@@ -167,7 +179,11 @@ export default function AdminVouchersPage() {
       setTab("PLATFORM");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Tạo voucher thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Tạo voucher thất bại.", "Failed to create voucher."),
+      );
     } finally {
       setBusyId(null);
     }
@@ -177,8 +193,6 @@ export default function AdminVouchersPage() {
     voucher: AdminVoucher,
     nextStatus: "ACTIVE" | "PAUSED" | "ARCHIVED",
   ) => {
-    setError(null);
-    setMessage(null);
     setBusyId(voucher.id);
     try {
       const updated = await adminTransitionVoucher(
@@ -186,11 +200,18 @@ export default function AdminVouchersPage() {
         voucher.version,
         nextStatus,
       );
-      setMessage(`Voucher ${updated.code} đã chuyển sang ${updated.status}.`);
+      toast.success(
+        tx(
+          `Voucher ${updated.code} đã chuyển sang ${updated.status}.`,
+          `Voucher ${updated.code} transitioned to ${updated.status}.`,
+        ),
+      );
       await loadAll();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Không thể cập nhật trạng thái.",
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể cập nhật trạng thái.", "Unable to update status."),
       );
     } finally {
       setBusyId(null);
@@ -201,9 +222,9 @@ export default function AdminVouchersPage() {
     const blocked = !voucher.adminSuspended;
     const reason =
       suspendReasons[voucher.id]?.trim() ||
-      (blocked ? "Vi phạm chính sách khuyến mãi" : "Gỡ tạm khóa bởi quản trị");
-    setError(null);
-    setMessage(null);
+      (blocked
+        ? tx("Vi phạm chính sách khuyến mãi", "Promotion policy violation")
+        : tx("Gỡ tạm khóa bởi quản trị", "Suspension lifted by admin"));
     setBusyId(voucher.id);
     try {
       const updated = await adminSuspendShopVoucher(
@@ -212,13 +233,19 @@ export default function AdminVouchersPage() {
         blocked,
         reason,
       );
-      setMessage(
-        `${updated.code}: ${updated.adminSuspended ? "Đã tạm khóa" : "Đã mở khóa"}.`,
+      toast.success(
+        `${updated.code}: ${
+          updated.adminSuspended
+            ? tx("Đã tạm khóa", "Suspended")
+            : tx("Đã mở khóa", "Unsuspended")
+        }.`,
       );
       await loadAll();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Không thể cập nhật kiểm soát.",
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể cập nhật kiểm soát.", "Unable to update moderation state."),
       );
     } finally {
       setBusyId(null);
@@ -226,31 +253,29 @@ export default function AdminVouchersPage() {
   };
 
   const rows = tab === "PLATFORM" ? platformVouchers : shopVouchers;
+  const dateLocale = locale === "en" ? "en-US" : "vi-VN";
 
   return (
     <main className="admin-users-page">
       <header className="admin-page-header">
         <div>
-          <h1>Voucher &amp; Khuyến mãi</h1>
+          <h1>{tx("Voucher & Khuyến mãi", "Vouchers & Promotions")}</h1>
           <p>
-            Quản lý mã giảm giá toàn sàn và kiểm soát mã khuyến mãi của gian hàng.
+            {tx(
+              "Quản lý mã giảm giá toàn sàn và kiểm soát mã khuyến mãi của gian hàng.",
+              "Manage platform-wide discount codes and moderate shop promotions.",
+            )}
           </p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          <button
-            className="admin-btn admin-btn-secondary"
-            disabled={loading}
-            onClick={() => void loadAll()}
-            type="button"
-          >
-            Làm mới
-          </button>
           <button
             className="admin-btn admin-btn-primary"
             onClick={() => setShowCreate((v) => !v)}
             type="button"
           >
-            {showCreate ? "Đóng form" : "+ Tạo voucher sàn"}
+            {showCreate
+              ? tx("Đóng form", "Close form")
+              : tx("+ Tạo voucher sàn", "+ Create platform voucher")}
           </button>
         </div>
       </header>
@@ -258,21 +283,6 @@ export default function AdminVouchersPage() {
       {error && (
         <div className="admin-error-panel" role="alert">
           <p>{error}</p>
-        </div>
-      )}
-      {message && (
-        <div
-          style={{
-            padding: "10px 14px",
-            marginBottom: 14,
-            borderRadius: 6,
-            background: "#dcfce7",
-            color: "#166534",
-            fontSize: 14,
-          }}
-          role="status"
-        >
-          {message}
         </div>
       )}
 
@@ -291,59 +301,105 @@ export default function AdminVouchersPage() {
           }}
         >
           <label style={{ fontSize: 13 }}>
-            Mã voucher (3-32 ký tự A-Z/0-9)
+            {tx("Mã voucher (3-32 ký tự A-Z/0-9)", "Voucher code (3-32 chars A-Z/0-9)")}
             <input
               onChange={(e) => setCode(e.target.value)}
-              placeholder="VD: HTK100K"
+              placeholder={tx("VD: HTK100K", "e.g. HTK100K")}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="text"
               value={code}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Tiêu đề (Tiếng Việt)
+            {tx("Tiêu đề (Tiếng Việt)", "Title (Vietnamese)")}
             <input
               onChange={(e) => setTitleVi(e.target.value)}
-              placeholder="Giảm 100.000đ cho đơn từ 500k"
+              placeholder={tx(
+                "Giảm 100.000đ cho đơn từ 500k",
+                "100,000 VND off orders over 500k",
+              )}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="text"
               value={titleVi}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Tiêu đề (Tiếng Anh)
+            {tx("Tiêu đề (Tiếng Anh)", "Title (English)")}
             <input
               onChange={(e) => setTitleEn(e.target.value)}
               placeholder="100k VND off"
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="text"
               value={titleEn}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Loại ưu đãi
+            {tx("Loại ưu đãi", "Discount type")}
             <select
               onChange={(e) =>
                 setType(e.target.value as "FIXED" | "PERCENT" | "SHIPPING")
               }
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               value={type}
             >
-              <option value="FIXED">Giảm trực tiếp (FIXED)</option>
-              <option value="PERCENT">Giảm theo % (PERCENT)</option>
-              <option value="SHIPPING">Miễn phí ship (SHIPPING)</option>
+              <option value="FIXED">
+                {tx("Giảm trực tiếp (FIXED)", "Fixed amount (FIXED)")}
+              </option>
+              <option value="PERCENT">
+                {tx("Giảm theo % (PERCENT)", "Percentage (PERCENT)")}
+              </option>
+              <option value="SHIPPING">
+                {tx("Miễn phí ship (SHIPPING)", "Free shipping (SHIPPING)")}
+              </option>
             </select>
           </label>
           {type !== "PERCENT" ? (
             <label style={{ fontSize: 13 }}>
-              {type === "SHIPPING" ? "Hỗ trợ ship tối đa (VNĐ)" : "Số tiền giảm (VNĐ)"}
+              {type === "SHIPPING"
+                ? tx("Hỗ trợ ship tối đa (VNĐ)", "Max shipping subsidy (VND)")
+                : tx("Số tiền giảm (VNĐ)", "Discount amount (VND)")}
               <input
                 min={1}
                 onChange={(e) => setAmountVnd(e.target.value)}
                 required
-                style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+                style={{
+                  width: "100%",
+                  minHeight: 38,
+                  marginTop: 4,
+                  padding: "0 10px",
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 6,
+                }}
                 type="number"
                 value={amountVnd}
               />
@@ -351,24 +407,38 @@ export default function AdminVouchersPage() {
           ) : (
             <>
               <label style={{ fontSize: 13 }}>
-                Phần trăm giảm (1-100%)
+                {tx("Phần trăm giảm (1-100%)", "Discount percentage (1-100%)")}
                 <input
                   max={100}
                   min={1}
                   onChange={(e) => setPercentage(e.target.value)}
                   required
-                  style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+                  style={{
+                    width: "100%",
+                    minHeight: 38,
+                    marginTop: 4,
+                    padding: "0 10px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 6,
+                  }}
                   type="number"
                   value={percentage}
                 />
               </label>
               <label style={{ fontSize: 13 }}>
-                Giảm tối đa (VNĐ)
+                {tx("Giảm tối đa (VNĐ)", "Max discount (VND)")}
                 <input
                   min={1}
                   onChange={(e) => setMaxDiscountVnd(e.target.value)}
                   required
-                  style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+                  style={{
+                    width: "100%",
+                    minHeight: 38,
+                    marginTop: 4,
+                    padding: "0 10px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 6,
+                  }}
                   type="number"
                   value={maxDiscountVnd}
                 />
@@ -376,68 +446,116 @@ export default function AdminVouchersPage() {
             </>
           )}
           <label style={{ fontSize: 13 }}>
-            Đơn tối thiểu (VNĐ)
+            {tx("Đơn tối thiểu (VNĐ)", "Min spend (VND)")}
             <input
               min={0}
               onChange={(e) => setMinSpendVnd(e.target.value)}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="number"
               value={minSpendVnd}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Phạm vi phân phối
+            {tx("Phạm vi phân phối", "Distribution scope")}
             <select
               onChange={(e) =>
                 setScope(e.target.value as "PUBLIC" | "TARGETED" | "CODE_ONLY")
               }
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               value={scope}
             >
-              <option value="PUBLIC">PUBLIC (Công khai)</option>
-              <option value="CODE_ONLY">CODE_ONLY (Nhập mã)</option>
-              <option value="TARGETED">TARGETED (Chỉ định)</option>
+              <option value="PUBLIC">
+                {tx("PUBLIC (Công khai)", "PUBLIC (Public)")}
+              </option>
+              <option value="CODE_ONLY">
+                {tx("CODE_ONLY (Nhập mã)", "CODE_ONLY (Code entry)")}
+              </option>
+              <option value="TARGETED">
+                {tx("TARGETED (Chỉ định)", "TARGETED (Targeted)")}
+              </option>
             </select>
           </label>
           <label style={{ fontSize: 13 }}>
-            Tổng lượt dùng
+            {tx("Tổng lượt dùng", "Total usage limit")}
             <input
               min={1}
               onChange={(e) => setTotalLimit(e.target.value)}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="number"
               value={totalLimit}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Giới hạn / người
+            {tx("Giới hạn / người", "Limit per user")}
             <input
               min={1}
               onChange={(e) => setPerUserLimit(e.target.value)}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="number"
               value={perUserLimit}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Bắt đầu
+            {tx("Bắt đầu", "Starts at")}
             <input
               onChange={(e) => setStartsAt(e.target.value)}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="datetime-local"
               value={startsAt}
             />
           </label>
           <label style={{ fontSize: 13 }}>
-            Kết thúc
+            {tx("Kết thúc", "Ends at")}
             <input
               onChange={(e) => setEndsAt(e.target.value)}
               required
-              style={{ width: "100%", minHeight: 38, marginTop: 4, padding: "0 10px", border: "1px solid #cbd5e1", borderRadius: 6 }}
+              style={{
+                width: "100%",
+                minHeight: 38,
+                marginTop: 4,
+                padding: "0 10px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+              }}
               type="datetime-local"
               value={endsAt}
             />
@@ -448,7 +566,9 @@ export default function AdminVouchersPage() {
               disabled={busyId === "create"}
               type="submit"
             >
-              {busyId === "create" ? "Đang tạo..." : "Lưu voucher (DRAFT)"}
+              {busyId === "create"
+                ? tx("Đang tạo...", "Creating...")
+                : tx("Lưu voucher (DRAFT)", "Save voucher (DRAFT)")}
             </button>
           </div>
         </form>
@@ -460,37 +580,39 @@ export default function AdminVouchersPage() {
           onClick={() => setTab("PLATFORM")}
           type="button"
         >
-          Voucher Sàn ({platformVouchers.length})
+          {tx("Voucher Sàn", "Platform Vouchers")} ({platformVouchers.length})
         </button>
         <button
           className={`admin-btn ${tab === "SHOP" ? "admin-btn-primary" : "admin-btn-secondary"}`}
           onClick={() => setTab("SHOP")}
           type="button"
         >
-          Voucher Gian Hàng ({shopVouchers.length})
+          {tx("Voucher Gian Hàng", "Shop Vouchers")} ({shopVouchers.length})
         </button>
       </div>
 
       {loading ? (
-        <p>Đang tải danh sách voucher...</p>
+        <p>{tx("Đang tải danh sách voucher...", "Loading vouchers...")}</p>
       ) : (
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Mã</th>
-                <th>Tiêu đề &amp; Ưu đãi</th>
-                <th>Đơn tối thiểu</th>
-                <th>Lượt dùng</th>
-                <th>Hiệu lực</th>
-                <th>Trạng thái</th>
-                <th>Thao tác</th>
+                <th>{tx("Mã", "Code")}</th>
+                <th>{tx("Tiêu đề & Ưu đãi", "Title & Benefit")}</th>
+                <th>{tx("Đơn tối thiểu", "Min spend")}</th>
+                <th>{tx("Lượt dùng", "Usage")}</th>
+                <th>{tx("Hiệu lực", "Validity")}</th>
+                <th>{tx("Trạng thái", "Status")}</th>
+                <th>{tx("Thao tác", "Actions")}</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>Chưa có voucher nào.</td>
+                  <td colSpan={7}>
+                    {tx("Chưa có voucher nào.", "No vouchers yet.")}
+                  </td>
                 </tr>
               ) : (
                 rows.map((v) => (
@@ -502,9 +624,13 @@ export default function AdminVouchersPage() {
                       </div>
                     </td>
                     <td>
-                      <div>{v.title?.vi || v.title?.en || v.code}</div>
+                      <div>
+                        {locale === "en"
+                          ? v.title?.en || v.title?.vi || v.code
+                          : v.title?.vi || v.title?.en || v.code}
+                      </div>
                       <div style={{ fontSize: 12, color: "#0f766e" }}>
-                        {formatBenefit(v)}
+                        {formatBenefit(v, tx)}
                       </div>
                     </td>
                     <td>{formatVnd(v.minSpendVnd)}</td>
@@ -512,17 +638,18 @@ export default function AdminVouchersPage() {
                       {v.usedTotalCount ?? 0} / {v.totalLimit}
                     </td>
                     <td style={{ fontSize: 12 }}>
-                      {new Date(v.startsAt).toLocaleDateString("vi-VN")} →{" "}
-                      {new Date(v.endsAt).toLocaleDateString("vi-VN")}
+                      {new Date(v.startsAt).toLocaleDateString(dateLocale)} →{" "}
+                      {new Date(v.endsAt).toLocaleDateString(dateLocale)}
                     </td>
                     <td>
                       <span
-                        className={`admin-badge ${v.adminSuspended || v.status === "ARCHIVED"
+                        className={`admin-badge ${
+                          v.adminSuspended || v.status === "ARCHIVED"
                             ? "admin-badge-suspended"
                             : v.status === "ACTIVE"
                               ? "admin-badge-active"
                               : "admin-badge-pending"
-                          }`}
+                        }`}
                       >
                         {v.adminSuspended ? "SUSPENDED" : v.status}
                       </span>
@@ -537,7 +664,7 @@ export default function AdminVouchersPage() {
                               onClick={() => void handleTransition(v, "ACTIVE")}
                               type="button"
                             >
-                              Kích hoạt
+                              {tx("Kích hoạt", "Activate")}
                             </button>
                           )}
                           {v.status === "ACTIVE" && (
@@ -547,7 +674,7 @@ export default function AdminVouchersPage() {
                               onClick={() => void handleTransition(v, "PAUSED")}
                               type="button"
                             >
-                              Tạm dừng
+                              {tx("Tạm dừng", "Pause")}
                             </button>
                           )}
                           {v.status !== "ARCHIVED" && (
@@ -557,7 +684,7 @@ export default function AdminVouchersPage() {
                               onClick={() => void handleTransition(v, "ARCHIVED")}
                               type="button"
                             >
-                              Lưu trữ
+                              {tx("Lưu trữ", "Archive")}
                             </button>
                           )}
                         </div>
@@ -570,18 +697,29 @@ export default function AdminVouchersPage() {
                                 [v.id]: e.target.value,
                               }))
                             }
-                            placeholder="Lý do..."
-                            style={{ minHeight: 32, padding: "0 8px", border: "1px solid #cbd5e1", borderRadius: 4, fontSize: 12, width: 130 }}
+                            placeholder={tx("Lý do...", "Reason...")}
+                            style={{
+                              minHeight: 32,
+                              padding: "0 8px",
+                              border: "1px solid #cbd5e1",
+                              borderRadius: 4,
+                              fontSize: 12,
+                              width: 130,
+                            }}
                             type="text"
                             value={suspendReasons[v.id] ?? ""}
                           />
                           <button
-                            className={`admin-btn ${v.adminSuspended ? "admin-btn-primary" : "admin-btn-secondary"}`}
+                            className={`admin-btn ${
+                              v.adminSuspended ? "admin-btn-primary" : "admin-btn-secondary"
+                            }`}
                             disabled={busyId === v.id}
                             onClick={() => void handleSuspendShopVoucher(v)}
                             type="button"
                           >
-                            {v.adminSuspended ? "Mở khóa" : "Khóa"}
+                            {v.adminSuspended
+                              ? tx("Mở khóa", "Unsuspend")
+                              : tx("Khóa", "Suspend")}
                           </button>
                         </div>
                       )}

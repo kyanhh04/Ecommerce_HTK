@@ -9,35 +9,36 @@ import {
   adminSuspendShop,
 } from "@/features/admin/admin-api";
 import type { AdminShop, PaginationMeta, ShopStatus } from "@/features/admin/types";
+import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
 
 type StatusFilter = ShopStatus | "ALL";
+type TxFn = (vi: string, en: string) => string;
 
-const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
-  { value: "ALL", label: "Tất cả" },
-  { value: "ACTIVE", label: "Đang hoạt động" },
-  { value: "PENDING", label: "Chờ duyệt" },
-  { value: "SUSPENDED", label: "Tạm dừng" },
-  { value: "DELETED", label: "Đã xóa" },
-];
-
-function getStatusLabel(status: ShopStatus) {
+function getStatusLabel(status: ShopStatus, tx: TxFn) {
   switch (status) {
     case "ACTIVE":
-      return "Đang hoạt động";
+      return tx("Đang hoạt động", "Active");
     case "PENDING":
-      return "Chờ duyệt";
+      return tx("Chờ duyệt", "Pending");
     case "SUSPENDED":
-      return "Tạm dừng";
+      return tx("Tạm dừng", "Suspended");
+    case "PENDING_DELETION":
+      return tx("Chờ xóa", "Pending deletion");
+    case "DELETION_BLOCKED":
+      return tx("Tạm chặn xóa", "Deletion blocked");
     case "DELETED":
-      return "Đã xóa";
+      return tx("Đã xóa", "Deleted");
+    default:
+      return String(status);
   }
 }
 
-function formatDate(value: string) {
+function formatDate(value: string, locale: "vi" | "en", tx: TxFn) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "Không có dữ liệu"
-    : date.toLocaleDateString("vi-VN");
+    ? tx("Không có dữ liệu", "No data")
+    : date.toLocaleDateString(locale === "en" ? "en-US" : "vi-VN");
 }
 
 function csvCell(value: string | null | undefined) {
@@ -65,6 +66,7 @@ async function getAllShops(search: string, status: StatusFilter) {
 }
 
 export default function AdminShopsPage() {
+  const { locale, tx } = useI18n();
   const [shops, setShops] = useState<AdminShop[]>([]);
   const [meta, setMeta] = useState<PaginationMeta>({
     page: 1,
@@ -78,7 +80,14 @@ export default function AdminShopsPage() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+
+  const statusFilters: Array<{ value: StatusFilter; label: string }> = [
+    { value: "ALL", label: tx("Tất cả", "All") },
+    { value: "ACTIVE", label: tx("Đang hoạt động", "Active") },
+    { value: "PENDING", label: tx("Chờ duyệt", "Pending") },
+    { value: "SUSPENDED", label: tx("Tạm dừng", "Suspended") },
+    { value: "DELETED", label: tx("Đã xóa", "Deleted") },
+  ];
 
   const loadShops = useCallback(async () => {
     try {
@@ -93,20 +102,27 @@ export default function AdminShopsPage() {
       setMeta(response.meta);
     } catch (cause) {
       setShops([]);
-      setError(
+      const msg =
         cause instanceof Error
           ? cause.message
-          : "Không thể tải gian hàng.",
-      );
+          : tx("Không thể tải gian hàng.", "Unable to load shops.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, [meta.limit, meta.page, search, status]);
+  }, [meta.limit, meta.page, search, status, tx]);
 
   useEffect(() => {
-    // Load server data; state updates happen after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadShops();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadShops();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadShops]);
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -116,19 +132,24 @@ export default function AdminShopsPage() {
   };
 
   const handleStatusAction = async (shop: AdminShop) => {
-    if (shop.status === "ACTIVE" && !window.confirm(`Tạm dừng "${shop.name}"?`)) {
+    if (
+      shop.status === "ACTIVE" &&
+      !window.confirm(
+        tx(`Tạm dừng "${shop.name}"?`, `Suspend "${shop.name}"?`),
+      )
+    ) {
       return;
     }
     if (
       (shop.status === "SUSPENDED" || shop.status === "DELETED") &&
-      !window.confirm(`Khôi phục "${shop.name}"?`)
+      !window.confirm(
+        tx(`Khôi phục "${shop.name}"?`, `Restore "${shop.name}"?`),
+      )
     ) {
       return;
     }
 
     setSavingId(shop.id);
-    setError(null);
-    setNotice(null);
     try {
       if (shop.status === "PENDING") {
         await adminApproveShop(shop.id);
@@ -137,13 +158,18 @@ export default function AdminShopsPage() {
       } else {
         await adminRestoreShop(shop.id);
       }
-      setNotice("Đã cập nhật trạng thái.");
+      toast.success(
+        tx("Đã cập nhật trạng thái gian hàng.", "Shop status updated."),
+      );
       await loadShops();
     } catch (cause) {
-      setError(
+      toast.error(
         cause instanceof Error
           ? cause.message
-          : "Không thể cập nhật trạng thái gian hàng.",
+          : tx(
+              "Không thể cập nhật trạng thái gian hàng.",
+              "Unable to update shop status.",
+            ),
       );
     } finally {
       setSavingId(null);
@@ -151,19 +177,26 @@ export default function AdminShopsPage() {
   };
 
   const handleExport = async () => {
-    setError(null);
     try {
       const rows = await getAllShops(search, status);
       const csv = [
-        ["Mã gian hàng", "Tên", "Email", "Điện thoại", "Chủ sở hữu", "Trạng thái", "Ngày tạo"],
+        [
+          tx("Mã gian hàng", "Shop ID"),
+          tx("Tên", "Name"),
+          "Email",
+          tx("Điện thoại", "Phone"),
+          tx("Chủ sở hữu", "Owner"),
+          tx("Trạng thái", "Status"),
+          tx("Ngày tạo", "Created At"),
+        ],
         ...rows.map((shop) => [
           shop.id,
           shop.name,
           shop.email,
           shop.phoneNumber ?? "",
           shop.userId,
-          getStatusLabel(shop.status),
-          formatDate(shop.createdAt),
+          getStatusLabel(shop.status, tx),
+          formatDate(shop.createdAt, locale, tx),
         ]),
       ]
         .map((row) => row.map(csvCell).join(","))
@@ -173,14 +206,23 @@ export default function AdminShopsPage() {
       );
       const link = document.createElement("a");
       link.href = url;
-      link.download = "gian-hang.csv";
+      link.download = locale === "en" ? "shops.csv" : "gian-hang.csv";
       link.click();
       URL.revokeObjectURL(url);
+      toast.success(
+        tx(
+          "Đã xuất danh sách gian hàng (CSV).",
+          "Exported shops list (CSV).",
+        ),
+      );
     } catch (cause) {
-      setError(
+      toast.error(
         cause instanceof Error
           ? cause.message
-          : "Không thể tải danh sách để xuất báo cáo.",
+          : tx(
+              "Không thể tải danh sách để xuất báo cáo.",
+              "Unable to load list for export.",
+            ),
       );
     }
   };
@@ -189,35 +231,41 @@ export default function AdminShopsPage() {
     <main className="admin-data-page">
       <header className="admin-page-header">
         <div>
-          <h1>Quản lý gian hàng</h1>
+          <h1>{tx("Quản lý gian hàng", "Shop Management")}</h1>
         </div>
         <button
           className="admin-button secondary"
           onClick={() => void handleExport()}
           type="button"
         >
-          Xuất CSV
+          {tx("Xuất CSV", "Export CSV")}
         </button>
       </header>
 
-      {error && <p className="admin-error-panel" role="alert">{error}</p>}
-      {notice && <p className="admin-success-panel" role="status">{notice}</p>}
+      {error && (
+        <p className="admin-error-panel" role="alert">
+          {error}
+        </p>
+      )}
 
       <section className="admin-data-card">
         <form className="admin-data-toolbar" onSubmit={handleSearch}>
           <label>
-            <span>Tìm gian hàng</span>
+            <span>{tx("Tìm gian hàng", "Search shops")}</span>
             <input
               onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Tên, email hoặc mã gian hàng"
+              placeholder={tx(
+                "Tên, email hoặc mã gian hàng",
+                "Name, email, or shop ID",
+              )}
               value={searchDraft}
             />
           </label>
           <button className="admin-button primary" type="submit">
-            Tìm kiếm
+            {tx("Tìm kiếm", "Search")}
           </button>
           <label>
-            <span>Trạng thái</span>
+            <span>{tx("Trạng thái", "Status")}</span>
             <select
               onChange={(event) => {
                 setMeta((current) => ({ ...current, page: 1 }));
@@ -225,7 +273,7 @@ export default function AdminShopsPage() {
               }}
               value={status}
             >
-              {STATUS_FILTERS.map((item) => (
+              {statusFilters.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                 </option>
@@ -238,19 +286,25 @@ export default function AdminShopsPage() {
           <table className="admin-data-table">
             <thead>
               <tr>
-                <th scope="col">Tên gian hàng</th>
-                <th scope="col">Liên hệ</th>
-                <th scope="col">Chủ sở hữu</th>
-                <th scope="col">Ngày tạo</th>
-                <th scope="col">Trạng thái</th>
-                <th scope="col">Thao tác</th>
+                <th scope="col">{tx("Tên gian hàng", "Shop name")}</th>
+                <th scope="col">{tx("Liên hệ", "Contact")}</th>
+                <th scope="col">{tx("Chủ sở hữu", "Owner")}</th>
+                <th scope="col">{tx("Ngày tạo", "Created")}</th>
+                <th scope="col">{tx("Trạng thái", "Status")}</th>
+                <th scope="col">{tx("Thao tác", "Actions")}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6}>Đang tải...</td></tr>
+                <tr>
+                  <td colSpan={6}>{tx("Đang tải...", "Loading...")}</td>
+                </tr>
               ) : shops.length === 0 ? (
-                <tr><td colSpan={6}>Không có gian hàng phù hợp.</td></tr>
+                <tr>
+                  <td colSpan={6}>
+                    {tx("Không có gian hàng phù hợp.", "No matching shops.")}
+                  </td>
+                </tr>
               ) : (
                 shops.map((shop) => (
                   <tr key={shop.id}>
@@ -262,13 +316,17 @@ export default function AdminShopsPage() {
                       <span>{shop.email}</span>
                       <small>{shop.phoneNumber || "—"}</small>
                     </td>
-                    <td><code>{shop.userId}</code></td>
-                    <td>{formatDate(shop.createdAt)}</td>
-                    <td>{getStatusLabel(shop.status)}</td>
+                    <td>
+                      <code>{shop.userId}</code>
+                    </td>
+                    <td>{formatDate(shop.createdAt, locale, tx)}</td>
+                    <td>{getStatusLabel(shop.status, tx)}</td>
                     <td>
                       <div className="admin-row-actions">
-                        <Link href={`/admin/shops/${encodeURIComponent(shop.id)}`}>
-                          Chi tiết
+                        <Link
+                          href={`/admin/shops/${encodeURIComponent(shop.id)}`}
+                        >
+                          {tx("Chi tiết", "Details")}
                         </Link>
                         <button
                           disabled={savingId === shop.id}
@@ -276,12 +334,12 @@ export default function AdminShopsPage() {
                           type="button"
                         >
                           {savingId === shop.id
-                            ? "Đang lưu..."
+                            ? tx("Đang lưu...", "Saving...")
                             : shop.status === "PENDING"
-                              ? "Duyệt"
+                              ? tx("Duyệt", "Approve")
                               : shop.status === "ACTIVE"
-                                ? "Tạm dừng"
-                                : "Khôi phục"}
+                                ? tx("Tạm dừng", "Suspend")
+                                : tx("Khôi phục", "Restore")}
                         </button>
                       </div>
                     </td>
@@ -295,23 +353,27 @@ export default function AdminShopsPage() {
         <footer className="admin-pagination">
           <span>
             {meta.total === 0
-              ? "0 gian hàng"
+              ? tx("0 gian hàng", "0 shops")
               : `${(meta.page - 1) * meta.limit + 1}–${Math.min(meta.page * meta.limit, meta.total)} / ${meta.total}`}
           </span>
           <div>
             <button
               disabled={loading || meta.page <= 1}
-              onClick={() => setMeta((current) => ({ ...current, page: current.page - 1 }))}
+              onClick={() =>
+                setMeta((current) => ({ ...current, page: current.page - 1 }))
+              }
               type="button"
             >
-              Trang trước
+              {tx("Trang trước", "Previous")}
             </button>
             <button
               disabled={loading || meta.page >= meta.totalPages}
-              onClick={() => setMeta((current) => ({ ...current, page: current.page + 1 }))}
+              onClick={() =>
+                setMeta((current) => ({ ...current, page: current.page + 1 }))
+              }
               type="button"
             >
-              Trang sau
+              {tx("Trang sau", "Next")}
             </button>
           </div>
         </footer>

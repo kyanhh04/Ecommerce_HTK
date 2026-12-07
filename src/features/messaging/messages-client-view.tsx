@@ -30,6 +30,8 @@ import { getProduct } from "@/features/catalog/data";
 import { getOrders } from "@/features/order/data";
 import type { ShopOrderSummary } from "@/features/order/types";
 import { getStoredSession } from "@/features/user/auth-client";
+import { isAdminSession } from "@/features/user/role-policy";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n/client";
@@ -185,6 +187,7 @@ function getInitials(name: string): string {
 
 export function MessagesClientView() {
   const { locale } = useI18n();
+  const isAdmin = useIsAdminSession();
   const tx = useCallback(
     (vi: string, en: string) => (locale === "en" ? en : vi),
     [locale],
@@ -246,7 +249,9 @@ export function MessagesClientView() {
           await Promise.all([
             fetchPublicShops().catch(() => [] as PublicShopRecord[]),
             listGatewayConversations("customer", 30),
-            getOrders(session.tokens.accessToken, 1, 50).catch(() => null),
+            isAdminSession(session)
+              ? Promise.resolve(null)
+              : getOrders(session.tokens.accessToken, 1, 50).catch(() => null),
             typeof fetchFollowedShopIds === "function"
               ? fetchFollowedShopIds(session.tokens.accessToken).catch(
                   () => [] as string[],
@@ -1522,9 +1527,11 @@ export function MessagesClientView() {
                         "No orders with this shop yet. Browse products or check your cart.",
                       )}
                     </p>
-                    <Link className="msg-outline-btn" href="/cart">
-                      {tx("Xem giỏ hàng", "View cart")}
-                    </Link>
+                    {!isAdmin && (
+                      <Link className="msg-outline-btn" href="/cart">
+                        {tx("Xem giỏ hàng", "View cart")}
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>

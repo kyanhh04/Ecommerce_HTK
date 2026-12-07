@@ -1,3 +1,4 @@
+import { BuyerOnlyGuard } from "@/components/buyer-only-guard";
 import { CartClientView } from "@/features/order/cart-client-view";
 import "@/styles/cart.css";
 
@@ -7,5 +8,9 @@ export const metadata = {
 };
 
 export default function CartPage() {
-  return <CartClientView />;
+  return (
+    <BuyerOnlyGuard>
+      <CartClientView />
+    </BuyerOnlyGuard>
+  );
 }

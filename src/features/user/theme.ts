@@ -22,6 +22,82 @@ export const DEFAULT_THEME: UiTheme = {
   colors: DEFAULT_THEME_COLORS,
 };
 
+export const THEME_PREVIEW_MESSAGE_TYPE = "HTK_THEME_PREVIEW" as const;
+
+export const THEME_MIN_CONTRAST_RATIO = 4.5;
+
+const CONTENT_TEXT_TOKENS: ReadonlyArray<keyof ThemeColors> = [
+  "textPrimary",
+  "textSecondary",
+  "brandPrimary",
+  "success",
+  "error",
+];
+
+export const THEME_CONTRAST_PAIRS: ReadonlyArray<
+  readonly [keyof ThemeColors, keyof ThemeColors]
+> = [
+  ...CONTENT_TEXT_TOKENS.flatMap((foreground) =>
+    (["background", "surface"] as const).map(
+      (background) => [foreground, background] as const,
+    ),
+  ),
+  ["textPrimary", "brandSubtle"],
+  ["textSecondary", "brandSubtle"],
+  ["brandPrimary", "brandSubtle"],
+  ["textOnAction", "brandPrimary"],
+  ["textOnAction", "brandPrimaryHover"],
+  ["textOnAction", "purchasePrimary"],
+  ["textOnAction", "purchasePrimaryHover"],
+];
+
+export interface ThemeContrastViolation {
+  foreground: keyof ThemeColors;
+  background: keyof ThemeColors;
+  ratio: number;
+  minimumRatio: number;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+function relativeLuminance(hex: string): number {
+  const linear = [1, 3, 5].map((offset) => {
+    const component = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return component <= 0.04045
+      ? component / 12.92
+      : ((component + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+export function getContrastRatio(foreground: string, background: string): number {
+  const first = relativeLuminance(foreground);
+  const second = relativeLuminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+export function getThemeContrastViolations(
+  colors: Partial<ThemeColors>,
+): ThemeContrastViolation[] {
+  const merged = { ...DEFAULT_THEME_COLORS, ...colors };
+  const violations: ThemeContrastViolation[] = [];
+  for (const [foreground, background] of THEME_CONTRAST_PAIRS) {
+    const fg = merged[foreground]?.trim() ?? "";
+    const bg = merged[background]?.trim() ?? "";
+    if (!HEX_COLOR_RE.test(fg) || !HEX_COLOR_RE.test(bg)) continue;
+    const ratio = getContrastRatio(fg, bg);
+    if (ratio < THEME_MIN_CONTRAST_RATIO) {
+      violations.push({
+        foreground,
+        background,
+        ratio: Number(ratio.toFixed(2)),
+        minimumRatio: THEME_MIN_CONTRAST_RATIO,
+      });
+    }
+  }
+  return violations;
+}
+
 /**
  * Maps User-Service theme color keys to Frontend CSS variable definitions.
  */
@@ -69,15 +145,26 @@ export function generateThemeCss(
 }
 
 /**
- * Injects CSS variables directly onto document.documentElement at runtime.
+ * Injects CSS variables directly onto a target Document's root element at runtime.
  */
-export function applyThemeToDom(colors: Partial<ThemeColors>): void {
-  if (typeof document === "undefined") return;
-  const root = document.documentElement;
+export function applyThemeToDocument(
+  doc: Document | null | undefined,
+  colors: Partial<ThemeColors>,
+): void {
+  if (!doc?.documentElement) return;
+  const root = doc.documentElement;
   const vars = themeToCssVariables(colors);
   for (const [key, value] of Object.entries(vars)) {
     root.style.setProperty(key, value);
   }
+}
+
+/**
+ * Injects CSS variables directly onto document.documentElement at runtime.
+ */
+export function applyThemeToDom(colors: Partial<ThemeColors>): void {
+  if (typeof document === "undefined") return;
+  applyThemeToDocument(document, colors);
 }
 
 /**

@@ -15,6 +15,7 @@
  */
 
 import { Suspense } from "react";
+import { BuyerOnlyGuard } from "@/components/buyer-only-guard";
 import { MessagesClientView } from "@/features/messaging/messages-client-view";
 
 export const metadata = {
@@ -24,15 +25,17 @@ export const metadata = {
 
 export default function MessagesPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="msg-page-shell">
-          <div className="msg-state-box">Đang tải hộp thoại trò chuyện...</div>
-        </div>
-      }
-    >
-      <MessagesClientView />
-    </Suspense>
+    <BuyerOnlyGuard>
+      <Suspense
+        fallback={
+          <div className="msg-page-shell">
+            <div className="msg-state-box">Đang tải hộp thoại trò chuyện...</div>
+          </div>
+        }
+      >
+        <MessagesClientView />
+      </Suspense>
+    </BuyerOnlyGuard>
   );
 }
 

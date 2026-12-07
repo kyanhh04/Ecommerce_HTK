@@ -20,8 +20,11 @@ import React, { useCallback, useEffect, useState } from "react";
 import { listAdminDisputes, resolveAdminDispute } from "@/features/order/data";
 import type { OrderDisputeSummary } from "@/features/order/types";
 import { formatVnd } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
 
 export default function AdminDisputesPage() {
+  const { tx } = useI18n();
   const [disputes, setDisputes] = useState<OrderDisputeSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -29,20 +32,26 @@ export default function AdminDisputesPage() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadDisputes = useCallback(async (status: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await listAdminDisputes(status || undefined);
-      setDisputes(res.items ?? []);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Không thể tải danh sách khiếu nại.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadDisputes = useCallback(
+    async (status: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await listAdminDisputes(status || undefined);
+        setDisputes(res.items ?? []);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : tx("Không thể tải danh sách khiếu nại.", "Unable to load disputes.");
+        setError(msg);
+        toast.error(msg);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tx],
+  );
 
   useEffect(() => {
     let active = true;
@@ -72,8 +81,23 @@ export default function AdminDisputesPage() {
       setDisputes((prev) =>
         prev.map((d) => (d.id === disputeId ? { ...d, ...updated } : d)),
       );
+      toast.success(
+        decision === "REFUND_BUYER"
+          ? tx(
+              "Đã phán quyết hoàn tiền cho khách hàng.",
+              "Resolved: refunded the buyer.",
+            )
+          : tx(
+              "Đã phán quyết giải ngân cho gian hàng.",
+              "Resolved: released funds to the shop.",
+            ),
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể phán quyết khiếu nại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể phán quyết khiếu nại.", "Unable to resolve dispute."),
+      );
     } finally {
       setBusyId(null);
     }
@@ -93,14 +117,17 @@ export default function AdminDisputesPage() {
       >
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 600, margin: 0, color: "#18181b" }}>
-            Phân xử khiếu nại 3 bên
+            {tx("Phân xử khiếu nại 3 bên", "3-Party Dispute Arbitration")}
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#71717a" }}>
-            Kiểm tra bằng chứng từ Khách hàng và phản hồi của Shop để phán quyết hoàn tiền hoặc giải ngân.
+            {tx(
+              "Kiểm tra bằng chứng từ Khách hàng và phản hồi của Shop để phán quyết hoàn tiền hoặc giải ngân.",
+              "Review customer evidence and shop responses to decide between refunding the buyer or releasing funds to the shop.",
+            )}
           </p>
         </div>
         <select
-          aria-label="Lọc trạng thái khiếu nại"
+          aria-label={tx("Lọc trạng thái khiếu nại", "Filter dispute status")}
           onChange={(e) => setStatusFilter(e.target.value)}
           style={{
             minHeight: 40,
@@ -112,11 +139,19 @@ export default function AdminDisputesPage() {
           }}
           value={statusFilter}
         >
-          <option value="">Tất cả khiếu nại</option>
-          <option value="SELLER_REJECTED">Shop từ chối (Chờ Admin)</option>
-          <option value="OPEN">Mới mở (Trong 48h của Shop)</option>
-          <option value="ADMIN_REFUND_BUYER">Đã hoàn tiền Khách</option>
-          <option value="ADMIN_RELEASE_TO_SHOP">Đã giải ngân cho Shop</option>
+          <option value="">{tx("Tất cả khiếu nại", "All disputes")}</option>
+          <option value="SELLER_REJECTED">
+            {tx("Shop từ chối (Chờ Admin)", "Seller rejected (Awaiting Admin)")}
+          </option>
+          <option value="OPEN">
+            {tx("Mới mở (Trong 48h của Shop)", "Open (Within Shop's 48h window)")}
+          </option>
+          <option value="ADMIN_REFUND_BUYER">
+            {tx("Đã hoàn tiền Khách", "Refunded Buyer")}
+          </option>
+          <option value="ADMIN_RELEASE_TO_SHOP">
+            {tx("Đã giải ngân cho Shop", "Released to Shop")}
+          </option>
         </select>
       </div>
 
@@ -136,12 +171,26 @@ export default function AdminDisputesPage() {
       )}
 
       {loading ? (
-        <div style={{ padding: 24, background: "#f6f6f7", borderRadius: 4, color: "#71717a" }}>
-          Đang tải danh sách khiếu nại...
+        <div
+          style={{
+            padding: 24,
+            background: "#f6f6f7",
+            borderRadius: 4,
+            color: "#71717a",
+          }}
+        >
+          {tx("Đang tải danh sách khiếu nại...", "Loading disputes...")}
         </div>
       ) : disputes.length === 0 ? (
-        <div style={{ padding: 24, border: "1px solid #e4e4e7", borderRadius: 4, color: "#71717a" }}>
-          Chưa có khiếu nại nào phù hợp.
+        <div
+          style={{
+            padding: 24,
+            border: "1px solid #e4e4e7",
+            borderRadius: 4,
+            color: "#71717a",
+          }}
+        >
+          {tx("Chưa có khiếu nại nào phù hợp.", "No matching disputes yet.")}
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -170,7 +219,8 @@ export default function AdminDisputesPage() {
                   }}
                 >
                   <div style={{ fontSize: 14, fontWeight: 600, color: "#18181b" }}>
-                    Đơn #{d.shopOrderId.slice(0, 8)} · {d.order?.shopName || d.shopId.slice(0, 8)} ·{" "}
+                    {tx("Đơn", "Order")} #{d.shopOrderId.slice(0, 8)} ·{" "}
+                    {d.order?.shopName || d.shopId.slice(0, 8)} ·{" "}
                     <span style={{ color: "#e5482d", fontVariantNumeric: "tabular-nums" }}>
                       {formatVnd(d.order?.shopTotalVnd ?? 0)}
                     </span>
@@ -191,7 +241,7 @@ export default function AdminDisputesPage() {
                 </div>
 
                 <div style={{ fontSize: 13.5 }}>
-                  <strong>Lý do:</strong> {d.reason}
+                  <strong>{tx("Lý do:", "Reason:")}</strong> {d.reason}
                 </div>
                 <div style={{ fontSize: 13.5, color: "#3f3f46" }}>{d.description}</div>
 
@@ -212,15 +262,25 @@ export default function AdminDisputesPage() {
                         }}
                         target="_blank"
                       >
-                        Bằng chứng {idx + 1}
+                        {tx("Bằng chứng", "Evidence")} {idx + 1}
                       </a>
                     ))}
                   </div>
                 )}
 
                 {d.sellerNote && (
-                  <div style={{ padding: 10, background: "#f6f6f7", borderRadius: 4, fontSize: 13 }}>
-                    <strong>Phản hồi của Shop ({d.sellerDecision}):</strong> {d.sellerNote}
+                  <div
+                    style={{
+                      padding: 10,
+                      background: "#f6f6f7",
+                      borderRadius: 4,
+                      fontSize: 13,
+                    }}
+                  >
+                    <strong>
+                      {tx("Phản hồi của Shop", "Shop response")} ({d.sellerDecision}):
+                    </strong>{" "}
+                    {d.sellerNote}
                   </div>
                 )}
 
@@ -238,7 +298,10 @@ export default function AdminDisputesPage() {
                       onChange={(e) =>
                         setNotes((prev) => ({ ...prev, [d.id]: e.target.value }))
                       }
-                      placeholder="Ghi chú phán quyết của Admin..."
+                      placeholder={tx(
+                        "Ghi chú phán quyết của Admin...",
+                        "Admin resolution note...",
+                      )}
                       style={{
                         flex: 1,
                         minWidth: 220,
@@ -267,7 +330,7 @@ export default function AdminDisputesPage() {
                       }}
                       type="button"
                     >
-                      Hoàn tiền cho Khách
+                      {tx("Hoàn tiền cho Khách", "Refund Buyer")}
                     </button>
                     <button
                       disabled={busyId === d.id}
@@ -285,18 +348,19 @@ export default function AdminDisputesPage() {
                       }}
                       type="button"
                     >
-                      Giải ngân cho Shop
+                      {tx("Giải ngân cho Shop", "Release to Shop")}
                     </button>
                   </div>
                 ) : (
                   <div style={{ fontSize: 13, color: "#71717a" }}>
-                    Phán quyết: {d.adminDecision || d.sellerDecision || d.status}
+                    {tx("Phán quyết:", "Decision:")}{" "}
+                    {d.adminDecision || d.sellerDecision || d.status}
                     {d.adminNote ? ` · ${d.adminNote}` : ""}
                     {d.refundedAmountVnd > 0
-                      ? ` · Đã hoàn ${formatVnd(d.refundedAmountVnd)}`
+                      ? ` · ${tx("Đã hoàn", "Refunded")} ${formatVnd(d.refundedAmountVnd)}`
                       : ""}
                     {d.pointsClawedBack > 0
-                      ? ` · Thu hồi ${d.pointsClawedBack} điểm`
+                      ? ` · ${tx("Thu hồi", "Clawed back")} ${d.pointsClawedBack} ${tx("điểm", "pts")}`
                       : ""}
                   </div>
                 )}

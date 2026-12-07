@@ -49,6 +49,7 @@ import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n } from "@/lib/i18n/client";
 import { useMockData } from "@/lib/api/data-source";
 import { getStoredSession } from "@/features/user/auth-client";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { getShopInfo } from "./types";
 import { addProductSummaryToCart } from "@/features/order/cart-client";
 import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
@@ -122,6 +123,7 @@ export function HomeClientView({
   initialShops = [],
 }: HomeClientViewProps) {
   const { locale, tx } = useI18n();
+  const isAdmin = useIsAdminSession();
 
   const shopMap = useMemo(() => {
     const map = new Map<string, PublicShopInfo>();
@@ -646,15 +648,17 @@ export function HomeClientView({
           </div>
         </Link>
 
-        <div className="craft-card-action">
-          <button
-            className="craft-add-btn"
-            onClick={() => handleAddToCart(product)}
-            type="button"
-          >
-            {tx("Thêm vào giỏ", "Add to cart")}
-          </button>
-        </div>
+        {!isAdmin && (
+          <div className="craft-card-action">
+            <button
+              className="craft-add-btn"
+              onClick={() => handleAddToCart(product)}
+              type="button"
+            >
+              {tx("Thêm vào giỏ", "Add to cart")}
+            </button>
+          </div>
+        )}
       </div>
     );
   };

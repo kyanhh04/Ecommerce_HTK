@@ -4,6 +4,7 @@ import { gatewayRequest } from "@/lib/api/client";
 import type {
   AdminBannerInput,
   AdminCategory,
+  AdminCategoryRequest,
   AdminI18nHistoryEntry,
   AdminI18nMessage,
   AdminPaymentTransaction,
@@ -68,6 +69,21 @@ function normalizeAdminShop(shop: ApiAdminShop): AdminShop {
   };
 }
 
+function normalizeShopAuditLog(log: AdminShopAuditLog): AdminShopAuditLog {
+  const oldStatus = log.oldStatus ?? log.fromStatus ?? null;
+  const newStatus = log.newStatus ?? log.toStatus ?? null;
+  const operatorId = log.operatorId ?? log.performedBy ?? "";
+  const action =
+    log.action || (newStatus ? `Đổi trạng thái → ${newStatus}` : "Cập nhật");
+  return {
+    ...log,
+    action,
+    oldStatus,
+    newStatus,
+    operatorId,
+  };
+}
+
 function queryString(params: Record<string, string | number | undefined>) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -113,6 +129,7 @@ export async function adminGetUserById(
 ): Promise<AdminUserDetail> {
   const response = await adminRequest<
     ApiAdminUser & {
+      _count?: { refreshTokens?: number };
       addresses: Array<{
         id: string;
         receiverName: string;
@@ -132,7 +149,8 @@ export async function adminGetUserById(
   >(`/v1/admin/users/${encodeURIComponent(userId)}`);
   return {
     ...normalizeAdminUser(response),
-    addresses: response.addresses.map((address) => ({
+    activeSessionsCount: response._count?.refreshTokens ?? 0,
+    addresses: (response.addresses ?? []).map((address) => ({
       id: address.id,
       recipientName: address.receiverName,
       phoneNumber: address.phone,
@@ -142,7 +160,7 @@ export async function adminGetUserById(
       city: address.province,
       isDefault: address.isDefault,
     })),
-    oauthAccounts: response.oauthAccounts.map((account) => ({
+    oauthAccounts: (response.oauthAccounts ?? []).map((account) => ({
       provider: account.provider,
       providerEmail: account.providerEmail,
       createdAt: account.createdAt,
@@ -180,14 +198,15 @@ export async function adminUpdateUserRole(
   userId: string,
   dto: UpdateUserRoleDto,
 ): Promise<AdminUser> {
-  const response = await adminRequest<ApiAdminUser>(
+  const response = await adminRequest<ApiAdminUser | { user: ApiAdminUser }>(
     `/v1/admin/users/${encodeURIComponent(userId)}/role`,
     {
       method: "PATCH",
       body: JSON.stringify(dto),
     },
   );
-  return normalizeAdminUser(response);
+  const raw = "user" in response && response.user ? response.user : (response as ApiAdminUser);
+  return normalizeAdminUser(raw);
 }
 
 export async function adminGetShops(
@@ -228,7 +247,7 @@ export async function adminGetShopById(
   >(`/v1/admin/shops/${encodeURIComponent(shopId)}`);
   return {
     ...normalizeAdminShop(response),
-    auditLogs: response.auditLogs,
+    auditLogs: response.auditLogs?.map(normalizeShopAuditLog),
   };
 }
 
@@ -256,12 +275,13 @@ export async function adminRestoreShop(shopId: string): Promise<AdminShop> {
   return normalizeAdminShop(response.shop);
 }
 
-export function adminGetShopAuditLogs(
+export async function adminGetShopAuditLogs(
   shopId: string,
 ): Promise<AdminShopAuditLog[]> {
-  return adminRequest(
+  const logs = await adminRequest<AdminShopAuditLog[]>(
     `/v1/admin/shops/${encodeURIComponent(shopId)}/audit-logs`,
   );
+  return logs.map(normalizeShopAuditLog);
 }
 
 export async function adminGetCategories(): Promise<AdminCategory[]> {
@@ -293,21 +313,71 @@ export function adminUpdateCategory(
   );
 }
 
+export function adminDeleteCategory(
+  categoryId: string,
+): Promise<{ deleted: true; categoryId: string }> {
+  return adminRequest(
+    `/v1/admin/categories/${encodeURIComponent(categoryId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
+export async function adminGetCategoryRequests(
+  status?: AdminCategoryRequest["status"],
+): Promise<AdminCategoryRequest[]> {
+  const response = await adminRequest<{ items: AdminCategoryRequest[] }>(
+    `/v1/admin/category-requests${queryString({ status })}`,
+  );
+  return response.items;
+}
+
+export function adminApproveCategoryRequest(
+  requestId: string,
+  input: { name?: string; adminNote?: string } = {},
+): Promise<{ request: AdminCategoryRequest; category: AdminCategory }> {
+  return adminRequest(
+    `/v1/admin/category-requests/${encodeURIComponent(requestId)}/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function adminRejectCategoryRequest(
+  requestId: string,
+  input: { adminNote?: string } = {},
+): Promise<{ request: AdminCategoryRequest }> {
+  return adminRequest(
+    `/v1/admin/category-requests/${encodeURIComponent(requestId)}/reject`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 export function adminGetTheme(): Promise<AdminTheme> {
   return adminRequest("/v1/admin/theme");
 }
 
 export function adminUpdateTheme(
+  expectedVersion: number,
   colors: Partial<ThemeColors>,
 ): Promise<AdminTheme> {
   return adminRequest("/v1/admin/theme", {
     method: "PATCH",
-    body: JSON.stringify({ colors }),
+    body: JSON.stringify({ expectedVersion, colors }),
   });
 }
 
-export function adminResetTheme(): Promise<AdminTheme> {
-  return adminRequest("/v1/admin/theme/reset", { method: "POST" });
+export function adminResetTheme(expectedVersion: number): Promise<AdminTheme> {
+  return adminRequest("/v1/admin/theme/reset", {
+    method: "POST",
+    body: JSON.stringify({ expectedVersion }),
+  });
 }
 
 export async function adminGetThemeHistory(): Promise<AdminThemeRevision[]> {

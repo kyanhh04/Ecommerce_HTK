@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   adminApproveShop,
-  adminGetShopAuditLogs,
   adminGetShopById,
   adminRestoreShop,
   adminSuspendShop,
@@ -14,92 +13,129 @@ import type {
   AdminShopAuditLog,
   AdminShopDetail,
 } from "@/features/admin/types";
+import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
 
 interface ShopDetailPageProps {
   shopId: string;
 }
 
-function formatDate(value: string) {
+type TxFn = (vi: string, en: string) => string;
+
+function formatDate(value: string, locale: "vi" | "en", tx: TxFn) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "Không có dữ liệu"
-    : date.toLocaleString("vi-VN");
+    ? tx("Không có dữ liệu", "No data")
+    : date.toLocaleString(locale === "en" ? "en-US" : "vi-VN");
 }
 
-function getStatusLabel(status: AdminShop["status"]) {
+function getStatusLabel(
+  status: AdminShop["status"] | null | undefined,
+  tx: TxFn,
+) {
   switch (status) {
     case "ACTIVE":
-      return "Đang hoạt động";
+      return tx("Đang hoạt động", "Active");
     case "PENDING":
-      return "Chờ duyệt";
+      return tx("Chờ duyệt", "Pending");
     case "SUSPENDED":
-      return "Tạm dừng";
+      return tx("Tạm dừng", "Suspended");
+    case "PENDING_DELETION":
+      return tx("Chờ xóa", "Pending deletion");
+    case "DELETION_BLOCKED":
+      return tx("Tạm chặn xóa", "Deletion blocked");
     case "DELETED":
-      return "Đã xóa";
+      return tx("Đã xóa", "Deleted");
+    default:
+      return "—";
   }
 }
 
+function formatRating(
+  avg: number | undefined,
+  count: number | undefined,
+  locale: "vi" | "en",
+  tx: TxFn,
+) {
+  if (!count || count <= 0 || typeof avg !== "number") {
+    return tx("Chưa có đánh giá", "No ratings yet");
+  }
+  const avgStr =
+    locale === "en" ? avg.toFixed(1) : avg.toFixed(1).replace(".", ",");
+  const countStr = count.toLocaleString(locale === "en" ? "en-US" : "vi-VN");
+  return `${avgStr}/5 (${countStr} ${tx("đánh giá", "reviews")})`;
+}
+
 export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
+  const { locale, tx } = useI18n();
   const [shop, setShop] = useState<AdminShopDetail | null>(null);
   const [auditLogs, setAuditLogs] = useState<AdminShopAuditLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [auditLoading, setAuditLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [auditError, setAuditError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [logoLoadError, setLogoLoadError] = useState(false);
+  const [bannerLoadError, setBannerLoadError] = useState(false);
 
   const loadShop = useCallback(async () => {
     try {
       const data = await adminGetShopById(shopId);
       setError(null);
+      setLogoLoadError(false);
+      setBannerLoadError(false);
       setShop(data);
+      if (data.auditLogs) {
+        setAuditLogs(data.auditLogs);
+      }
     } catch (cause) {
       setShop(null);
-      setError(
+      const msg =
         cause instanceof Error
           ? cause.message
-          : "Không thể tải gian hàng.",
-      );
+          : tx("Không thể tải gian hàng.", "Unable to load shop.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, [shopId]);
+  }, [shopId, tx]);
 
   useEffect(() => {
-    // Load server data; state updates happen after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadShop();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void loadShop();
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [loadShop]);
-
-  const loadAuditLogs = async () => {
-    setAuditLoading(true);
-    setAuditError(null);
-    try {
-      setAuditLogs(await adminGetShopAuditLogs(shopId));
-    } catch (cause) {
-      setAuditError(
-        cause instanceof Error
-          ? cause.message
-          : "Không thể tải lịch sử.",
-      );
-    } finally {
-      setAuditLoading(false);
-    }
-  };
 
   const handleStatusAction = async () => {
     if (!shop) return;
-    const action = shop.status === "PENDING"
-      ? "Duyệt"
-      : shop.status === "ACTIVE"
-        ? "Tạm dừng"
-        : "Khôi phục";
-    if (!window.confirm(`${action} gian hàng "${shop.name}"?`)) return;
+    const actionVi =
+      shop.status === "PENDING"
+        ? "Duyệt"
+        : shop.status === "ACTIVE"
+          ? "Tạm dừng"
+          : "Khôi phục";
+    const actionEn =
+      shop.status === "PENDING"
+        ? "Approve"
+        : shop.status === "ACTIVE"
+          ? "Suspend"
+          : "Restore";
+    if (
+      !window.confirm(
+        tx(
+          `${actionVi} gian hàng "${shop.name}"?`,
+          `${actionEn} shop "${shop.name}"?`,
+        ),
+      )
+    )
+      return;
 
     setSaving(true);
-    setError(null);
-    setNotice(null);
     try {
       let updated: AdminShop;
       if (shop.status === "PENDING") {
@@ -109,13 +145,15 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
       } else {
         updated = await adminRestoreShop(shop.id);
       }
-      setShop((current) => current ? { ...current, ...updated } : current);
-      setNotice("Đã cập nhật trạng thái.");
+      setShop((current) => (current ? { ...current, ...updated } : current));
+      toast.success(
+        tx("Đã cập nhật trạng thái gian hàng.", "Shop status updated."),
+      );
     } catch (cause) {
-      setError(
+      toast.error(
         cause instanceof Error
           ? cause.message
-          : "Không thể cập nhật gian hàng.",
+          : tx("Không thể cập nhật gian hàng.", "Unable to update shop."),
       );
     } finally {
       setSaving(false);
@@ -124,10 +162,12 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
 
   return (
     <main className="admin-data-page">
-      <Link href="/admin/shops">Quay lại gian hàng</Link>
+      <Link href="/admin/users">
+        {tx("Quay lại Người dùng & Shop", "Back to Users & Shops")}
+      </Link>
       <header className="admin-page-header">
         <div>
-          <h1>{shop?.name || "Chi tiết gian hàng"}</h1>
+          <h1>{shop?.name || tx("Chi tiết gian hàng", "Shop Details")}</h1>
         </div>
         {shop && (
           <button
@@ -136,11 +176,13 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
             onClick={() => void handleStatusAction()}
             type="button"
           >
-            {saving ? "Đang lưu..." : shop.status === "PENDING"
-              ? "Duyệt gian hàng"
-              : shop.status === "ACTIVE"
-                ? "Tạm dừng gian hàng"
-                : "Khôi phục gian hàng"}
+            {saving
+              ? tx("Đang lưu...", "Saving...")
+              : shop.status === "PENDING"
+                ? tx("Duyệt gian hàng", "Approve shop")
+                : shop.status === "ACTIVE"
+                  ? tx("Tạm dừng gian hàng", "Suspend shop")
+                  : tx("Khôi phục gian hàng", "Restore shop")}
           </button>
         )}
       </header>
@@ -153,56 +195,235 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
             onClick={() => void loadShop()}
             type="button"
           >
-            Thử lại
+            {tx("Thử lại", "Retry")}
           </button>
         </div>
       )}
-      {notice && <p className="admin-success-panel" role="status">{notice}</p>}
       {loading ? (
-        <p aria-live="polite">Đang tải...</p>
+        <p aria-live="polite">{tx("Đang tải...", "Loading...")}</p>
       ) : shop ? (
         <>
-          <section aria-label="Thông tin gian hàng" className="admin-data-card">
+          <section
+            aria-label={tx("Thông tin gian hàng", "Shop information")}
+            className="admin-data-card"
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 16,
+                marginBottom: 20,
+                paddingBottom: 16,
+                borderBottom: "1px solid #e4e4e7",
+              }}
+            >
+              <div
+                style={{
+                  width: 80,
+                  height: 80,
+                  borderRadius: 4,
+                  overflow: "hidden",
+                  border: "1px solid #e4e4e7",
+                  background: "#f6f6f7",
+                  flexShrink: 0,
+                  display: "grid",
+                  placeItems: "center",
+                  color: "#71717a",
+                  fontSize: 12,
+                }}
+              >
+                {shop.logoUrl && !logoLoadError ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    alt={`Logo ${shop.name}`}
+                    onError={() => setLogoLoadError(true)}
+                    src={shop.logoUrl}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <span>{tx("Chưa có logo", "No logo")}</span>
+                )}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 18, fontWeight: 600, color: "#18181b" }}>
+                  {shop.name}
+                </div>
+                <div style={{ fontSize: 13, color: "#71717a", marginTop: 4 }}>
+                  {getStatusLabel(shop.status, tx)}
+                  {shop.slug ? ` · /shops/${shop.slug}` : ""}
+                </div>
+                {shop.slug && shop.status === "ACTIVE" && (
+                  <Link
+                    href={`/shops/${shop.slug}`}
+                    style={{
+                      display: "inline-block",
+                      marginTop: 6,
+                      fontSize: 13,
+                      textDecoration: "underline",
+                    }}
+                  >
+                    {tx("Xem trang gian hàng", "View shop page")}
+                  </Link>
+                )}
+              </div>
+            </div>
+
+            {shop.bannerUrl && !bannerLoadError && (
+              <div style={{ marginBottom: 20 }}>
+                <div style={{ fontSize: 13, color: "#71717a", marginBottom: 8 }}>
+                  {tx("Ảnh bìa", "Banner")}
+                </div>
+                <div
+                  style={{
+                    width: "100%",
+                    maxWidth: 480,
+                    aspectRatio: "16 / 6",
+                    borderRadius: 4,
+                    overflow: "hidden",
+                    border: "1px solid #e4e4e7",
+                    background: "#f6f6f7",
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    alt={tx(`Ảnh bìa ${shop.name}`, `${shop.name} banner`)}
+                    onError={() => setBannerLoadError(true)}
+                    src={shop.bannerUrl}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </div>
+              </div>
+            )}
+
             <dl className="admin-detail-grid">
-              <div><dt>Mã gian hàng</dt><dd>{shop.id}</dd></div>
-              <div><dt>Tên gian hàng</dt><dd>{shop.name}</dd></div>
-              <div><dt>Slug</dt><dd>{shop.slug || "—"}</dd></div>
-              <div><dt>Email</dt><dd>{shop.email || "—"}</dd></div>
-              <div><dt>Số điện thoại</dt><dd>{shop.phoneNumber || "—"}</dd></div>
-              <div><dt>Chủ sở hữu</dt><dd>{shop.userId}</dd></div>
-              <div><dt>Trạng thái</dt><dd>{getStatusLabel(shop.status)}</dd></div>
-              <div><dt>Ngày tạo</dt><dd>{formatDate(shop.createdAt)}</dd></div>
-              <div><dt>Mô tả</dt><dd>{shop.description || "—"}</dd></div>
-              <div><dt>Logo</dt><dd>{shop.logoUrl || "—"}</dd></div>
-              <div><dt>Ảnh bìa</dt><dd>{shop.bannerUrl || "—"}</dd></div>
+              <div>
+                <dt>{tx("Mã gian hàng", "Shop ID")}</dt>
+                <dd>{shop.id}</dd>
+              </div>
+              <div>
+                <dt>{tx("Tên gian hàng", "Shop name")}</dt>
+                <dd>{shop.name}</dd>
+              </div>
+              <div>
+                <dt>Slug</dt>
+                <dd>{shop.slug || "—"}</dd>
+              </div>
+              <div>
+                <dt>{tx("Trạng thái", "Status")}</dt>
+                <dd>{getStatusLabel(shop.status, tx)}</dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd>{shop.email || "—"}</dd>
+              </div>
+              <div>
+                <dt>{tx("Số điện thoại", "Phone number")}</dt>
+                <dd>{shop.phoneNumber || "—"}</dd>
+              </div>
+              <div>
+                <dt>{tx("Chủ sở hữu", "Owner")}</dt>
+                <dd>
+                  <Link
+                    href={`/admin/users/${shop.userId}`}
+                    style={{ textDecoration: "underline" }}
+                  >
+                    {shop.userId}
+                  </Link>
+                </dd>
+              </div>
+              <div>
+                <dt>{tx("Địa chỉ", "Address")}</dt>
+                <dd>{shop.address || "—"}</dd>
+              </div>
+              <div>
+                <dt>{tx("Đánh giá", "Rating")}</dt>
+                <dd style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {formatRating(shop.ratingAvg, shop.ratingCount, locale, tx)}
+                </dd>
+              </div>
+              <div>
+                <dt>{tx("Người theo dõi", "Followers")}</dt>
+                <dd style={{ fontVariantNumeric: "tabular-nums" }}>
+                  {(shop.followerCount ?? 0).toLocaleString(
+                    locale === "en" ? "en-US" : "vi-VN",
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{tx("Ngày tạo", "Created at")}</dt>
+                <dd>{formatDate(shop.createdAt, locale, tx)}</dd>
+              </div>
+              <div>
+                <dt>{tx("Ngày duyệt", "Approved at")}</dt>
+                <dd>
+                  {shop.verifiedAt
+                    ? formatDate(shop.verifiedAt, locale, tx)
+                    : tx("Chưa duyệt", "Not approved")}
+                </dd>
+              </div>
+              <div>
+                <dt>{tx("Cập nhật gần nhất", "Last updated")}</dt>
+                <dd>
+                  {shop.updatedAt
+                    ? formatDate(shop.updatedAt, locale, tx)
+                    : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>{tx("Mô tả", "Description")}</dt>
+                <dd>{shop.description || "—"}</dd>
+              </div>
+              {shop.blockedReason && (
+                <div>
+                  <dt>{tx("Lý do chặn xóa", "Deletion block reason")}</dt>
+                  <dd>{shop.blockedReason}</dd>
+                </div>
+              )}
+              {shop.deletionReason && (
+                <div>
+                  <dt>{tx("Lý do yêu cầu xóa", "Deletion request reason")}</dt>
+                  <dd>{shop.deletionReason}</dd>
+                </div>
+              )}
+              {shop.scheduledPurgeAt && (
+                <div>
+                  <dt>{tx("Dự kiến xóa vĩnh viễn", "Scheduled permanent purge")}</dt>
+                  <dd>{formatDate(shop.scheduledPurgeAt, locale, tx)}</dd>
+                </div>
+              )}
+              {shop.deletedAt && (
+                <div>
+                  <dt>{tx("Thời điểm xóa", "Deleted at")}</dt>
+                  <dd>{formatDate(shop.deletedAt, locale, tx)}</dd>
+                </div>
+              )}
             </dl>
           </section>
 
-          <section aria-label="Lịch sử kiểm duyệt" className="admin-data-card">
+          <section
+            aria-label={tx("Lịch sử kiểm duyệt", "Moderation history")}
+            className="admin-data-card"
+          >
             <div className="admin-section-heading">
-              <h2>Lịch sử kiểm duyệt</h2>
-              <button
-                className="admin-button secondary"
-                disabled={auditLoading}
-                onClick={() => void loadAuditLogs()}
-                type="button"
-              >
-                {auditLoading ? "Đang tải..." : "Tải lịch sử"}
-              </button>
+              <h2>{tx("Lịch sử kiểm duyệt", "Moderation History")}</h2>
             </div>
-            {auditError && <p role="alert">{auditError}</p>}
-            {auditLogs.length === 0 && !auditLoading ? (
-              <p>Chưa có lịch sử kiểm duyệt.</p>
+            {auditLogs.length === 0 ? (
+              <p>{tx("Chưa có lịch sử kiểm duyệt.", "No moderation history yet.")}</p>
             ) : (
               <ul className="admin-detail-list">
                 {auditLogs.map((entry) => (
                   <li key={entry.id}>
-                    <strong>{entry.action}</strong>
-                    <span>{entry.reason || "Không có ghi chú"}</span>
-                    <span>
-                      {entry.oldStatus || "—"} → {entry.newStatus || "—"}
-                    </span>
-                    <span>{formatDate(entry.createdAt)}</span>
+                    <strong>
+                      {getStatusLabel(entry.oldStatus, tx)} →{" "}
+                      {getStatusLabel(entry.newStatus, tx)}
+                    </strong>
+                    <span>{entry.reason || tx("Không có ghi chú", "No notes")}</span>
+                    {entry.operatorId && (
+                      <span>
+                        {tx("Người thực hiện:", "Operator:")} {entry.operatorId}
+                      </span>
+                    )}
+                    <span>{formatDate(entry.createdAt, locale, tx)}</span>
                   </li>
                 ))}
               </ul>

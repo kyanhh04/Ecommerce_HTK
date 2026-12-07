@@ -27,9 +27,11 @@ import type {
   AdminI18nHistoryEntry,
   AdminI18nMessage,
 } from "@/features/admin/types";
+import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
 export default function AdminI18nPage() {
+  const { locale, tx } = useI18n();
   const [messages, setMessages] = useState<AdminI18nMessage[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -51,16 +53,24 @@ export default function AdminI18nPage() {
       setMessages(data);
     } catch (err) {
       setMessages([]);
-      setError(err instanceof Error ? err.message : "Tải thông điệp thất bại.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : tx("Tải thông điệp thất bại.", "Failed to load messages."),
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tx]);
 
   useEffect(() => {
-    // Load server data; state updates happen after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadMessages();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadMessages();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadMessages]);
 
   const handleOpenEdit = (msg: AdminI18nMessage) => {
@@ -80,21 +90,47 @@ export default function AdminI18nPage() {
         await adminUpdateI18nMessage(editingMsg.key, "en", editEn);
       }
       setEditingMsg(null);
-      toast.success(`Đã cập nhật bản dịch cho key "${editingMsg.key}".`);
+      toast.success(
+        tx(
+          `Đã cập nhật bản dịch cho key "${editingMsg.key}".`,
+          `Updated translation for key "${editingMsg.key}".`,
+        ),
+      );
       await loadMessages();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Cập nhật bản dịch thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Cập nhật bản dịch thất bại.", "Failed to update translation."),
+      );
     }
   };
 
-  const handleReset = async (msg: AdminI18nMessage, locale: string) => {
-    if (!confirm(`Khôi phục bản dịch [${locale}] của "${msg.key}" về mặc định catalog?`)) return;
+  const handleReset = async (msg: AdminI18nMessage, targetLocale: string) => {
+    if (
+      !confirm(
+        tx(
+          `Khôi phục bản dịch [${targetLocale}] của "${msg.key}" về mặc định catalog?`,
+          `Reset [${targetLocale}] translation for "${msg.key}" to catalog default?`,
+        ),
+      )
+    )
+      return;
     try {
-      await adminResetI18nMessage(msg.key, locale);
-      toast.success(`Đã khôi phục bản dịch [${locale}].`);
+      await adminResetI18nMessage(msg.key, targetLocale);
+      toast.success(
+        tx(
+          `Đã khôi phục bản dịch [${targetLocale}].`,
+          `Reset [${targetLocale}] translation.`,
+        ),
+      );
       await loadMessages();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Khôi phục thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Khôi phục thất bại.", "Reset failed."),
+      );
     }
   };
 
@@ -104,7 +140,11 @@ export default function AdminI18nPage() {
       const hist = await adminGetI18nMessageHistory(key);
       setHistoryEntries(hist);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Tải lịch sử bản dịch thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Tải lịch sử bản dịch thất bại.", "Failed to load translation history."),
+      );
     }
   };
 
@@ -119,13 +159,23 @@ export default function AdminI18nPage() {
     );
   });
 
+  const dateLocale = locale === "en" ? "en-US" : "vi-VN";
+
   return (
     <div>
       <div className="admin-header">
         <div>
-          <h1 className="admin-title">Quản trị Đa Ngôn Ngữ & Thông Điệp (i18n)</h1>
+          <h1 className="admin-title">
+            {tx(
+              "Quản trị Đa Ngôn Ngữ & Thông Điệp (i18n)",
+              "Internationalization & Messages (i18n)",
+            )}
+          </h1>
           <p className="admin-subtitle">
-            Tùy biến các chuỗi thông báo lỗi, thông điệp hệ thống cho cả tiếng Việt (vi) và tiếng Anh (en)
+            {tx(
+              "Tùy biến các chuỗi thông báo lỗi, thông điệp hệ thống cho cả tiếng Việt (vi) và tiếng Anh (en)",
+              "Customize system messages and error strings for both Vietnamese (vi) and English (en).",
+            )}
           </p>
         </div>
       </div>
@@ -138,7 +188,7 @@ export default function AdminI18nPage() {
             onClick={() => void loadMessages()}
             type="button"
           >
-            Thử tải lại
+            {tx("Thử tải lại", "Retry")}
           </button>
         </div>
       )}
@@ -148,42 +198,43 @@ export default function AdminI18nPage() {
         <div className="admin-card-header">
           <input
             type="text"
-            placeholder="Tìm theo mã key, nội dung tiếng Việt hoặc tiếng Anh..."
+            placeholder={tx(
+              "Tìm theo mã key, nội dung tiếng Việt hoặc tiếng Anh...",
+              "Search by key, Vietnamese text, or English text...",
+            )}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="admin-input"
             style={{ minWidth: 320, maxWidth: 450 }}
           />
-          <button
-            type="button"
-            onClick={loadMessages}
-            className="admin-btn admin-btn-secondary admin-btn-sm"
-          >
-            Làm mới
-          </button>
         </div>
 
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
               <tr>
-                <th style={{ width: "25%" }}>Mã Key</th>
-                <th style={{ width: "35%" }}>Tiếng Việt (vi)</th>
-                <th style={{ width: "25%" }}>Tiếng Anh (en)</th>
-                <th style={{ textAlign: "right", width: "15%" }}>Thao tác</th>
+                <th style={{ width: "25%" }}>{tx("Mã Key", "Key")}</th>
+                <th style={{ width: "35%" }}>{tx("Tiếng Việt (vi)", "Vietnamese (vi)")}</th>
+                <th style={{ width: "25%" }}>{tx("Tiếng Anh (en)", "English (en)")}</th>
+                <th style={{ textAlign: "right", width: "15%" }}>
+                  {tx("Thao tác", "Actions")}
+                </th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
                   <td colSpan={4} style={{ textAlign: "center", padding: 32 }}>
-                    Đang tải danh sách thông điệp...
+                    {tx("Đang tải danh sách thông điệp...", "Loading messages...")}
                   </td>
                 </tr>
               ) : filteredMessages.length === 0 ? (
                 <tr>
                   <td colSpan={4} style={{ textAlign: "center", padding: 32, color: "var(--muted)" }}>
-                    Không tìm thấy chuỗi thông điệp phù hợp.
+                    {tx(
+                      "Không tìm thấy chuỗi thông điệp phù hợp.",
+                      "No matching messages found.",
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -197,8 +248,16 @@ export default function AdminI18nPage() {
                         </div>
                       )}
                     </td>
-                    <td>{msg.translations.vi || <em style={{ color: "var(--muted)" }}>(Trống)</em>}</td>
-                    <td>{msg.translations.en || <em style={{ color: "var(--muted)" }}>(Trống)</em>}</td>
+                    <td>
+                      {msg.translations.vi || (
+                        <em style={{ color: "var(--muted)" }}>{tx("(Trống)", "(Empty)")}</em>
+                      )}
+                    </td>
+                    <td>
+                      {msg.translations.en || (
+                        <em style={{ color: "var(--muted)" }}>{tx("(Trống)", "(Empty)")}</em>
+                      )}
+                    </td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <button
                         type="button"
@@ -206,7 +265,7 @@ export default function AdminI18nPage() {
                         className="admin-btn admin-btn-secondary admin-btn-sm"
                         style={{ marginRight: 6 }}
                       >
-                        Sửa
+                        {tx("Sửa", "Edit")}
                       </button>
                       <button
                         type="button"
@@ -214,13 +273,13 @@ export default function AdminI18nPage() {
                         className="admin-btn admin-btn-secondary admin-btn-sm"
                         style={{ marginRight: 6 }}
                       >
-                        Lịch sử
+                        {tx("Lịch sử", "History")}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleReset(msg, "vi")}
                         className="admin-btn admin-btn-secondary admin-btn-sm"
-                        title="Khôi phục tiếng Việt gốc"
+                        title={tx("Khôi phục tiếng Việt gốc", "Reset Vietnamese default")}
                       >
                         Reset
                       </button>
@@ -238,7 +297,9 @@ export default function AdminI18nPage() {
         <div className="admin-modal-overlay">
           <div className="admin-modal">
             <div className="admin-modal-header">
-              <h3 className="admin-modal-title">Chỉnh sửa bản dịch: {editingMsg.key}</h3>
+              <h3 className="admin-modal-title">
+                {tx("Chỉnh sửa bản dịch:", "Edit translation:")} {editingMsg.key}
+              </h3>
               <button
                 type="button"
                 className="admin-modal-close"
@@ -251,7 +312,8 @@ export default function AdminI18nPage() {
               <div className="admin-modal-body">
                 <div>
                   <label style={{ display: "block", fontSize: "14px", fontWeight: 600, marginBottom: 6 }}>
-                    Bản dịch Tiếng Việt (vi) <span style={{ color: "var(--error)" }}>*</span>:
+                    {tx("Bản dịch Tiếng Việt (vi)", "Vietnamese translation (vi)")}{" "}
+                    <span style={{ color: "var(--error)" }}>*</span>:
                   </label>
                   <textarea
                     rows={2}
@@ -264,7 +326,8 @@ export default function AdminI18nPage() {
                 </div>
                 <div>
                   <label style={{ display: "block", fontSize: "14px", fontWeight: 600, marginBottom: 6 }}>
-                    Bản dịch Tiếng Anh (en) <span style={{ color: "var(--error)" }}>*</span>:
+                    {tx("Bản dịch Tiếng Anh (en)", "English translation (en)")}{" "}
+                    <span style={{ color: "var(--error)" }}>*</span>:
                   </label>
                   <textarea
                     rows={2}
@@ -282,10 +345,10 @@ export default function AdminI18nPage() {
                   className="admin-btn admin-btn-secondary"
                   onClick={() => setEditingMsg(null)}
                 >
-                  Hủy
+                  {tx("Hủy", "Cancel")}
                 </button>
                 <button type="submit" className="admin-btn admin-btn-primary">
-                  Lưu bản dịch
+                  {tx("Lưu bản dịch", "Save translation")}
                 </button>
               </div>
             </form>
@@ -298,7 +361,9 @@ export default function AdminI18nPage() {
         <div className="admin-modal-overlay">
           <div className="admin-modal" style={{ maxWidth: 600 }}>
             <div className="admin-modal-header">
-              <h3 className="admin-modal-title">Lịch sử thay đổi: {historyKey}</h3>
+              <h3 className="admin-modal-title">
+                {tx("Lịch sử thay đổi:", "Change history:")} {historyKey}
+              </h3>
               <button
                 type="button"
                 className="admin-modal-close"
@@ -310,7 +375,10 @@ export default function AdminI18nPage() {
             <div className="admin-modal-body">
               {historyEntries.length === 0 ? (
                 <div style={{ textAlign: "center", color: "var(--muted)", padding: 24 }}>
-                  Chưa có lần chỉnh sửa thủ công nào được ghi nhận cho key này.
+                  {tx(
+                    "Chưa có lần chỉnh sửa thủ công nào được ghi nhận cho key này.",
+                    "No manual edits recorded for this key yet.",
+                  )}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -328,15 +396,17 @@ export default function AdminI18nPage() {
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
                         <span className="admin-badge admin-badge-active">{h.locale}</span>
                         <span style={{ fontSize: "14px", color: "var(--muted)" }}>
-                          {new Date(h.createdAt).toLocaleString("vi-VN")}
+                          {new Date(h.createdAt).toLocaleString(dateLocale)}
                         </span>
                       </div>
                       {h.oldValue && (
                         <div style={{ color: "var(--muted)", textDecoration: "line-through" }}>
-                          Cũ: {h.oldValue}
+                          {tx("Cũ:", "Old:")} {h.oldValue}
                         </div>
                       )}
-                      <div style={{ fontWeight: 600, color: "var(--text)" }}>Mới: {h.newValue}</div>
+                      <div style={{ fontWeight: 600, color: "var(--text)" }}>
+                        {tx("Mới:", "New:")} {h.newValue}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -348,7 +418,7 @@ export default function AdminI18nPage() {
                 className="admin-btn admin-btn-secondary"
                 onClick={() => setHistoryKey(null)}
               >
-                Đóng
+                {tx("Đóng", "Close")}
               </button>
             </div>
           </div>

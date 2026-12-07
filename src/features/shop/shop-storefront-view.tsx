@@ -33,6 +33,7 @@ import {
 } from "@/features/promotion/voucher-client";
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
 import { getStoredSession } from "@/features/user/auth-client";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n, type SupportedLocale } from "@/lib/i18n/client";
@@ -85,6 +86,7 @@ function formatFollowerCount(count: number): string {
 export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
   const router = useRouter();
   const { locale, tx } = useI18n();
+  const isAdmin = useIsAdminSession();
   const [shop, setShop] = useState<PublicShopRecord | null>(null);
   const [products, setProducts] = useState<ProductSummary[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -691,18 +693,20 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
                         </div>
                       </div>
                     </div>
-                    <button
-                      className={`sf-voucher-save-btn ${saved ? "is-saved" : ""}`}
-                      disabled={claimingId === v.id}
-                      onClick={() => void handleSaveVoucher(v)}
-                      type="button"
-                    >
-                      {claimingId === v.id
-                        ? tx("Đang lưu...", "Saving...")
-                        : saved
-                          ? tx("Đã lưu", "Saved")
-                          : tx("Lưu mã", "Save")}
-                    </button>
+                    {!isAdmin && (
+                      <button
+                        className={`sf-voucher-save-btn ${saved ? "is-saved" : ""}`}
+                        disabled={claimingId === v.id}
+                        onClick={() => void handleSaveVoucher(v)}
+                        type="button"
+                      >
+                        {claimingId === v.id
+                          ? tx("Đang lưu...", "Saving...")
+                          : saved
+                            ? tx("Đã lưu", "Saved")
+                            : tx("Lưu mã", "Save")}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -958,22 +962,24 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
                               )}
                             </div>
                           </div>
-                          <button
-                            aria-label={tx(
-                              `Thêm ${product.name} vào giỏ hàng`,
-                              `Add ${product.name} to cart`,
-                            )}
-                            className="sf-add-cart-btn"
-                            onClick={() => void handleAddToCart(product)}
-                            title={tx("Thêm vào giỏ hàng", "Add to cart")}
-                            type="button"
-                          >
-                            <svg fill="none" height="16" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" width="16">
-                              <circle cx="9" cy="21" r="1" />
-                              <circle cx="20" cy="21" r="1" />
-                              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-                            </svg>
-                          </button>
+                          {!isAdmin && (
+                            <button
+                              aria-label={tx(
+                                `Thêm ${product.name} vào giỏ hàng`,
+                                `Add ${product.name} to cart`,
+                              )}
+                              className="sf-add-cart-btn"
+                              onClick={() => void handleAddToCart(product)}
+                              title={tx("Thêm vào giỏ hàng", "Add to cart")}
+                              type="button"
+                            >
+                              <svg fill="none" height="16" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" width="16">
+                                <circle cx="9" cy="21" r="1" />
+                                <circle cx="20" cy="21" r="1" />
+                                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                              </svg>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>

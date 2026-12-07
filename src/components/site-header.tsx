@@ -32,8 +32,10 @@ import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   logoutUser,
+  syncSessionUserProfile,
   type AuthSession,
 } from "@/features/user/auth-client";
+import { isAdminSession } from "@/features/user/role-policy";
 import { getMyShop, type SellerShop } from "@/features/shop/data";
 import {
   subscribeToCart,
@@ -284,10 +286,16 @@ export function SiteHeader() {
 
   const sessionAccessToken = activeSession?.tokens?.accessToken || "";
   const sessionUserId = activeSession?.user?.userId || "";
+  const isAdmin = isAdminSession(activeSession);
+
+  useEffect(() => {
+    if (!sessionAccessToken) return;
+    void syncSessionUserProfile();
+  }, [sessionAccessToken]);
 
   useEffect(() => {
     let active = true;
-    if (!sessionAccessToken || !sessionUserId) {
+    if (!sessionAccessToken || !sessionUserId || isAdmin) {
       Promise.resolve().then(() => {
         if (!active) return;
         setMyShop(null);
@@ -313,13 +321,13 @@ export function SiteHeader() {
     return () => {
       active = false;
     };
-  }, [sessionAccessToken, sessionUserId]);
+  }, [sessionAccessToken, sessionUserId, isAdmin]);
 
   const rawHeaderAvatar = activeSession?.user?.avatarUrl;
   const headerAvatarSrc =
     rawHeaderAvatar && rawHeaderAvatar !== failedAvatarUrl
       ? rawHeaderAvatar
-      : "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png";
+      : "/images/user-avatar.png";
 
   const sellerLinkState = useMemo(() => {
     if (!activeSession) {
@@ -425,10 +433,14 @@ export function SiteHeader() {
       <div className="craft-header-topbar">
         <div className="craft-header-topbar-inner">
           <div className="craft-topbar-left">
-            <Link className="craft-topbar-link" href={sellerLinkState.href}>
-              {sellerLinkState.label}
-            </Link>
-            <span className="craft-topbar-sep">|</span>
+            {!isAdmin && (
+              <>
+                <Link className="craft-topbar-link" href={sellerLinkState.href}>
+                  {sellerLinkState.label}
+                </Link>
+                <span className="craft-topbar-sep">|</span>
+              </>
+            )}
             <span className="craft-topbar-connect-label">
               {translate("header.connect", currentLocale)}
             </span>
@@ -951,95 +963,99 @@ export function SiteHeader() {
                       <span>{translate("header.my_account", currentLocale)}</span>
                     </Link>
 
-                    <Link
-                      className="craft-user-dropdown-item"
-                      href="/account/orders"
-                      onClick={() => setIsUserMenuOpen(false)}
-                      role="menuitem"
-                    >
-                      <svg
-                        fill="none"
-                        height="16"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        width="16"
-                      >
-                        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-                        <line x1="3" y1="6" x2="21" y2="6" />
-                        <path d="M16 10a4 4 0 0 1-8 0" />
-                      </svg>
-                      <span>{translate("header.my_orders", currentLocale)}</span>
-                    </Link>
+                    {!isAdmin && (
+                      <>
+                        <Link
+                          className="craft-user-dropdown-item"
+                          href="/account/orders"
+                          onClick={() => setIsUserMenuOpen(false)}
+                          role="menuitem"
+                        >
+                          <svg
+                            fill="none"
+                            height="16"
+                            stroke="currentColor"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                            width="16"
+                          >
+                            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+                            <line x1="3" y1="6" x2="21" y2="6" />
+                            <path d="M16 10a4 4 0 0 1-8 0" />
+                          </svg>
+                          <span>{translate("header.my_orders", currentLocale)}</span>
+                        </Link>
 
-                    <Link
-                      className="craft-user-dropdown-item"
-                      href="/account/loyalty"
-                      onClick={() => setIsUserMenuOpen(false)}
-                      role="menuitem"
-                    >
-                      <svg
-                        fill="none"
-                        height="16"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        width="16"
-                      >
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="M12 7v10M9 10h6" />
-                      </svg>
-                      <span>{currentLocale === "en" ? "Loyalty points" : "Điểm tích lũy"}</span>
-                    </Link>
+                        <Link
+                          className="craft-user-dropdown-item"
+                          href="/account/loyalty"
+                          onClick={() => setIsUserMenuOpen(false)}
+                          role="menuitem"
+                        >
+                          <svg
+                            fill="none"
+                            height="16"
+                            stroke="currentColor"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                            width="16"
+                          >
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 7v10M9 10h6" />
+                          </svg>
+                          <span>{currentLocale === "en" ? "Loyalty points" : "Điểm tích lũy"}</span>
+                        </Link>
 
-                    <Link
-                      className="craft-user-dropdown-item"
-                      href="/messages"
-                      onClick={() => setIsUserMenuOpen(false)}
-                      role="menuitem"
-                    >
-                      <svg
-                        fill="none"
-                        height="16"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        width="16"
-                      >
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                      </svg>
-                      <span>{currentLocale === "en" ? "Messages" : "Tin nhắn"}</span>
-                    </Link>
+                        <Link
+                          className="craft-user-dropdown-item"
+                          href="/messages"
+                          onClick={() => setIsUserMenuOpen(false)}
+                          role="menuitem"
+                        >
+                          <svg
+                            fill="none"
+                            height="16"
+                            stroke="currentColor"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                            width="16"
+                          >
+                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                          </svg>
+                          <span>{currentLocale === "en" ? "Messages" : "Tin nhắn"}</span>
+                        </Link>
 
-                    <Link
-                      className="craft-user-dropdown-item"
-                      href={sellerLinkState.href}
-                      onClick={() => setIsUserMenuOpen(false)}
-                      role="menuitem"
-                    >
-                      <svg
-                        fill="none"
-                        height="16"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                        width="16"
-                      >
-                        <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                        <polyline points="9 22 9 12 15 12 15 22" />
-                      </svg>
-                      <span>{sellerLinkState.label}</span>
-                    </Link>
+                        <Link
+                          className="craft-user-dropdown-item"
+                          href={sellerLinkState.href}
+                          onClick={() => setIsUserMenuOpen(false)}
+                          role="menuitem"
+                        >
+                          <svg
+                            fill="none"
+                            height="16"
+                            stroke="currentColor"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                            width="16"
+                          >
+                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                            <polyline points="9 22 9 12 15 12 15 22" />
+                          </svg>
+                          <span>{sellerLinkState.label}</span>
+                        </Link>
+                      </>
+                    )}
 
-                    {activeSession.user.role === "ADMIN" && (
+                    {isAdmin && (
                       <Link
                         className="craft-user-dropdown-item"
                         href="/admin"
@@ -1103,16 +1119,6 @@ export function SiteHeader() {
               </div>
             )}
 
-            {activeSession?.user?.role === "ADMIN" && (
-              <Link
-                className="craft-admin-badge"
-                href="/admin"
-                title={translate("header.open_admin", currentLocale)}
-              >
-                Admin
-              </Link>
-            )}
-
             {/* Notification Icon */}
             <Link
               className="craft-icon-btn"
@@ -1136,36 +1142,78 @@ export function SiteHeader() {
               <span className="craft-dot-badge" />
             </Link>
 
-            {/* Shopping Cart Icon with Count Badge */}
-            <Link
-              aria-label={translate("header.view_cart", currentLocale)}
-              className="craft-cart-btn"
-              href="/cart"
-              title={translate("header.cart", currentLocale)}
-            >
-              <div className="craft-cart-icon-wrap">
-                <svg
-                  fill="none"
-                  height="22"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  width="22"
-                >
-                  <circle cx="9" cy="21" r="1" />
-                  <circle cx="20" cy="21" r="1" />
-                  <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6" />
-                </svg>
-                <span className="craft-cart-count">
-                  {cartCount > 99 ? "99+" : cartCount}
-                </span>
-              </div>
-            </Link>
+            {/* Shopping Cart Icon with Count Badge (hidden for ADMIN accounts) */}
+            {!isAdmin && (
+              <Link
+                aria-label={translate("header.view_cart", currentLocale)}
+                className="craft-cart-btn"
+                href="/cart"
+                title={translate("header.cart", currentLocale)}
+              >
+                <div className="craft-cart-icon-wrap">
+                  <svg
+                    fill="none"
+                    height="22"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    width="22"
+                  >
+                    <circle cx="9" cy="21" r="1" />
+                    <circle cx="20" cy="21" r="1" />
+                    <path d="M1 1h4l2.68 13.39a2 2 0 002 1.61h9.72a2 2 0 002-1.61L23 6H6" />
+                  </svg>
+                  <span className="craft-cart-count">
+                    {cartCount > 99 ? "99+" : cartCount}
+                  </span>
+                </div>
+              </Link>
+            )}
           </div>
         </div>
       </div>
+      {isAdmin && (
+        <div
+          role="status"
+          style={{
+            background: "#f6f6f7",
+            borderBottom: "1px solid #e4e4e7",
+            padding: "8px 16px",
+            fontSize: 13,
+            color: "#18181b",
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1200,
+              margin: "0 auto",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <span>
+              {currentLocale === "en"
+                ? "Viewing storefront as Administrator (read-only mode, shopping disabled)."
+                : "Đang xem giao diện sàn bằng tài khoản quản trị (chế độ chỉ xem, không hỗ trợ mua sắm)."}
+            </span>
+            <Link
+              href="/admin"
+              style={{
+                color: "var(--brand, #E5482D)",
+                fontWeight: 600,
+                textDecoration: "underline",
+              }}
+            >
+              {currentLocale === "en" ? "Back to Admin Portal" : "Về trang quản trị"}
+            </Link>
+          </div>
+        </div>
+      )}
       <LogoutConfirmModal
         loading={isLoggingOut}
         onCancel={() => setShowLogoutConfirm(false)}

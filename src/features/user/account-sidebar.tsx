@@ -21,6 +21,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/client";
 import type { AuthSession } from "./auth-client";
+import { useIsAdminSession } from "./use-role-policy";
 
 export type AccountTabKey =
   | "profile"
@@ -40,11 +41,11 @@ interface AccountSidebarProps {
 export function AccountSidebar({ activeTab }: AccountSidebarProps) {
   const { tx } = useI18n();
   const pathname = usePathname();
-  const [username, setUsername] = useState("rraruh3ivp");
-  const [avatarUrl, setAvatarUrl] = useState<string>(
-    "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png"
-  );
+  const isAdmin = useIsAdminSession();
+  const [username, setUsername] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string>("/images/user-avatar.png");
   const [sidebarFallback, setSidebarFallback] = useState(false);
+  const displayName = username || tx("Tài khoản", "Account");
 
   useEffect(() => {
     let mounted = true;
@@ -89,13 +90,13 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
         <div className="sidebar-avatar-circle">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            alt={username}
+            alt={displayName}
             onError={() => setSidebarFallback(true)}
-            src={sidebarFallback || !avatarUrl ? "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png" : avatarUrl}
+            src={sidebarFallback || !avatarUrl ? "/images/user-avatar.png" : avatarUrl}
           />
         </div>
         <div className="sidebar-user-info">
-          <span className="sidebar-username">{username}</span>
+          <span className="sidebar-username">{displayName}</span>
           <Link className="sidebar-edit-profile-link" href="/account">
             <svg
               fill="none"
@@ -148,14 +149,16 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
             >
               <Link href="/account">{tx("Hồ Sơ", "Profile")}</Link>
             </li>
-            <li
-              className={`sidebar-sub-item ${isTabActive("address", "/account/address") ? "active" : ""
-                }`}
-            >
-              <Link href="/account/address">
-                {tx("Địa Chỉ Nhận Hàng", "Shipping Addresses")}
-              </Link>
-            </li>
+            {!isAdmin && (
+              <li
+                className={`sidebar-sub-item ${isTabActive("address", "/account/address") ? "active" : ""
+                  }`}
+              >
+                <Link href="/account/address">
+                  {tx("Địa Chỉ Nhận Hàng", "Shipping Addresses")}
+                </Link>
+              </li>
+            )}
             <li
               className={`sidebar-sub-item ${isTabActive("password", "/account/password") ? "active" : ""
                 }`}
@@ -185,85 +188,95 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
           </ul>
         </div>
 
-        {/* Group 3: Orders */}
-        <div className="sidebar-nav-group">
-          <Link
-            className={`sidebar-nav-item-root ${pathname?.startsWith("/account/orders") || pathname?.startsWith("/orders") ? "active-root" : ""
-              }`}
-            href="/account/orders"
-          >
-            <span className="sidebar-nav-icon">
-              <svg
-                fill="none"
-                height="16"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="16"
+        {isAdmin ? (
+          <div className="sidebar-nav-group">
+            <Link className="sidebar-nav-item-root" href="/admin">
+              <span>{tx("Về trang quản trị", "Admin Portal")}</span>
+            </Link>
+          </div>
+        ) : (
+          <>
+            {/* Group 3: Orders */}
+            <div className="sidebar-nav-group">
+              <Link
+                className={`sidebar-nav-item-root ${pathname?.startsWith("/account/orders") || pathname?.startsWith("/orders") ? "active-root" : ""
+                  }`}
+                href="/account/orders"
               >
-                <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <path d="M16 10a4 4 0 0 1-8 0" />
-              </svg>
-            </span>
-            <span>{tx("Đơn Mua", "My Orders")}</span>
-          </Link>
-        </div>
+                <span className="sidebar-nav-icon">
+                  <svg
+                    fill="none"
+                    height="16"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    width="16"
+                  >
+                    <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+                    <line x1="3" y1="6" x2="21" y2="6" />
+                    <path d="M16 10a4 4 0 0 1-8 0" />
+                  </svg>
+                </span>
+                <span>{tx("Đơn Mua", "My Orders")}</span>
+              </Link>
+            </div>
 
-        {/* Group 4: Vouchers */}
-        <div className="sidebar-nav-group">
-          <Link
-            className={`sidebar-nav-item-root ${isTabActive("vouchers", "/account/vouchers") ? "active-root" : ""
-              }`}
-            href="/account/vouchers"
-          >
-            <span className="sidebar-nav-icon">
-              <svg
-                fill="none"
-                height="16"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="16"
+            {/* Group 4: Vouchers */}
+            <div className="sidebar-nav-group">
+              <Link
+                className={`sidebar-nav-item-root ${isTabActive("vouchers", "/account/vouchers") ? "active-root" : ""
+                  }`}
+                href="/account/vouchers"
               >
-                <rect height="12" rx="2" width="20" x="2" y="6" />
-                <circle cx="12" cy="12" r="2" />
-                <path d="M6 12h.01M18 12h.01" />
-              </svg>
-            </span>
-            <span>{tx("Kho Voucher", "Voucher Wallet")}</span>
-          </Link>
-        </div>
+                <span className="sidebar-nav-icon">
+                  <svg
+                    fill="none"
+                    height="16"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    width="16"
+                  >
+                    <rect height="12" rx="2" width="20" x="2" y="6" />
+                    <circle cx="12" cy="12" r="2" />
+                    <path d="M6 12h.01M18 12h.01" />
+                  </svg>
+                </span>
+                <span>{tx("Kho Voucher", "Voucher Wallet")}</span>
+              </Link>
+            </div>
 
-        {/* Group 5: Loyalty Points */}
-        <div className="sidebar-nav-group">
-          <Link
-            className={`sidebar-nav-item-root ${isTabActive("loyalty", "/account/loyalty") ? "active-root" : ""
-              }`}
-            href="/account/loyalty"
-          >
-            <span className="sidebar-nav-icon">
-              <svg
-                fill="none"
-                height="16"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="16"
+            {/* Group 5: Loyalty Points */}
+            <div className="sidebar-nav-group">
+              <Link
+                className={`sidebar-nav-item-root ${isTabActive("loyalty", "/account/loyalty") ? "active-root" : ""
+                  }`}
+                href="/account/loyalty"
               >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v10M9 10h6" />
-              </svg>
-            </span>
-            <span>{tx("Điểm tích lũy", "Loyalty Points")}</span>
-          </Link>
-        </div>
+                <span className="sidebar-nav-icon">
+                  <svg
+                    fill="none"
+                    height="16"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    width="16"
+                  >
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v10M9 10h6" />
+                  </svg>
+                </span>
+                <span>{tx("Điểm tích lũy", "Loyalty Points")}</span>
+              </Link>
+            </div>
+          </>
+        )}
       </nav>
     </aside>
   );

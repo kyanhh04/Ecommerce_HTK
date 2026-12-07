@@ -17,6 +17,10 @@
 import { authFetch } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
 import { getStoredLocale } from "@/lib/i18n/client";
+import {
+  getAdminShoppingBlockedMessage,
+  isAdminSession,
+} from "@/features/user/role-policy";
 import { mockCart, mockCheckout, mockRichCartItems } from "./mock";
 import { mockProducts } from "@/features/catalog/mock";
 import {
@@ -164,8 +168,27 @@ export function getCartServerSnapshot(): string {
   return "[]";
 }
 
+function isCurrentSessionAdmin(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = localStorage.getItem("app_auth_session");
+    if (!raw) return false;
+    return isAdminSession(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
+function assertNotAdminForShopping(): void {
+  if (isCurrentSessionAdmin()) {
+    const locale = getStoredLocale() === "en" ? "en" : "vi";
+    throw new Error(getAdminShoppingBlockedMessage(locale));
+  }
+}
+
 export function getCartCountSnapshot(): string {
   if (typeof window === "undefined") return "0";
+  if (isCurrentSessionAdmin()) return "0";
   try {
     const items = JSON.parse(getCartSnapshot()) as CartItem[];
     const totalCount = items.reduce((sum, item) => sum + (item.quantity || 0), 0);
@@ -256,6 +279,7 @@ async function syncWithBackend(
 
 export async function syncCartFromBackend(): Promise<CartItem[]> {
   if (typeof window === "undefined") return [];
+  if (isCurrentSessionAdmin()) return [];
   if (useMockData) return getStoredCart();
   const token = getAuthToken();
   if (!token) return getStoredCart();
@@ -289,6 +313,7 @@ export async function syncCartFromBackend(): Promise<CartItem[]> {
 export async function syncSelectedCartToBackend(
   selectedItems: CartItem[],
 ): Promise<void> {
+  assertNotAdminForShopping();
   if (useMockData || !getAuthToken()) return;
   const normalized = sanitizeCartItems(selectedItems);
   const selectedIds = new Set(normalized.map((i) => i.skuId.toLowerCase()));
@@ -312,6 +337,7 @@ export async function addToCart(
   meta?: Partial<RichCartItem>,
 ): Promise<void> {
   if (typeof window === "undefined") return;
+  assertNotAdminForShopping();
 
   const cart = getStoredCart();
   const existingIndex = cart.findIndex((item) => item.skuId === skuId);
@@ -373,6 +399,7 @@ export async function updateCartItemQuantity(
   quantity: number,
 ): Promise<void> {
   if (typeof window === "undefined") return;
+  assertNotAdminForShopping();
 
   let cart = getStoredCart();
   if (quantity <= 0) {
@@ -424,6 +451,7 @@ export async function addProductSummaryToCart(
     shop?: Partial<PublicShopInfo> & { tag?: string };
   },
 ): Promise<AddToCartFeedback> {
+  assertNotAdminForShopping();
   const quantity = Math.max(1, options?.quantity ?? 1);
   let skuId = product.defaultSkuId;
   let variantName = product.defaultVariantName;

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { BuyerOnlyGuard } from "@/components/buyer-only-guard";
 import { AccountVouchersView } from "@/features/user/account-vouchers-view";
 import "@/styles/account-profile.css";
 
@@ -23,6 +24,10 @@ export const metadata = {
 };
 
 export default function VouchersPage() {
-  return <AccountVouchersView />;
+  return (
+    <BuyerOnlyGuard>
+      <AccountVouchersView />
+    </BuyerOnlyGuard>
+  );
 }
 

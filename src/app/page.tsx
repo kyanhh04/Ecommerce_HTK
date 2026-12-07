@@ -33,6 +33,11 @@ export default async function HomePage() {
   // Aggregate real product count & representative thumbnail per DB category
   const categoryProductCounts: Record<string, number> = {};
   const categoryThumbnails: Record<string, string> = {};
+  for (const cat of categories) {
+    if (cat.imageUrl) {
+      categoryThumbnails[cat.categoryId] = cat.imageUrl;
+    }
+  }
   for (const item of fullProductPage.items) {
     if (!item.categoryId) continue;
     categoryProductCounts[item.categoryId] =

@@ -174,7 +174,7 @@ beforeEach(() => {
 });
 
 describe("<CheckoutClientView /> custom points selection and points error handling", () => {
-  it("allows custom points input, shows estimated earned points, and reports points-specific errors", async () => {
+  it("allows custom points input, hides post-delivery point earn estimate, and reports points-specific errors", async () => {
     applyCheckoutPointsMock.mockRejectedValueOnce(
       new Error("Số dư điểm vừa thay đổi"),
     );
@@ -182,7 +182,9 @@ describe("<CheckoutClientView /> custom points selection and points error handli
     render(<CheckoutClientView />);
 
     const checkbox = await screen.findByLabelText(/Dùng điểm tích lũy/);
-    expect(screen.getByText(/Dự kiến tích sau khi hoàn tất/)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Dự kiến tích sau khi hoàn tất/),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(checkbox);
 

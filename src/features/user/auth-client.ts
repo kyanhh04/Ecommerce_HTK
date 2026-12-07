@@ -1,6 +1,7 @@
-import { gatewayRequest, GatewayError } from "@/lib/api/client";
+import { authFetch, gatewayRequest, GatewayError } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
 import { getStoredLocale } from "@/lib/i18n/client";
+import { isAdminSession } from "./role-policy";
 import type { Role, User } from "./types";
 
 function authLocaleText(vi: string, en: string): string {
@@ -62,7 +63,6 @@ export function isEmailRegisteredInMock(email: string): boolean {
     "seller@example.test",
     "admin@example.test",
     "test@example.com",
-    "hoangky.a3th.2k4@gmail.com",
   ];
   if (defaultMockEmails.includes(normalized)) return true;
   if (typeof window === "undefined") return false;
@@ -116,6 +116,9 @@ export function setStoredSession(session: AuthSession): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(session));
+    if (isAdminSession(session)) {
+      localStorage.removeItem("app_cart_guest_pending");
+    }
     // Persist accessToken cookie so Next.js Server Components can authenticate
     document.cookie = `accessToken=${encodeURIComponent(
       session.tokens.accessToken,
@@ -131,6 +134,7 @@ export function setStoredSession(session: AuthSession): void {
  * Clears stored authentication session.
  */
 export function clearStoredSession(): void {
+  lastSyncedProfileToken = null;
   if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(STORAGE_KEY_AUTH);
@@ -139,6 +143,92 @@ export function clearStoredSession(): void {
   } catch (err) {
     console.error("Failed to clear auth session", err);
   }
+}
+
+let profileSyncInFlight: Promise<User | null> | null = null;
+let lastSyncedProfileToken: string | null = null;
+
+/**
+ * Syncs the latest user profile (including avatarUrl and fullName) from
+ * `/v1/users/me` into localStorage (`app_auth_session`) and notifies all
+ * subscribers (Home header, Admin header, Account views) via `auth-changed`.
+ */
+export async function syncSessionUserProfile(
+  options: { force?: boolean } = {},
+): Promise<User | null> {
+  if (typeof window === "undefined") return null;
+  const session = getStoredSession();
+  const token = session?.tokens?.accessToken;
+  if (!session?.user || !token || token.startsWith("mock_") || useMockData) {
+    return session?.user ?? null;
+  }
+
+  if (!options.force && lastSyncedProfileToken === token) {
+    return session.user;
+  }
+  if (profileSyncInFlight) return profileSyncInFlight;
+
+  profileSyncInFlight = (async () => {
+    try {
+      let res = await authFetch("/v1/users/me", { cache: "no-store" });
+      if (res.status === 404) {
+        res = await authFetch("/v1/me", { cache: "no-store" });
+      }
+      if (!res.ok) return null;
+
+      const data = (await res.json().catch(() => null)) as
+        | (Partial<User> & { id?: string })
+        | null;
+      if (!data) return null;
+
+      const latestSession = getStoredSession();
+      if (!latestSession?.user) return null;
+
+      const nextUser: User = {
+        ...latestSession.user,
+        userId: data.id || data.userId || latestSession.user.userId,
+        email: data.email || latestSession.user.email,
+        fullName: data.fullName ?? latestSession.user.fullName,
+        phone: data.phone ?? latestSession.user.phone,
+        avatarUrl:
+          data.avatarUrl !== undefined
+            ? (data.avatarUrl ?? undefined)
+            : latestSession.user.avatarUrl,
+        gender: data.gender ?? latestSession.user.gender,
+        dateOfBirth: data.dateOfBirth ?? latestSession.user.dateOfBirth,
+        isEmailVerified:
+          data.isEmailVerified ?? latestSession.user.isEmailVerified,
+        hasPassword:
+          typeof data.hasPassword === "boolean"
+            ? data.hasPassword
+            : latestSession.user.hasPassword,
+      };
+
+      lastSyncedProfileToken = latestSession.tokens.accessToken;
+
+      const changed =
+        nextUser.avatarUrl !== latestSession.user.avatarUrl ||
+        nextUser.fullName !== latestSession.user.fullName ||
+        nextUser.phone !== latestSession.user.phone ||
+        nextUser.gender !== latestSession.user.gender ||
+        nextUser.dateOfBirth !== latestSession.user.dateOfBirth;
+
+      if (changed) {
+        setStoredSession({
+          ...latestSession,
+          user: nextUser,
+        });
+      }
+
+      return nextUser;
+    } catch {
+      return null;
+    } finally {
+      profileSyncInFlight = null;
+    }
+  })();
+
+  return profileSyncInFlight;
 }
 
 /**
@@ -433,16 +523,20 @@ export async function loginUser(
       );
     }
 
+    const mockRole: Role =
+      normalized === "admin@example.test"
+        ? "ADMIN"
+        : normalized === "seller@example.test"
+          ? "SELLER"
+          : "BUYER";
     const mockUser: User = {
       userId: "c0b852a3-fbe5-42ff-85f3-524e9cb54b9f",
       email: normalized,
       fullName:
-        normalized === "hoangky.a3th.2k4@gmail.com"
-          ? "Kỳ Anh"
-          : normalized.split("@")[0] || authLocaleText("Người dùng", "User"),
-      role: "BUYER" as Role,
+        normalized.split("@")[0] || authLocaleText("Người dùng", "User"),
+      role: mockRole,
       status: "ACTIVE",
-      avatarUrl: "/ecommerce-media/avatars/2026/11/5cd76381-b629-4fc8-8685-99b0c2a0d3ea.png",
+      avatarUrl: "/images/user-avatar.png",
       isEmailVerified: true,
       createdAt: new Date().toISOString(),
     };
@@ -503,12 +597,18 @@ export async function loginUser(
         );
       }
 
+      const offlineMockRole: Role =
+        normalized === "admin@example.test"
+          ? "ADMIN"
+          : normalized === "seller@example.test"
+            ? "SELLER"
+            : "BUYER";
       const mockUser: User = {
         userId: "c0b852a3-fbe5-42ff-85f3-524e9cb54b9f",
         email: normalized,
         fullName:
           normalized.split("@")[0] || authLocaleText("Người dùng", "User"),
-        role: "BUYER" as Role,
+        role: offlineMockRole,
         status: "ACTIVE",
         isEmailVerified: true,
         createdAt: new Date().toISOString(),

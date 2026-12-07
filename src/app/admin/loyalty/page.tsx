@@ -35,13 +35,14 @@ import type {
   AdminLoyaltyReport,
 } from "@/features/order/types";
 import { formatVnd } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
 const TIER_DEFINITIONS = [
-  { code: "NEW", label: "Thành viên mới", defaultThreshold: 0, defaultMultiplier: 1 },
-  { code: "SILVER", label: "Hạng Bạc", defaultThreshold: 3_000_000, defaultMultiplier: 1.2 },
-  { code: "GOLD", label: "Hạng Vàng", defaultThreshold: 10_000_000, defaultMultiplier: 1.5 },
-  { code: "DIAMOND", label: "Hạng Kim Cương", defaultThreshold: 30_000_000, defaultMultiplier: 2 },
+  { code: "NEW", labelVi: "Thành viên mới", labelEn: "New Member", defaultThreshold: 0 },
+  { code: "SILVER", labelVi: "Hạng Bạc", labelEn: "Silver Tier", defaultThreshold: 3_000_000 },
+  { code: "GOLD", labelVi: "Hạng Vàng", labelEn: "Gold Tier", defaultThreshold: 10_000_000 },
+  { code: "DIAMOND", labelVi: "Hạng Kim Cương", labelEn: "Diamond Tier", defaultThreshold: 30_000_000 },
 ] as const;
 
 const INPUT_STYLE: React.CSSProperties = {
@@ -58,6 +59,7 @@ const INPUT_STYLE: React.CSSProperties = {
 };
 
 export default function AdminLoyaltyPage() {
+  const { locale, tx } = useI18n();
   const [config, setConfig] = useState<AdminLoyaltyConfig | null>(null);
   const [report, setReport] = useState<AdminLoyaltyReport | null>(null);
   const [vouchers, setVouchers] = useState<
@@ -68,7 +70,6 @@ export default function AdminLoyaltyPage() {
   const [savingAdjust, setSavingAdjust] = useState(false);
   const [savingReward, setSavingReward] = useState(false);
   const [togglingRewardId, setTogglingRewardId] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Manual adjustment state + user autocomplete search
@@ -119,15 +120,19 @@ export default function AdminLoyaltyPage() {
         );
       }
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "Không thể tải dữ liệu cấu hình điểm.",
-      );
+          : tx(
+              "Không thể tải dữ liệu cấu hình điểm.",
+              "Unable to load loyalty configuration.",
+            );
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tx]);
 
   useEffect(() => {
     let active = true;
@@ -176,29 +181,29 @@ export default function AdminLoyaltyPage() {
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!config) return;
-    setError(null);
-    setMessage(null);
     setSavingConfig(true);
     try {
       const updated = await updateAdminLoyaltyConfig({
         pointValueVnd: config.pointValueVnd,
-        earnRateBps: config.earnRateBps,
         minRedeemPoints: config.minRedeemPoints,
         maxRedeemPercent: config.maxRedeemPercent,
         defaultPlatformSharePct: config.defaultPlatformSharePct,
         defaultShopSharePct: config.defaultShopSharePct,
         tierThresholdsJson: config.tierThresholdsJson,
-        tierMultipliersJson: config.tierMultipliersJson,
       });
       setConfig(updated);
-      const msg = "Đã lưu cấu hình chính sách điểm tích lũy và ngưỡng hạng.";
-      setMessage(msg);
-      toast.success(msg);
+      toast.success(
+        tx(
+          "Đã lưu cấu hình chính sách điểm tích lũy và ngưỡng hạng.",
+          "Saved loyalty policy and tier thresholds.",
+        ),
+      );
     } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : "Lưu cấu hình thất bại.";
-      setError(errMsg);
-      toast.error(errMsg);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Lưu cấu hình thất bại.", "Failed to save configuration."),
+      );
     } finally {
       setSavingConfig(false);
     }
@@ -208,16 +213,21 @@ export default function AdminLoyaltyPage() {
     e.preventDefault();
     const targetId = selectedUser?.id || adjustUserId.trim();
     if (!targetId) {
-      setError("Vui lòng tìm và chọn người dùng (hoặc nhập UUID hợp lệ).");
+      toast.error(
+        tx(
+          "Vui lòng tìm và chọn người dùng (hoặc nhập UUID hợp lệ).",
+          "Please search and select a user (or enter a valid UUID).",
+        ),
+      );
       return;
     }
     const delta = Number(adjustDelta);
     if (!Number.isFinite(delta) || delta === 0) {
-      setError("Số điểm điều chỉnh phải khác 0.");
+      toast.error(
+        tx("Số điểm điều chỉnh phải khác 0.", "Adjustment points must be non-zero."),
+      );
       return;
     }
-    setError(null);
-    setMessage(null);
     setSavingAdjust(true);
     try {
       await adjustAdminUserPoints({
@@ -226,15 +236,19 @@ export default function AdminLoyaltyPage() {
         reason: adjustReason.trim(),
       });
       setAdjustReason("");
-      const msg = `Đã ${delta > 0 ? `cộng +${delta}` : `trừ ${delta}`} điểm cho ${selectedUser?.email || targetId}.`;
-      setMessage(msg);
-      toast.success(msg);
+      toast.success(
+        tx(
+          `Đã ${delta > 0 ? `cộng +${delta}` : `trừ ${delta}`} điểm cho ${selectedUser?.email || targetId}.`,
+          `Adjusted ${delta > 0 ? `+${delta}` : delta} points for ${selectedUser?.email || targetId}.`,
+        ),
+      );
       await loadAll();
     } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : "Không thể điều chỉnh điểm.";
-      setError(errMsg);
-      toast.error(errMsg);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể điều chỉnh điểm.", "Unable to adjust points."),
+      );
     } finally {
       setSavingAdjust(false);
     }
@@ -244,7 +258,12 @@ export default function AdminLoyaltyPage() {
     setEditingRewardId(null);
     const first = vouchers[0];
     setRewardVoucherId(first?.id ?? "");
-    setRewardTitle(first ? first.title?.vi || first.code : "");
+    setRewardTitle(
+      first
+        ? (locale === "en" ? first.title?.en || first.title?.vi : first.title?.vi || first.title?.en) ||
+            first.code
+        : "",
+    );
     setRewardPointsCost("20");
     setRewardStock("100");
     setRewardPerUserLimit("3");
@@ -258,19 +277,17 @@ export default function AdminLoyaltyPage() {
     setRewardVoucherId(rw.voucherId);
     setRewardTitle(rw.title);
     setRewardPointsCost(String(rw.pointsCost));
-    setRewardStock(rw.stock !== null && rw.stock !== undefined ? String(rw.stock) : "");
+    setRewardStock(
+      rw.stock !== null && rw.stock !== undefined ? String(rw.stock) : "",
+    );
     setRewardPerUserLimit(String(rw.perUserLimit ?? 3));
     setRewardActive(Boolean(rw.active));
-    setError(null);
-    setMessage(null);
   };
 
   const handleToggleRewardActive = async (
     rw: AdminLoyaltyReport["rewards"][number],
   ) => {
     setTogglingRewardId(rw.id);
-    setError(null);
-    setMessage(null);
     try {
       await upsertAdminLoyaltyReward({
         voucherId: rw.voucherId,
@@ -281,19 +298,27 @@ export default function AdminLoyaltyPage() {
         perUserLimit: rw.perUserLimit ?? 3,
         active: !rw.active,
       });
-      const msg = !rw.active
-        ? `Đã kích hoạt ưu đãi đổi điểm ${rw.voucherCode}.`
-        : `Đã tạm dừng ưu đãi đổi điểm ${rw.voucherCode}.`;
-      setMessage(msg);
-      toast.success(msg);
+      toast.success(
+        !rw.active
+          ? tx(
+              `Đã kích hoạt ưu đãi đổi điểm ${rw.voucherCode}.`,
+              `Activated reward ${rw.voucherCode}.`,
+            )
+          : tx(
+              `Đã tạm dừng ưu đãi đổi điểm ${rw.voucherCode}.`,
+              `Paused reward ${rw.voucherCode}.`,
+            ),
+      );
       await loadAll();
     } catch (err) {
-      const errMsg =
+      toast.error(
         err instanceof Error
           ? err.message
-          : "Không thể cập nhật trạng thái ưu đãi.";
-      setError(errMsg);
-      toast.error(errMsg);
+          : tx(
+              "Không thể cập nhật trạng thái ưu đãi.",
+              "Unable to update reward status.",
+            ),
+      );
     } finally {
       setTogglingRewardId(null);
     }
@@ -308,19 +333,21 @@ export default function AdminLoyaltyPage() {
     const voucherId = chosenVoucher?.id || existingReward?.voucherId;
     const voucherCode = chosenVoucher?.code || existingReward?.voucherCode;
     if (!voucherId || !voucherCode) {
-      setError("Vui lòng chọn mã voucher hợp lệ.");
+      toast.error(
+        tx("Vui lòng chọn mã voucher hợp lệ.", "Please select a valid voucher."),
+      );
       return;
     }
 
     const pointsCost = Number(rewardPointsCost);
     const perUserLimit = Math.max(1, Number(rewardPerUserLimit) || 1);
     if (!Number.isFinite(pointsCost) || pointsCost <= 0) {
-      setError("Số điểm cần đổi phải lớn hơn 0.");
+      toast.error(
+        tx("Số điểm cần đổi phải lớn hơn 0.", "Points cost must be greater than 0."),
+      );
       return;
     }
 
-    setError(null);
-    setMessage(null);
     setSavingReward(true);
     try {
       await upsertAdminLoyaltyReward({
@@ -332,18 +359,25 @@ export default function AdminLoyaltyPage() {
         perUserLimit,
         active: rewardActive,
       });
-      const msg = editingRewardId
-        ? `Đã cập nhật ưu đãi đổi điểm ${voucherCode}.`
-        : `Đã thêm ưu đãi đổi điểm ${voucherCode}.`;
-      setMessage(msg);
-      toast.success(msg);
+      toast.success(
+        editingRewardId
+          ? tx(
+              `Đã cập nhật ưu đãi đổi điểm ${voucherCode}.`,
+              `Updated reward ${voucherCode}.`,
+            )
+          : tx(
+              `Đã thêm ưu đãi đổi điểm ${voucherCode}.`,
+              `Added reward ${voucherCode}.`,
+            ),
+      );
       setEditingRewardId(null);
       await loadAll();
     } catch (err) {
-      const errMsg =
-        err instanceof Error ? err.message : "Không thể lưu ưu đãi.";
-      setError(errMsg);
-      toast.error(errMsg);
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể lưu ưu đãi.", "Unable to save reward."),
+      );
     } finally {
       setSavingReward(false);
     }
@@ -360,17 +394,6 @@ export default function AdminLoyaltyPage() {
     });
   };
 
-  const updateTierMultiplier = (code: string, value: number) => {
-    if (!config) return;
-    setConfig({
-      ...config,
-      tierMultipliersJson: {
-        ...(config.tierMultipliersJson ?? {}),
-        [code]: Math.max(0.1, value),
-      },
-    });
-  };
-
   const filteredAdjustments = useMemo(() => {
     const list = report?.recentAdjustments ?? [];
     const q = adjSearch.trim().toLowerCase();
@@ -382,13 +405,21 @@ export default function AdminLoyaltyPage() {
     });
   }, [report?.recentAdjustments, adjSearch, adjDirection]);
 
+  const dateLocale = locale === "en" ? "en-US" : "vi-VN";
+
   return (
     <main style={{ padding: "clamp(16px, 3vw, 24px)", maxWidth: 1160, color: "#18181b" }}>
       <h1 style={{ fontSize: 24, fontWeight: 600, margin: "0 0 4px" }}>
-        Quản lý điểm tích lũy và hạng thành viên
+        {tx(
+          "Quản lý điểm tích lũy và hạng thành viên",
+          "Loyalty Points & Membership Tiers",
+        )}
       </h1>
       <p style={{ margin: "0 0 20px", fontSize: 14, color: "#71717a" }}>
-        Cấu hình quy đổi, giới hạn tiêu điểm, ngưỡng hạng thành viên, thời gian giữ Pending, đồng tài trợ và báo cáo công nợ điểm.
+        {tx(
+          "Cấu hình quy đổi, giới hạn tiêu điểm, ngưỡng hạng thành viên, đồng tài trợ và ưu đãi đổi điểm.",
+          "Configure point conversion, redemption limits, membership tier thresholds, co-funding, and reward vouchers.",
+        )}
       </p>
 
       {error && (
@@ -422,94 +453,18 @@ export default function AdminLoyaltyPage() {
               }}
               type="button"
             >
-              Thử lại
+              {tx("Thử lại", "Retry")}
             </button>
           )}
-        </div>
-      )}
-      {message && (
-        <div
-          style={{
-            padding: 12,
-            border: "1px solid #18181b",
-            borderRadius: 4,
-            color: "#18181b",
-            marginBottom: 16,
-            fontSize: 13.5,
-          }}
-        >
-          {message}
         </div>
       )}
 
       {loading ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-              gap: 12,
-            }}
-          >
-            {[1, 2, 3, 4, 5, 6].map((k) => (
-              <div
-                key={k}
-                style={{ height: 84, background: "#f6f6f7", borderRadius: 4 }}
-              />
-            ))}
-          </div>
           <div style={{ height: 220, background: "#f6f6f7", borderRadius: 4 }} />
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          {report && (
-            <section
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-                gap: 12,
-              }}
-            >
-              {[
-                { label: "Điểm khả dụng toàn sàn", val: report.totalAvailablePoints },
-                { label: "Điểm đang chờ duyệt", val: report.totalPendingPoints },
-                { label: "Điểm đã tiêu / đổi", val: report.totalSpentPoints },
-                { label: "Sắp hết hạn (30 ngày)", val: report.expiringSoon30dPoints },
-                { label: "Đã hết hạn", val: report.totalExpiredPoints },
-                {
-                  label: "Nợ điểm âm",
-                  val: report.totalNegativeDebtPoints,
-                  accent: report.totalNegativeDebtPoints > 0,
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  style={{
-                    padding: 14,
-                    border: "1px solid #e4e4e7",
-                    borderRadius: 4,
-                    background: "#ffffff",
-                  }}
-                >
-                  <div style={{ fontSize: 12.5, color: "#71717a" }}>
-                    {stat.label}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 22,
-                      fontWeight: 600,
-                      marginTop: 4,
-                      fontVariantNumeric: "tabular-nums",
-                      color: stat.accent ? "#e5482d" : "#18181b",
-                    }}
-                  >
-                    {stat.val} điểm
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
           {config && (
             <form
               onSubmit={handleSaveConfig}
@@ -524,7 +479,10 @@ export default function AdminLoyaltyPage() {
               }}
             >
               <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
-                Cấu hình chính sách điểm và đồng tài trợ
+                {tx(
+                  "Cấu hình chính sách điểm và đồng tài trợ",
+                  "Points Policy & Co-Funding",
+                )}
               </h2>
               <div
                 style={{
@@ -534,7 +492,7 @@ export default function AdminLoyaltyPage() {
                 }}
               >
                 <label style={{ fontSize: 13 }}>
-                  Giá trị 1 điểm (VND)
+                  {tx("Giá trị 1 điểm (VND)", "Value per point (VND)")}
                   <input
                     onChange={(e) =>
                       setConfig({
@@ -548,21 +506,7 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 13 }}>
-                  Tỷ lệ tích cơ bản (bps, 100 = 1%)
-                  <input
-                    onChange={(e) =>
-                      setConfig({
-                        ...config,
-                        earnRateBps: Number(e.target.value),
-                      })
-                    }
-                    style={INPUT_STYLE}
-                    type="number"
-                    value={config.earnRateBps}
-                  />
-                </label>
-                <label style={{ fontSize: 13 }}>
-                  Tối thiểu mỗi lần tiêu (điểm)
+                  {tx("Tối thiểu mỗi lần tiêu (điểm)", "Min points per redemption")}
                   <input
                     onChange={(e) =>
                       setConfig({
@@ -576,7 +520,7 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 13 }}>
-                  Trần % tối đa mỗi đơn
+                  {tx("Trần % tối đa mỗi đơn", "Max % discount per order")}
                   <input
                     onChange={(e) =>
                       setConfig({
@@ -590,7 +534,7 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 13 }}>
-                  Sàn tài trợ mặc định (%)
+                  {tx("Sàn tài trợ mặc định (%)", "Default platform share (%)")}
                   <input
                     onChange={(e) => {
                       const p = Math.min(
@@ -609,7 +553,7 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 13 }}>
-                  Shop tài trợ mặc định (%)
+                  {tx("Shop tài trợ mặc định (%)", "Default shop share (%)")}
                   <input
                     disabled
                     style={{ ...INPUT_STYLE, background: "#f6f6f7", color: "#71717a" }}
@@ -619,7 +563,7 @@ export default function AdminLoyaltyPage() {
                 </label>
               </div>
 
-              {/* Tier Thresholds & Multipliers */}
+              {/* Tier Thresholds */}
               <div
                 style={{
                   paddingTop: 14,
@@ -631,10 +575,13 @@ export default function AdminLoyaltyPage() {
               >
                 <div>
                   <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>
-                    Ngưỡng hạng thành viên và hệ số tích điểm
+                    {tx("Ngưỡng hạng thành viên", "Membership Tier Thresholds")}
                   </h3>
                   <p style={{ margin: "2px 0 0", fontSize: 12.5, color: "#71717a" }}>
-                    Mốc chi tiêu 12 tháng gần nhất (VND) và hệ số nhân điểm thưởng cho từng hạng.
+                    {tx(
+                      "Mốc chi tiêu 12 tháng gần nhất (VND) để xét nâng hạng thành viên.",
+                      "Rolling 12-month spend (VND) required to qualify for each tier.",
+                    )}
                   </p>
                 </div>
 
@@ -649,9 +596,6 @@ export default function AdminLoyaltyPage() {
                     const thresholdVal =
                       config.tierThresholdsJson?.[tier.code] ??
                       tier.defaultThreshold;
-                    const multiplierVal =
-                      config.tierMultipliersJson?.[tier.code] ??
-                      tier.defaultMultiplier;
                     return (
                       <div
                         key={tier.code}
@@ -672,7 +616,9 @@ export default function AdminLoyaltyPage() {
                             alignItems: "center",
                           }}
                         >
-                          <strong style={{ fontSize: 14 }}>{tier.label}</strong>
+                          <strong style={{ fontSize: 14 }}>
+                            {tx(tier.labelVi, tier.labelEn)}
+                          </strong>
                           <span
                             style={{
                               fontSize: 12,
@@ -684,7 +630,7 @@ export default function AdminLoyaltyPage() {
                           </span>
                         </div>
                         <label style={{ fontSize: 12.5, color: "#71717a" }}>
-                          Mốc chi tiêu 12 tháng (VND)
+                          {tx("Mốc chi tiêu 12 tháng (VND)", "12-month spend (VND)")}
                           <input
                             disabled={tier.code === "NEW"}
                             min={0}
@@ -703,25 +649,6 @@ export default function AdminLoyaltyPage() {
                             }}
                             type="number"
                             value={thresholdVal}
-                          />
-                        </label>
-                        <label style={{ fontSize: 12.5, color: "#71717a" }}>
-                          Hệ số nhân điểm (×)
-                          <input
-                            min={0.5}
-                            onChange={(e) =>
-                              updateTierMultiplier(
-                                tier.code,
-                                Number(e.target.value),
-                              )
-                            }
-                            step={0.1}
-                            style={{
-                              ...INPUT_STYLE,
-                              fontVariantNumeric: "tabular-nums",
-                            }}
-                            type="number"
-                            value={multiplierVal}
                           />
                         </label>
                       </div>
@@ -746,7 +673,9 @@ export default function AdminLoyaltyPage() {
                   }}
                   type="submit"
                 >
-                  {savingConfig ? "Đang lưu..." : "Lưu cấu hình điểm"}
+                  {savingConfig
+                    ? tx("Đang lưu...", "Saving...")
+                    : tx("Lưu cấu hình điểm", "Save loyalty config")}
                 </button>
               </div>
             </form>
@@ -773,7 +702,7 @@ export default function AdminLoyaltyPage() {
               }}
             >
               <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
-                Cộng / trừ điểm thủ công
+                {tx("Cộng / trừ điểm thủ công", "Manual Point Adjustment")}
               </h2>
 
               <div style={{ position: "relative" }}>
@@ -781,7 +710,10 @@ export default function AdminLoyaltyPage() {
                   htmlFor="admin-loyalty-user-search"
                   style={{ fontSize: 13, color: "#18181b" }}
                 >
-                  Tìm người dùng (email, SĐT hoặc tên)
+                  {tx(
+                    "Tìm người dùng (email, SĐT hoặc tên)",
+                    "Find user (email, phone, or name)",
+                  )}
                 </label>
                 {selectedUser ? (
                   <div
@@ -827,7 +759,7 @@ export default function AdminLoyaltyPage() {
                       }}
                       type="button"
                     >
-                      Đổi người
+                      {tx("Đổi người", "Change user")}
                     </button>
                   </div>
                 ) : (
@@ -838,7 +770,10 @@ export default function AdminLoyaltyPage() {
                         setUserSearchQuery(e.target.value);
                         setAdjustUserId(e.target.value);
                       }}
-                      placeholder="Nhập email, số điện thoại, họ tên hoặc dán UUID..."
+                      placeholder={tx(
+                        "Nhập email, số điện thoại, họ tên hoặc dán UUID...",
+                        "Enter email, phone, full name, or paste UUID...",
+                      )}
                       style={INPUT_STYLE}
                       type="text"
                       value={userSearchQuery}
@@ -851,7 +786,7 @@ export default function AdminLoyaltyPage() {
                           marginTop: 4,
                         }}
                       >
-                        Đang tìm người dùng...
+                        {tx("Đang tìm người dùng...", "Searching users...")}
                       </div>
                     )}
                     {userSearchResults.length > 0 && (
@@ -917,10 +852,13 @@ export default function AdminLoyaltyPage() {
               </div>
 
               <label style={{ fontSize: 13 }}>
-                Số điểm (+ để cộng, - để trừ)
+                {tx(
+                  "Số điểm (+ để cộng, - để trừ)",
+                  "Points (+ to add, - to deduct)",
+                )}
                 <input
                   onChange={(e) => setAdjustDelta(e.target.value)}
-                  placeholder="Ví dụ: 50 hoặc -20"
+                  placeholder={tx("Ví dụ: 50 hoặc -20", "e.g. 50 or -20")}
                   required
                   style={{ ...INPUT_STYLE, fontVariantNumeric: "tabular-nums" }}
                   type="number"
@@ -929,10 +867,16 @@ export default function AdminLoyaltyPage() {
               </label>
 
               <label style={{ fontSize: 13 }}>
-                Lý do điều chỉnh (bắt buộc lưu log)
+                {tx(
+                  "Lý do điều chỉnh (bắt buộc lưu log)",
+                  "Adjustment reason (required for audit log)",
+                )}
                 <input
                   onChange={(e) => setAdjustReason(e.target.value)}
-                  placeholder="Ví dụ: Bồi thường sự cố giao hàng đơn #..."
+                  placeholder={tx(
+                    "Ví dụ: Bồi thường sự cố giao hàng đơn #...",
+                    "e.g. Compensation for delivery issue on order #...",
+                  )}
                   required
                   style={INPUT_STYLE}
                   type="text"
@@ -954,7 +898,9 @@ export default function AdminLoyaltyPage() {
                 }}
                 type="submit"
               >
-                {savingAdjust ? "Đang cập nhật..." : "Thực hiện điều chỉnh"}
+                {savingAdjust
+                  ? tx("Đang cập nhật...", "Updating...")
+                  : tx("Thực hiện điều chỉnh", "Apply adjustment")}
               </button>
             </form>
 
@@ -981,8 +927,11 @@ export default function AdminLoyaltyPage() {
               >
                 <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
                   {editingRewardId
-                    ? "Chỉnh sửa ưu đãi đổi điểm"
-                    : "Thêm ưu đãi đổi điểm lấy voucher"}
+                    ? tx("Chỉnh sửa ưu đãi đổi điểm", "Edit Point Reward")
+                    : tx(
+                        "Thêm ưu đãi đổi điểm lấy voucher",
+                        "Add Point-to-Voucher Reward",
+                      )}
                 </h2>
                 {editingRewardId && (
                   <button
@@ -999,19 +948,25 @@ export default function AdminLoyaltyPage() {
                     }}
                     type="button"
                   >
-                    Hủy sửa
+                    {tx("Hủy sửa", "Cancel edit")}
                   </button>
                 )}
               </div>
 
               <label style={{ fontSize: 13 }}>
-                Chọn voucher
+                {tx("Chọn voucher", "Select voucher")}
                 <select
                   disabled={Boolean(editingRewardId)}
                   onChange={(e) => {
                     const v = vouchers.find((x) => x.id === e.target.value);
                     setRewardVoucherId(e.target.value);
-                    if (v) setRewardTitle(v.title?.vi || v.code);
+                    if (v) {
+                      setRewardTitle(
+                        (locale === "en"
+                          ? v.title?.en || v.title?.vi
+                          : v.title?.vi || v.title?.en) || v.code,
+                      );
+                    }
                   }}
                   style={{
                     ...INPUT_STYLE,
@@ -1019,20 +974,28 @@ export default function AdminLoyaltyPage() {
                   }}
                   value={rewardVoucherId}
                 >
-                  <option value="">-- Chọn voucher --</option>
+                  <option value="">
+                    {tx("-- Chọn voucher --", "-- Select voucher --")}
+                  </option>
                   {vouchers.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.code} · {v.title?.vi || v.id.slice(0, 8)}
+                      {v.code} ·{" "}
+                      {(locale === "en"
+                        ? v.title?.en || v.title?.vi
+                        : v.title?.vi || v.title?.en) || v.id.slice(0, 8)}
                     </option>
                   ))}
                 </select>
               </label>
 
               <label style={{ fontSize: 13 }}>
-                Tên ưu đãi hiển thị cho khách
+                {tx("Tên ưu đãi hiển thị cho khách", "Customer-facing reward title")}
                 <input
                   onChange={(e) => setRewardTitle(e.target.value)}
-                  placeholder="Ví dụ: Voucher giảm 30.000₫ toàn sàn"
+                  placeholder={tx(
+                    "Ví dụ: Voucher giảm 30.000₫ toàn sàn",
+                    "e.g. 30,000₫ platform-wide voucher",
+                  )}
                   required
                   style={INPUT_STYLE}
                   type="text"
@@ -1048,7 +1011,7 @@ export default function AdminLoyaltyPage() {
                 }}
               >
                 <label style={{ fontSize: 12.5 }}>
-                  Điểm cần đổi
+                  {tx("Điểm cần đổi", "Points cost")}
                   <input
                     min={1}
                     onChange={(e) => setRewardPointsCost(e.target.value)}
@@ -1062,11 +1025,11 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 12.5 }}>
-                  Tồn kho (trống = ∞)
+                  {tx("Tồn kho (trống = ∞)", "Stock (blank = ∞)")}
                   <input
                     min={0}
                     onChange={(e) => setRewardStock(e.target.value)}
-                    placeholder="Không giới hạn"
+                    placeholder={tx("Không giới hạn", "Unlimited")}
                     style={{
                       ...INPUT_STYLE,
                       fontVariantNumeric: "tabular-nums",
@@ -1076,7 +1039,7 @@ export default function AdminLoyaltyPage() {
                   />
                 </label>
                 <label style={{ fontSize: 12.5 }}>
-                  Giới hạn / khách
+                  {tx("Giới hạn / khách", "Limit / user")}
                   <input
                     min={1}
                     onChange={(e) => setRewardPerUserLimit(e.target.value)}
@@ -1105,7 +1068,12 @@ export default function AdminLoyaltyPage() {
                   onChange={(e) => setRewardActive(e.target.checked)}
                   type="checkbox"
                 />
-                <span>Đang hoạt động (hiển thị cho khách đổi điểm)</span>
+                <span>
+                  {tx(
+                    "Đang hoạt động (hiển thị cho khách đổi điểm)",
+                    "Active (visible for customers to redeem)",
+                  )}
+                </span>
               </label>
 
               <button
@@ -1123,10 +1091,10 @@ export default function AdminLoyaltyPage() {
                 type="submit"
               >
                 {savingReward
-                  ? "Đang lưu..."
+                  ? tx("Đang lưu...", "Saving...")
                   : editingRewardId
-                    ? "Cập nhật ưu đãi"
-                    : "Lưu ưu đãi đổi điểm"}
+                    ? tx("Cập nhật ưu đãi", "Update reward")
+                    : tx("Lưu ưu đãi đổi điểm", "Save reward")}
               </button>
             </form>
           </div>
@@ -1149,24 +1117,28 @@ export default function AdminLoyaltyPage() {
                 }}
               >
                 <h2 style={{ fontSize: 18, fontWeight: 600, marginTop: 0 }}>
-                  Danh mục ưu đãi đổi điểm ({report.rewards?.length ?? 0})
+                  {tx("Danh mục ưu đãi đổi điểm", "Reward Catalog")} (
+                  {report.rewards?.length ?? 0})
                 </h2>
                 {!report.rewards || report.rewards.length === 0 ? (
                   <p style={{ fontSize: 13.5, color: "#71717a", margin: 0 }}>
-                    Chưa có ưu đãi đổi điểm nào. Thêm ưu đãi mới ở biểu mẫu phía trên.
+                    {tx(
+                      "Chưa có ưu đãi đổi điểm nào. Thêm ưu đãi mới ở biểu mẫu phía trên.",
+                      "No rewards configured yet. Add one using the form above.",
+                    )}
                   </p>
                 ) : (
                   <div className="admin-table-wrap">
                     <table className="admin-table">
                       <thead>
                         <tr>
-                          <th>Mã voucher</th>
-                          <th>Tên ưu đãi</th>
-                          <th>Điểm đổi</th>
-                          <th>Giới hạn / khách</th>
-                          <th>Tồn kho</th>
-                          <th>Trạng thái</th>
-                          <th>Thao tác</th>
+                          <th>{tx("Mã voucher", "Voucher code")}</th>
+                          <th>{tx("Tên ưu đãi", "Reward title")}</th>
+                          <th>{tx("Điểm đổi", "Points")}</th>
+                          <th>{tx("Giới hạn / khách", "Limit / user")}</th>
+                          <th>{tx("Tồn kho", "Stock")}</th>
+                          <th>{tx("Trạng thái", "Status")}</th>
+                          <th>{tx("Thao tác", "Actions")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1177,13 +1149,13 @@ export default function AdminLoyaltyPage() {
                             </td>
                             <td>{rw.title}</td>
                             <td style={{ fontVariantNumeric: "tabular-nums" }}>
-                              {rw.pointsCost} điểm
+                              {rw.pointsCost} {tx("điểm", "pts")}
                             </td>
                             <td style={{ fontVariantNumeric: "tabular-nums" }}>
-                              {rw.perUserLimit ?? 3} lần
+                              {rw.perUserLimit ?? 3} {tx("lần", "times")}
                             </td>
                             <td style={{ fontVariantNumeric: "tabular-nums" }}>
-                              {rw.stock ?? "Không giới hạn"}
+                              {rw.stock ?? tx("Không giới hạn", "Unlimited")}
                             </td>
                             <td>
                               <span
@@ -1198,7 +1170,9 @@ export default function AdminLoyaltyPage() {
                                   border: "1px solid #e4e4e7",
                                 }}
                               >
-                                {rw.active ? "Đang hoạt động" : "Tạm dừng"}
+                                {rw.active
+                                  ? tx("Đang hoạt động", "Active")
+                                  : tx("Tạm dừng", "Paused")}
                               </span>
                             </td>
                             <td>
@@ -1218,7 +1192,7 @@ export default function AdminLoyaltyPage() {
                                   }}
                                   type="button"
                                 >
-                                  Sửa
+                                  {tx("Sửa", "Edit")}
                                 </button>
                                 <button
                                   disabled={togglingRewardId === rw.id}
@@ -1244,8 +1218,8 @@ export default function AdminLoyaltyPage() {
                                   {togglingRewardId === rw.id
                                     ? "..."
                                     : rw.active
-                                      ? "Tạm dừng"
-                                      : "Kích hoạt"}
+                                      ? tx("Tạm dừng", "Pause")
+                                      : tx("Kích hoạt", "Activate")}
                                 </button>
                               </div>
                             </td>
@@ -1277,7 +1251,11 @@ export default function AdminLoyaltyPage() {
                   }}
                 >
                   <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
-                    Lịch sử điều chỉnh điểm gần đây ({filteredAdjustments.length})
+                    {tx(
+                      "Lịch sử điều chỉnh điểm gần đây",
+                      "Recent Point Adjustments",
+                    )}{" "}
+                    ({filteredAdjustments.length})
                   </h2>
                   <div
                     style={{
@@ -1288,9 +1266,12 @@ export default function AdminLoyaltyPage() {
                     }}
                   >
                     <input
-                      aria-label="Tìm theo ghi chú điều chỉnh"
+                      aria-label={tx(
+                        "Tìm theo ghi chú điều chỉnh",
+                        "Filter by adjustment note",
+                      )}
                       onChange={(e) => setAdjSearch(e.target.value)}
-                      placeholder="Lọc theo ghi chú..."
+                      placeholder={tx("Lọc theo ghi chú...", "Filter by note...")}
                       style={{
                         minHeight: 38,
                         padding: "0 10px",
@@ -1303,7 +1284,7 @@ export default function AdminLoyaltyPage() {
                       value={adjSearch}
                     />
                     <select
-                      aria-label="Lọc loại biến động"
+                      aria-label={tx("Lọc loại biến động", "Filter adjustment type")}
                       onChange={(e) =>
                         setAdjDirection(
                           e.target.value as "ALL" | "PLUS" | "MINUS",
@@ -1319,26 +1300,35 @@ export default function AdminLoyaltyPage() {
                       }}
                       value={adjDirection}
                     >
-                      <option value="ALL">Tất cả biến động</option>
-                      <option value="PLUS">Chỉ cộng điểm (+)</option>
-                      <option value="MINUS">Chỉ trừ điểm (-)</option>
+                      <option value="ALL">
+                        {tx("Tất cả biến động", "All adjustments")}
+                      </option>
+                      <option value="PLUS">
+                        {tx("Chỉ cộng điểm (+)", "Additions only (+)")}
+                      </option>
+                      <option value="MINUS">
+                        {tx("Chỉ trừ điểm (-)", "Deductions only (-)")}
+                      </option>
                     </select>
                   </div>
                 </div>
 
                 {filteredAdjustments.length === 0 ? (
                   <p style={{ fontSize: 13.5, color: "#71717a", margin: 0 }}>
-                    Không có bản ghi điều chỉnh điểm phù hợp.
+                    {tx(
+                      "Không có bản ghi điều chỉnh điểm phù hợp.",
+                      "No matching point adjustment records.",
+                    )}
                   </p>
                 ) : (
                   <div className="admin-table-wrap">
                     <table className="admin-table">
                       <thead>
                         <tr>
-                          <th>Biến động</th>
-                          <th>Số dư sau</th>
-                          <th>Ghi chú</th>
-                          <th>Thời gian</th>
+                          <th>{tx("Biến động", "Change")}</th>
+                          <th>{tx("Số dư sau", "Balance after")}</th>
+                          <th>{tx("Ghi chú", "Note")}</th>
+                          <th>{tx("Thời gian", "Timestamp")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1355,7 +1345,7 @@ export default function AdminLoyaltyPage() {
                               {adj.deltaPoints >= 0
                                 ? `+${adj.deltaPoints}`
                                 : adj.deltaPoints}{" "}
-                              điểm
+                              {tx("điểm", "pts")}
                             </td>
                             <td style={{ fontVariantNumeric: "tabular-nums" }}>
                               {adj.balanceAfter}
@@ -1368,7 +1358,7 @@ export default function AdminLoyaltyPage() {
                                 fontVariantNumeric: "tabular-nums",
                               }}
                             >
-                              {new Date(adj.createdAt).toLocaleString("vi-VN")}
+                              {new Date(adj.createdAt).toLocaleString(dateLocale)}
                             </td>
                           </tr>
                         ))}

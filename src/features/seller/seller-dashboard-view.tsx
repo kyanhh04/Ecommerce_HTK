@@ -49,11 +49,14 @@ import {
   CategoryItem,
   createProduct,
   createProductSku,
+  createShopCategoryRequest,
   getCategories,
   getMyShop,
   getSellerInventory,
   getSellerOrders,
   getSellerProducts,
+  getShopCategoryRequests,
+  SellerCategoryRequest,
   SellerOrder,
   SellerProduct,
   SellerSku,
@@ -365,6 +368,11 @@ export function SellerDashboardView({
     useState<ShopLoyaltyReport | null>(null);
   const [savingShopLoyalty, setSavingShopLoyalty] = useState(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [categoryRequests, setCategoryRequests] = useState<SellerCategoryRequest[]>([]);
+  const [categoryRequestModalOpen, setCategoryRequestModalOpen] = useState(false);
+  const [proposedCategoryName, setProposedCategoryName] = useState("");
+  const [proposedCategoryReason, setProposedCategoryReason] = useState("");
+  const [submittingCategoryRequest, setSubmittingCategoryRequest] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
   // Settings editable states (synced from shopRecord)
@@ -388,11 +396,12 @@ export function SellerDashboardView({
   const fetchShopWorkspaceData = useCallback(async (shopId: string) => {
     setDataError(null);
     try {
-      const [prodRes, invRes, ordRes, catRes, shipRes, dispRes, loyCfg, loyRep] = await Promise.all([
+      const [prodRes, invRes, ordRes, catRes, catReqRes, shipRes, dispRes, loyCfg, loyRep] = await Promise.all([
         getSellerProducts(shopId, 1, 100),
         getSellerInventory(shopId, 1, 100).catch(() => ({ items: [], total: 0 })),
         getSellerOrders(shopId, "ALL", 1, 100).catch(() => ({ items: [], total: 0 })),
         getCategories().catch(() => []),
+        getShopCategoryRequests(shopId).catch(() => []),
         listSellerShipments(1, 50).catch(() => ({ items: [] as ShipmentView[] })),
         listShopDisputes(shopId).catch(() => ({ items: [] as OrderDisputeSummary[] })),
         getShopLoyalty(shopId).catch(() => null),
@@ -402,6 +411,7 @@ export function SellerDashboardView({
       setInventory(invRes.items || []);
       setOrders(ordRes.items || []);
       setCategories(catRes || []);
+      setCategoryRequests(catReqRes || []);
       setDisputes(dispRes.items || []);
       if (loyCfg) setShopLoyalty(loyCfg);
       if (loyRep) setShopLoyaltyReport(loyRep);
@@ -3609,7 +3619,7 @@ export function SellerDashboardView({
                     </button>
                   </div>
 
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <select
                       aria-label={tx("Danh mục", "Category")}
                       className="sc-select"
@@ -3623,6 +3633,16 @@ export function SellerDashboardView({
                         </option>
                       ))}
                     </select>
+                    <button
+                      className="sc-btn-outline"
+                      onClick={() => setCategoryRequestModalOpen(true)}
+                      type="button"
+                    >
+                      {tx("Đề xuất danh mục mới", "Propose new category")}
+                      {categoryRequests.filter((r) => r.status === "PENDING").length > 0
+                        ? ` (${categoryRequests.filter((r) => r.status === "PENDING").length})`
+                        : ""}
+                    </button>
                   </div>
                 </div>
 
@@ -3931,11 +3951,36 @@ export function SellerDashboardView({
                         </div>
 
                         <div>
-                          <label className="sc-field-label" htmlFor="prod-cat-select">
-                            <span>
-                              {tx("Danh mục sản phẩm", "Product category")} <span style={{ color: "#e5482d" }}>*</span>
-                            </span>
-                          </label>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                            }}
+                          >
+                            <label className="sc-field-label" htmlFor="prod-cat-select">
+                              <span>
+                                {tx("Danh mục sản phẩm", "Product category")} <span style={{ color: "#e5482d" }}>*</span>
+                              </span>
+                            </label>
+                            <button
+                              onClick={() => setCategoryRequestModalOpen(true)}
+                              style={{
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                color: "#0f766e",
+                                fontSize: 13,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                textDecoration: "underline",
+                              }}
+                              type="button"
+                            >
+                              {tx("Chưa có danh mục? Đề xuất mới", "Missing category? Propose new")}
+                            </button>
+                          </div>
                           <select
                             className="sc-input"
                             id="prod-cat-select"
@@ -5353,22 +5398,6 @@ export function SellerDashboardView({
                           value={shopLoyalty.shopSharePct}
                         />
                       </label>
-                      <label style={{ fontSize: 13 }}>
-                        {tx("Thưởng thêm của Shop (bps, 100 = 1%)", "Vendor bonus earn (bps)")}
-                        <input
-                          className="sc-input"
-                          max={500}
-                          min={0}
-                          onChange={(e) =>
-                            setShopLoyalty({
-                              ...shopLoyalty,
-                              vendorBonusRateBps: Number(e.target.value),
-                            })
-                          }
-                          type="number"
-                          value={shopLoyalty.vendorBonusRateBps}
-                        />
-                      </label>
                       <button
                         className="sc-btn-primary"
                         disabled={savingShopLoyalty}
@@ -5379,7 +5408,7 @@ export function SellerDashboardView({
                               xtraEnabled: shopLoyalty.xtraEnabled,
                               platformSharePct: shopLoyalty.platformSharePct,
                               shopSharePct: shopLoyalty.shopSharePct,
-                              vendorBonusRateBps: shopLoyalty.vendorBonusRateBps,
+                              vendorBonusRateBps: 0,
                             });
                             setShopLoyalty(saved);
                             showToast(tx("Đã cập nhật cấu hình điểm của Shop.", "Saved shop loyalty settings."));
@@ -6284,6 +6313,201 @@ export function SellerDashboardView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {categoryRequestModalOpen && shopRecord && (
+        <div
+          aria-modal="true"
+          className="sc-modal-backdrop"
+          onClick={() => setCategoryRequestModalOpen(false)}
+          role="dialog"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.45)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+            zIndex: 1100,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 540,
+              maxHeight: "88vh",
+              overflowY: "auto",
+              background: "#ffffff",
+              border: "1px solid #e4e4e7",
+              borderRadius: 8,
+              padding: 20,
+              display: "grid",
+              gap: 16,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#18181b" }}>
+                {tx("Đề xuất danh mục mới", "Propose a new category")}
+              </h3>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                className="sc-btn-outline"
+                onClick={() => setCategoryRequestModalOpen(false)}
+                type="button"
+              >
+                {tx("Đóng", "Close")}
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmed = proposedCategoryName.trim();
+                if (!trimmed) {
+                  showToast(tx("Vui lòng nhập tên danh mục đề xuất.", "Please enter a proposed category name."));
+                  return;
+                }
+                setSubmittingCategoryRequest(true);
+                try {
+                  const created = await createShopCategoryRequest(shopRecord.id, {
+                    name: trimmed,
+                    reason: proposedCategoryReason.trim() || undefined,
+                  });
+                  setCategoryRequests((prev) => [created, ...prev]);
+                  setProposedCategoryName("");
+                  setProposedCategoryReason("");
+                  showToast(
+                    tx(
+                      "Đã gửi đề xuất danh mục tới quản trị viên.",
+                      "Category proposal submitted to admin.",
+                    ),
+                  );
+                } catch (err) {
+                  showToast(
+                    err instanceof Error
+                      ? err.message
+                      : tx(
+                          "Không thể gửi đề xuất danh mục.",
+                          "Failed to submit category proposal.",
+                        ),
+                  );
+                } finally {
+                  setSubmittingCategoryRequest(false);
+                }
+              }}
+              style={{ display: "grid", gap: 12 }}
+            >
+              <div>
+                <label className="sc-field-label" htmlFor="propose-cat-name">
+                  {tx("Tên danh mục đề xuất", "Proposed category name")}{" "}
+                  <span style={{ color: "#e5482d" }}>*</span>
+                </label>
+                <input
+                  className="sc-input"
+                  id="propose-cat-name"
+                  maxLength={120}
+                  onChange={(e) => setProposedCategoryName(e.target.value)}
+                  placeholder={tx("Ví dụ: Phụ kiện thú cưng", "e.g. Pet Accessories")}
+                  required
+                  type="text"
+                  value={proposedCategoryName}
+                />
+              </div>
+              <div>
+                <label className="sc-field-label" htmlFor="propose-cat-reason">
+                  {tx("Lý do / mô tả ngắn (tùy chọn)", "Reason / short note (optional)")}
+                </label>
+                <textarea
+                  className="sc-input"
+                  id="propose-cat-reason"
+                  maxLength={500}
+                  onChange={(e) => setProposedCategoryReason(e.target.value)}
+                  placeholder={tx(
+                    "Mô tả ngắn dòng sản phẩm bạn muốn đăng vào danh mục này...",
+                    "Briefly describe products you plan to list under this category...",
+                  )}
+                  rows={3}
+                  value={proposedCategoryReason}
+                />
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button
+                  className="sc-btn-primary"
+                  disabled={submittingCategoryRequest || !proposedCategoryName.trim()}
+                  type="submit"
+                >
+                  {submittingCategoryRequest
+                    ? tx("Đang gửi...", "Submitting...")
+                    : tx("Gửi đề xuất", "Submit proposal")}
+                </button>
+              </div>
+            </form>
+
+            <div style={{ borderTop: "1px solid #e4e4e7", paddingTop: 14, display: "grid", gap: 8 }}>
+              <strong style={{ fontSize: 14, color: "#18181b" }}>
+                {tx("Đề xuất đã gửi của gian hàng", "Your shop's proposals")} ({categoryRequests.length})
+              </strong>
+              {categoryRequests.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: "#71717a" }}>
+                  {tx("Chưa có đề xuất nào.", "No proposals yet.")}
+                </p>
+              ) : (
+                <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+                  {categoryRequests.map((req) => (
+                    <li
+                      key={req.requestId}
+                      style={{
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 6,
+                        padding: "10px 12px",
+                        display: "grid",
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong style={{ fontSize: 14, color: "#18181b" }}>{req.proposedName}</strong>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            background:
+                              req.status === "APPROVED"
+                                ? "#ecfdf5"
+                                : req.status === "REJECTED"
+                                  ? "#fef2f2"
+                                  : "#fef3c7",
+                            color:
+                              req.status === "APPROVED"
+                                ? "#047857"
+                                : req.status === "REJECTED"
+                                  ? "#b91c1c"
+                                  : "#b45309",
+                          }}
+                        >
+                          {req.status === "APPROVED"
+                            ? tx("Đã duyệt", "Approved")
+                            : req.status === "REJECTED"
+                              ? tx("Từ chối", "Rejected")
+                              : tx("Chờ duyệt", "Pending")}
+                        </span>
+                      </div>
+                      {req.reason && (
+                        <span style={{ fontSize: 13, color: "#52525b" }}>{req.reason}</span>
+                      )}
+                      {req.adminNote && (
+                        <span style={{ fontSize: 12, color: "#71717a" }}>
+                          {tx("Phản hồi quản trị:", "Admin note:")} {req.adminNote}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </div>
       )}

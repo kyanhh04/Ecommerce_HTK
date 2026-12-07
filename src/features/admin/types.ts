@@ -17,7 +17,13 @@
 import type { Role, ThemeColors } from "@/features/user/types";
 
 export type UserStatus = "ACTIVE" | "INACTIVE" | "BANNED";
-export type ShopStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "DELETED";
+export type ShopStatus =
+  | "PENDING"
+  | "ACTIVE"
+  | "SUSPENDED"
+  | "PENDING_DELETION"
+  | "DELETION_BLOCKED"
+  | "DELETED";
 
 export interface PaginationMeta {
   page: number;
@@ -34,9 +40,15 @@ export interface AdminUser {
   email: string;
   fullName: string | null;
   phoneNumber: string | null;
+  avatarUrl?: string | null;
+  gender?: "MALE" | "FEMALE" | "OTHER" | string | null;
+  dateOfBirth?: string | null;
   role: Role;
   status: UserStatus;
   isEmailVerified?: boolean;
+  phoneVerifiedAt?: string | null;
+  lastLoginAt?: string | null;
+  deletedAt?: string | null;
   banReason?: string | null;
   bannedAt?: string | null;
   banExpiresAt?: string | null;
@@ -63,6 +75,7 @@ export interface AdminOAuthAccount {
 }
 
 export interface AdminUserDetail extends AdminUser {
+  activeSessionsCount?: number;
   addresses: AdminUserAddress[];
   oauthAccounts: AdminOAuthAccount[];
 }
@@ -101,10 +114,20 @@ export interface AdminShop {
   slug: string;
   email: string;
   phoneNumber?: string | null;
+  address?: string | null;
   status: ShopStatus;
   description?: string | null;
   logoUrl?: string | null;
   bannerUrl?: string | null;
+  ratingAvg?: number;
+  ratingCount?: number;
+  followerCount?: number;
+  verifiedAt?: string | null;
+  deletionRequestedAt?: string | null;
+  scheduledPurgeAt?: string | null;
+  deletedAt?: string | null;
+  deletionReason?: string | null;
+  blockedReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -112,10 +135,13 @@ export interface AdminShop {
 export interface AdminShopAuditLog {
   id: string;
   shopId: string;
-  action: string;
+  action?: string;
   oldStatus?: ShopStatus | null;
   newStatus?: ShopStatus | null;
-  operatorId: string;
+  fromStatus?: ShopStatus | null;
+  toStatus?: ShopStatus | null;
+  operatorId?: string;
+  performedBy?: string;
   reason?: string | null;
   createdAt: string;
 }
@@ -144,17 +170,39 @@ export interface PaginatedShopsResponse {
 export interface AdminCategory {
   categoryId: string;
   name: string;
+  description?: string | null;
+  imageUrl?: string | null;
   status: "ACTIVE" | "INACTIVE";
+  productCount?: number;
 }
 
 export interface CreateCategoryDto {
   name: string;
+  description?: string | null;
+  imageUrl?: string | null;
   status?: AdminCategory["status"];
 }
 
 export interface UpdateCategoryDto {
   name?: string;
+  description?: string | null;
+  imageUrl?: string | null;
   status?: AdminCategory["status"];
+}
+
+export interface AdminCategoryRequest {
+  requestId: string;
+  shopId: string;
+  requesterUserId: string;
+  proposedName: string;
+  reason?: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdCategoryId?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -168,10 +216,12 @@ export interface AdminTheme {
 }
 
 export interface AdminThemeRevision {
-  id: string;
+  id?: string;
   version: number;
   colors: ThemeColors;
-  operatorId: string;
+  action?: "SEED" | "UPDATE" | "RESET" | string;
+  actorId?: string | null;
+  operatorId?: string | null;
   reason?: string;
   createdAt: string;
 }

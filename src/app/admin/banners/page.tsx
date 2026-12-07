@@ -25,12 +25,12 @@ import {
   adminUploadMedia,
 } from "@/features/admin/admin-api";
 import type { AdminBannerInput, Banner } from "@/features/admin/types";
+import { toast } from "@/lib/toast";
 
 export default function AdminBannersPage() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
 
   // Modal / Form state
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -61,7 +61,9 @@ export default function AdminBannersPage() {
       const res = await adminGetBanners();
       setBanners(res.items || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách slide.");
+      const msg = err instanceof Error ? err.message : "Không thể tải danh sách banner.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -78,7 +80,9 @@ export default function AdminBannersPage() {
       })
       .catch((err) => {
         if (!ignore) {
-          setError(err instanceof Error ? err.message : "Không thể tải danh sách slide.");
+          const msg = err instanceof Error ? err.message : "Không thể tải danh sách banner.";
+          setError(msg);
+          toast.error(msg);
           setLoading(false);
         }
       });
@@ -103,8 +107,6 @@ export default function AdminBannersPage() {
     setFloatingLink("");
     setDisplayOrder(banners.length + 1);
     setStatus("ACTIVE");
-    setError(null);
-    setSuccess(null);
     setIsModalOpen(true);
   };
 
@@ -124,8 +126,6 @@ export default function AdminBannersPage() {
     setFloatingLink(b.floatingLink || "");
     setDisplayOrder(b.displayOrder ?? 0);
     setStatus(b.status || "ACTIVE");
-    setError(null);
-    setSuccess(null);
     setIsModalOpen(true);
   };
 
@@ -137,9 +137,9 @@ export default function AdminBannersPage() {
     try {
       const uploadedUrl = await adminUploadMedia(file);
       setImageUrl(uploadedUrl);
-      setSuccess("Tải ảnh thành công!");
+      toast.success("Tải ảnh thành công.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Tải ảnh lên thất bại.");
+      toast.error(err instanceof Error ? err.message : "Tải ảnh lên thất bại.");
     } finally {
       setIsUploading(false);
     }
@@ -148,11 +148,11 @@ export default function AdminBannersPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setError("Vui lòng nhập tiêu đề slide.");
+      toast.error("Vui lòng nhập tiêu đề banner.");
       return;
     }
     if (!imageUrl.trim()) {
-      setError("Vui lòng tải lên hoặc nhập URL ảnh slide.");
+      toast.error("Vui lòng tải lên hoặc nhập URL ảnh banner.");
       return;
     }
 
@@ -177,16 +177,16 @@ export default function AdminBannersPage() {
 
         if (editingBanner) {
           await adminUpdateBanner(editingBanner.id, payload);
-          setSuccess("Cập nhật slide thành công!");
+          toast.success("Đã cập nhật banner.");
         } else {
           await adminCreateBanner(payload);
-          setSuccess("Tạo slide mới thành công!");
+          toast.success("Đã tạo banner mới.");
         }
 
         setIsModalOpen(false);
         await loadBanners();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Lưu slide thất bại.");
+        toast.error(err instanceof Error ? err.message : "Lưu banner thất bại.");
       }
     });
   };
@@ -198,21 +198,23 @@ export default function AdminBannersPage() {
       setBanners((prev) =>
         prev.map((b) => (b.id === banner.id ? { ...b, status: nextStatus } : b)),
       );
-      setSuccess(`Đã chuyển trạng thái slide sang ${nextStatus === "ACTIVE" ? "Hoạt động" : "Tạm ẩn"}`);
+      toast.success(
+        `Đã chuyển trạng thái banner sang ${nextStatus === "ACTIVE" ? "Hoạt động" : "Tạm ẩn"}.`,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Đổi trạng thái thất bại.");
+      toast.error(err instanceof Error ? err.message : "Đổi trạng thái thất bại.");
     }
   };
 
   const handleDelete = async (bannerId: string) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa slide này không?")) return;
+    if (!window.confirm("Bạn có chắc chắn muốn xóa banner này không?")) return;
 
     try {
       await adminDeleteBanner(bannerId);
       setBanners((prev) => prev.filter((b) => b.id !== bannerId));
-      setSuccess("Đã xóa slide thành công!");
+      toast.success("Đã xóa banner.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Xóa slide thất bại.");
+      toast.error(err instanceof Error ? err.message : "Xóa banner thất bại.");
     }
   };
 
@@ -222,9 +224,9 @@ export default function AdminBannersPage() {
       <div className="admin-header" style={{ marginBottom: 24 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
-            <h1 className="admin-title">Quản lý Banner &amp; Slide Trang Chủ</h1>
+            <h1 className="admin-title">Quản lý Banner</h1>
             <p className="admin-subtitle">
-              Quản lý nội dung slide hiển thị trên trang chủ.
+              Quản lý nội dung banner hiển thị trên trang chủ.
             </p>
           </div>
           <button
@@ -233,20 +235,15 @@ export default function AdminBannersPage() {
             className="admin-btn admin-btn-primary"
             style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
           >
-            <span>+</span> Thêm Slide Mới
+            Thêm banner mới
           </button>
         </div>
       </div>
 
       {/* Alert Notices */}
       {error && (
-        <div className="admin-card" style={{ padding: 14, background: "#fef2f2", borderColor: "#fecaca", color: "#991b1b", marginBottom: 20 }}>
-          ⚠️ {error}
-        </div>
-      )}
-      {success && (
-        <div className="admin-card" style={{ padding: 14, background: "#f0fdf4", borderColor: "#bbf7d0", color: "#166534", marginBottom: 20 }}>
-          ✓ {success}
+        <div className="admin-error-panel" role="alert" style={{ marginBottom: 20 }}>
+          <p>{error}</p>
         </div>
       )}
 
@@ -254,16 +251,8 @@ export default function AdminBannersPage() {
       <div className="admin-card">
         <div className="admin-card-header">
           <h2 className="admin-card-title">
-            Danh sách Slide đang có ({banners.length})
+            Danh sách banner đang có ({banners.length})
           </h2>
-          <button
-            type="button"
-            onClick={loadBanners}
-            className="admin-btn admin-btn-secondary"
-            style={{ fontSize: "14px", padding: "4px 10px" }}
-          >
-            Làm mới
-          </button>
         </div>
 
         {loading ? (
@@ -272,10 +261,9 @@ export default function AdminBannersPage() {
           </div>
         ) : banners.length === 0 ? (
           <div style={{ padding: 48, textAlign: "center" }}>
-            <div style={{ fontSize: "2rem", marginBottom: 10 }}>🖼️</div>
-            <p style={{ color: "var(--muted)", marginBottom: 16 }}>Chưa có slide nào được tạo.</p>
+            <p style={{ color: "var(--muted)", marginBottom: 16 }}>Chưa có banner nào được tạo.</p>
             <button type="button" onClick={openCreateModal} className="admin-btn admin-btn-primary">
-              Tạo slide đầu tiên
+              Tạo banner đầu tiên
             </button>
           </div>
         ) : (
@@ -284,8 +272,8 @@ export default function AdminBannersPage() {
               <thead>
                 <tr>
                   <th style={{ width: 60 }}>Thứ tự</th>
-                  <th style={{ width: 120 }}>Ảnh Slide</th>
-                  <th>Thông tin Slide</th>
+                  <th style={{ width: 120 }}>Ảnh banner</th>
+                  <th>Thông tin banner</th>
                   <th>Thẻ nổi (Floating Card)</th>
                   <th style={{ width: 110 }}>Trạng thái</th>
                   <th style={{ width: 140, textAlign: "right" }}>Thao tác</th>
@@ -332,7 +320,7 @@ export default function AdminBannersPage() {
                               width: "fit-content",
                             }}
                           >
-                            🛡️ {item.badge}
+                            {item.badge}
                           </span>
                         )}
                         <span style={{ fontWeight: 700, color: "var(--text)" }}>{item.title}</span>
@@ -389,7 +377,7 @@ export default function AdminBannersPage() {
                         className={item.status === "ACTIVE" ? "admin-badge admin-badge-active" : "admin-badge admin-badge-inactive"}
                         style={{ cursor: "pointer", border: "none" }}
                       >
-                        {item.status === "ACTIVE" ? "✓ Hoạt động" : "⏸ Ẩn"}
+                        {item.status === "ACTIVE" ? "Hoạt động" : "Ẩn"}
                       </button>
                     </td>
                     <td style={{ textAlign: "right" }}>
@@ -453,7 +441,7 @@ export default function AdminBannersPage() {
           >
             <div className="admin-card-header">
               <h2 className="admin-card-title">
-                {editingBanner ? "Chỉnh sửa Slide" : "Tạo Slide Mới"}
+                {editingBanner ? "Chỉnh sửa banner" : "Tạo banner mới"}
               </h2>
               <button
                 type="button"
@@ -461,7 +449,7 @@ export default function AdminBannersPage() {
                 className="admin-btn admin-btn-secondary"
                 style={{ padding: "4px 10px", fontSize: "14px" }}
               >
-                ✕ Đóng
+                Đóng
               </button>
             </div>
 
@@ -568,7 +556,7 @@ export default function AdminBannersPage() {
 
                   <div>
                     <label style={{ display: "block", fontSize: "14px", fontWeight: 600, marginBottom: 5 }}>
-                      Ảnh Slide * (Tải lên hoặc nhập link)
+                      Ảnh banner * (Tải lên hoặc nhập link)
                     </label>
                     <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
                       <input
@@ -589,7 +577,7 @@ export default function AdminBannersPage() {
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {isUploading ? "Đang tải..." : "📁 Tải ảnh"}
+                        {isUploading ? "Đang tải..." : "Tải ảnh"}
                         <input
                           type="file"
                           accept="image/*"
@@ -692,8 +680,8 @@ export default function AdminBannersPage() {
 
               {/* Live Preview Box */}
               <div style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
-                <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", display: "block", marginBottom: 10 }}>
-                  👁️ Xem trước giao diện slide thực tế (Live Preview)
+                <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--muted)", display: "block", marginBottom: 10 }}>
+                  Xem trước giao diện banner
                 </span>
                 <div
                   style={{
@@ -725,14 +713,14 @@ export default function AdminBannersPage() {
                           marginBottom: 10,
                         }}
                       >
-                        🛡️ {badge}
+                        {badge}
                       </span>
                     )}
                     <h3 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 8px", color: "var(--text-primary, #0f172a)" }}>
                       {title || "Nhập tiêu đề banner"}
                     </h3>
                     <p style={{ fontSize: "14px", color: "var(--text-secondary, #475569)", margin: "0 0 14px", lineHeight: 1.5 }}>
-                      {description || "Mô tả ngắn của slide..."}
+                      {description || "Mô tả ngắn của banner..."}
                     </p>
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                       <span
@@ -749,7 +737,7 @@ export default function AdminBannersPage() {
                       </span>
                       {verifyText && (
                         <span style={{ fontSize: "14px", color: "var(--text-secondary, #64748b)" }}>
-                          ✓ {verifyText}
+                          {verifyText}
                         </span>
                       )}
                     </div>
@@ -809,7 +797,7 @@ export default function AdminBannersPage() {
                   className="admin-btn admin-btn-primary"
                   disabled={isPending || isUploading}
                 >
-                  {isPending ? "Đang lưu..." : editingBanner ? "Lưu Thay Đổi" : "Tạo Slide Mới"}
+                  {isPending ? "Đang lưu..." : editingBanner ? "Lưu thay đổi" : "Tạo banner mới"}
                 </button>
               </div>
             </form>

@@ -23,14 +23,17 @@ import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   getStoredSession,
   logoutUser,
+  syncSessionUserProfile,
   type AuthSession,
 } from "@/features/user/auth-client";
+import { useI18n } from "@/lib/i18n/client";
 import "@/styles/admin.css";
 
 const adminNavList = [
   {
     href: "/admin",
-    label: "Tổng quan",
+    labelVi: "Tổng quan",
+    labelEn: "Overview",
     exact: true,
     icon: (
       <svg
@@ -52,7 +55,8 @@ const adminNavList = [
   },
   {
     href: "/admin/users",
-    label: "Người dùng & Shop",
+    labelVi: "Người dùng & Shop",
+    labelEn: "Users & Shops",
     icon: (
       <svg
         fill="none"
@@ -73,7 +77,8 @@ const adminNavList = [
   },
   {
     href: "/admin/categories",
-    label: "Danh mục",
+    labelVi: "Danh mục",
+    labelEn: "Categories",
     icon: (
       <svg
         fill="none"
@@ -91,7 +96,8 @@ const adminNavList = [
   },
   {
     href: "/admin/transactions",
-    label: "Giao dịch & COD",
+    labelVi: "Giao dịch & COD",
+    labelEn: "Transactions & COD",
     icon: (
       <svg
         fill="none"
@@ -110,7 +116,8 @@ const adminNavList = [
   },
   {
     href: "/admin/reconciliation",
-    label: "Đối soát tài chính",
+    labelVi: "Đối soát tài chính",
+    labelEn: "Reconciliation",
     icon: (
       <svg
         fill="none"
@@ -129,7 +136,8 @@ const adminNavList = [
   },
   {
     href: "/admin/disputes",
-    label: "Khiếu nại 3 bên",
+    labelVi: "Khiếu nại 3 bên",
+    labelEn: "Disputes",
     icon: (
       <svg
         fill="none"
@@ -147,7 +155,8 @@ const adminNavList = [
   },
   {
     href: "/admin/loyalty",
-    label: "Điểm tích lũy",
+    labelVi: "Điểm tích lũy",
+    labelEn: "Loyalty Points",
     icon: (
       <svg
         fill="none"
@@ -166,7 +175,8 @@ const adminNavList = [
   },
   {
     href: "/admin/vouchers",
-    label: "Voucher & Khuyến mãi",
+    labelVi: "Voucher & Khuyến mãi",
+    labelEn: "Vouchers & Promos",
     icon: (
       <svg
         fill="none"
@@ -184,27 +194,9 @@ const adminNavList = [
     ),
   },
   {
-    href: "/admin/shops",
-    label: "Quản lý gian hàng",
-    icon: (
-      <svg
-        fill="none"
-        height="17"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        viewBox="0 0 24 24"
-        width="17"
-      >
-        <path d="M3 9h18l-1.5-6h-15z" />
-        <path d="M5 9v12h14V9M9 21v-7h6v7" />
-      </svg>
-    ),
-  },
-  {
     href: "/admin/theme",
-    label: "Cấu hình sàn",
+    labelVi: "Cấu hình sàn",
+    labelEn: "Theme Settings",
     icon: (
       <svg
         fill="none"
@@ -230,7 +222,8 @@ const adminNavList = [
   },
   {
     href: "/admin/banners",
-    label: "Banner",
+    labelVi: "Banner",
+    labelEn: "Banners",
     icon: (
       <svg
         fill="none"
@@ -248,25 +241,6 @@ const adminNavList = [
       </svg>
     ),
   },
-  {
-    href: "/admin/i18n",
-    label: "Thông điệp",
-    icon: (
-      <svg
-        fill="none"
-        height="17"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-        viewBox="0 0 24 24"
-        width="17"
-      >
-        <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
-        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
-      </svg>
-    ),
-  },
 ];
 
 export default function AdminLayout({
@@ -276,6 +250,7 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { locale, setLocale, tx } = useI18n();
   const [session, setSession] = useState<AuthSession | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
 
@@ -300,6 +275,15 @@ export default function AdminLayout({
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [defaultAvatarFailed, setDefaultAvatarFailed] = useState(false);
+
+  const sessionAccessToken = session?.tokens?.accessToken ?? "";
+
+  useEffect(() => {
+    if (!sessionAccessToken) return;
+    void syncSessionUserProfile();
+  }, [sessionAccessToken]);
 
   const handleLogout = () => {
     setShowLogoutConfirm(true);
@@ -320,7 +304,10 @@ export default function AdminLayout({
     return (
       <main style={{ maxWidth: 480, margin: "80px auto", padding: 24, textAlign: "center" }}>
         <p style={{ fontSize: 15, color: "#475569" }}>
-          Đang kiểm tra phiên đăng nhập quản trị...
+          {tx(
+            "Đang kiểm tra phiên đăng nhập quản trị...",
+            "Checking admin session...",
+          )}
         </p>
       </main>
     );
@@ -340,23 +327,29 @@ export default function AdminLayout({
         }}
       >
         <h1 style={{ fontSize: 20, marginBottom: 8, color: "#0f172a" }}>
-          Không có quyền truy cập trang Quản trị
+          {tx(
+            "Không có quyền truy cập trang Quản trị",
+            "Admin Access Denied",
+          )}
         </h1>
         <p style={{ fontSize: 14, color: "#64748b", marginBottom: 18 }}>
-          Tài khoản hiện tại ({session.user?.email ?? "Chưa xác định"}) có vai trò{" "}
-          <strong>{session.user?.role ?? "USER"}</strong>, cần tài khoản{" "}
-          <strong>ADMIN</strong>.
+          {tx("Tài khoản hiện tại", "Current account")} (
+          {session.user?.email ?? tx("Chưa xác định", "Unknown")}){" "}
+          {tx("có vai trò", "has role")}{" "}
+          <strong>{session.user?.role ?? "USER"}</strong>,{" "}
+          {tx("cần tài khoản", "requires an")} <strong>ADMIN</strong>
+          {locale === "en" ? " account." : "."}
         </p>
         <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
           <Link className="admin-btn admin-btn-secondary" href="/">
-            Về trang chủ
+            {tx("Về trang chủ", "Back to Home")}
           </Link>
           <button
             className="admin-btn admin-btn-primary"
             onClick={handleLogout}
             type="button"
           >
-            Đăng xuất &amp; đổi tài khoản
+            {tx("Đăng xuất & đổi tài khoản", "Sign out & switch account")}
           </button>
         </div>
         <LogoutConfirmModal
@@ -370,7 +363,16 @@ export default function AdminLayout({
   }
 
   const adminDisplayName =
-    session.user?.fullName?.trim() || session.user?.email || "Quản trị viên";
+    session.user?.fullName?.trim() ||
+    session.user?.email ||
+    tx("Quản trị viên", "Administrator");
+  const rawAdminAvatar = session.user?.avatarUrl?.trim() || "";
+  const adminAvatarSrc =
+    rawAdminAvatar && rawAdminAvatar !== failedAvatarUrl
+      ? rawAdminAvatar
+      : !defaultAvatarFailed
+        ? "/images/user-avatar.png"
+        : null;
 
   return (
     <div
@@ -381,9 +383,11 @@ export default function AdminLayout({
       {/* --------------------------------------------------------------------
           1. Sidebar Navigation
           -------------------------------------------------------------------- */}
-      <aside aria-label="Menu Quản trị" className="admin-sidebar-v2">
+      <aside aria-label={tx("Menu Quản trị", "Admin Menu")} className="admin-sidebar-v2">
         {/* Section Heading */}
-        <div className="admin-sidebar-section-title">QUẢN TRỊ</div>
+        <div className="admin-sidebar-section-title">
+          {tx("QUẢN TRỊ", "ADMIN")}
+        </div>
 
         {/* Navigation Items */}
         <nav className="admin-nav-v2">
@@ -399,7 +403,7 @@ export default function AdminLayout({
                 key={item.href}
               >
                 <span className="admin-nav-icon-v2">{item.icon}</span>
-                <span>{item.label}</span>
+                <span>{tx(item.labelVi, item.labelEn)}</span>
               </Link>
             );
           })}
@@ -408,23 +412,6 @@ export default function AdminLayout({
         {/* Sidebar Footer */}
         <div className="admin-sidebar-footer-v2">
           <div className="admin-footer-links-group">
-            <Link className="admin-footer-action-btn" href="/admin/theme">
-              <svg
-                fill="none"
-                height="16"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="16"
-              >
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span>Cài đặt hệ thống</span>
-            </Link>
-
             <button
               className="admin-footer-action-btn"
               onClick={handleLogout}
@@ -444,7 +431,7 @@ export default function AdminLayout({
                 <polyline points="16 17 21 12 16 7" />
                 <line x1="21" x2="9" y1="12" y2="12" />
               </svg>
-              <span>Đăng xuất</span>
+              <span>{tx("Đăng xuất", "Sign Out")}</span>
             </button>
           </div>
 
@@ -459,26 +446,87 @@ export default function AdminLayout({
         <header className="admin-top-header">
           <div className="admin-top-brand">
             <Link href="/" style={{ textDecoration: "none" }}>
-              <span className="admin-brand-title-v2">Quản trị</span>
+              <span className="admin-brand-title-v2">
+                {tx("Trang chủ", "Home")}
+              </span>
             </Link>
           </div>
 
           <div className="admin-top-header-right">
+            <div
+              aria-label={tx("Chọn ngôn ngữ", "Select language")}
+              className="admin-locale-switch"
+              role="group"
+            >
+              <button
+                aria-pressed={locale === "vi"}
+                className={`admin-locale-btn ${locale === "vi" ? "active" : ""}`}
+                onClick={() => setLocale("vi")}
+                type="button"
+              >
+                VI
+              </button>
+              <button
+                aria-pressed={locale === "en"}
+                className={`admin-locale-btn ${locale === "en" ? "active" : ""}`}
+                onClick={() => setLocale("en")}
+                type="button"
+              >
+                EN
+              </button>
+            </div>
+            <Link
+              aria-label={tx("Thông báo", "Notifications")}
+              className="admin-header-bell-btn"
+              href="/account/notifications"
+              title={tx("Thông báo", "Notifications")}
+            >
+              <svg
+                aria-hidden="true"
+                fill="none"
+                height="18"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.8"
+                viewBox="0 0 24 24"
+                width="18"
+              >
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+            </Link>
             <div className="admin-user-profile-pill">
               <div className="admin-user-avatar-circle">
-                <svg
-                  fill="none"
-                  height="16"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  width="16"
-                >
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
+                {adminAvatarSrc ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    alt={adminDisplayName}
+                    className="admin-user-avatar-img"
+                    onError={() => {
+                      if (rawAdminAvatar && adminAvatarSrc === rawAdminAvatar) {
+                        setFailedAvatarUrl(rawAdminAvatar);
+                      } else {
+                        setDefaultAvatarFailed(true);
+                      }
+                    }}
+                    src={adminAvatarSrc}
+                  />
+                ) : (
+                  <svg
+                    fill="none"
+                    height="16"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    viewBox="0 0 24 24"
+                    width="16"
+                  >
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                )}
               </div>
               <div className="admin-user-details">
                 <span className="admin-user-name">{adminDisplayName}</span>

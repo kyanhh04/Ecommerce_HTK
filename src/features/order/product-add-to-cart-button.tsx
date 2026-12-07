@@ -17,8 +17,10 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getShopInfo } from "@/features/catalog/types";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { useI18n } from "@/lib/i18n/client";
 import { toast as globalToast } from "@/lib/toast";
 import { addToCart } from "./cart-client";
@@ -51,6 +53,7 @@ export function ProductAddToCart({
 }: ProductAddToCartProps) {
   const router = useRouter();
   const { tx } = useI18n();
+  const isAdmin = useIsAdminSession();
   const [selectedSkuId, setSelectedSkuId] = useState<string>(
     skus[0]?.skuId || productId,
   );
@@ -93,6 +96,41 @@ export function ProductAddToCart({
       );
     }
   };
+
+  if (isAdmin) {
+    return (
+      <div
+        role="status"
+        style={{
+          marginTop: 20,
+          padding: 16,
+          border: "1px solid #e4e4e7",
+          borderRadius: 4,
+          background: "#f6f6f7",
+          color: "#18181b",
+          fontSize: 14,
+          lineHeight: 1.5,
+        }}
+      >
+        <p style={{ margin: "0 0 8px" }}>
+          {tx(
+            "Tài khoản quản trị chỉ xem sản phẩm, không thể thêm vào giỏ hoặc đặt mua.",
+            "Administrator accounts are read-only and cannot add items to cart.",
+          )}
+        </p>
+        <Link
+          href="/admin"
+          style={{
+            color: "var(--brand, #E5482D)",
+            fontWeight: 600,
+            textDecoration: "underline",
+          }}
+        >
+          {tx("Về trang quản trị", "Back to Admin Portal")}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="product-cart-actions-wrap" style={{ marginTop: "20px" }}>

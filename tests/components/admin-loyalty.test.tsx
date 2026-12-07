@@ -145,6 +145,32 @@ describe("<AdminLoyaltyPage /> management flows", () => {
     expect(
       await screen.findByText("Quản lý điểm tích lũy và hạng thành viên"),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Tỷ lệ tích cơ bản/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/Hệ số nhân điểm/),
+    ).not.toBeInTheDocument();
+
+    // 0. Save policy config without order-earn rate or tier multipliers
+    fireEvent.click(
+      screen.getByRole("button", { name: "Lưu cấu hình điểm" }),
+    );
+    await waitFor(() => {
+      expect(updateAdminLoyaltyConfigMock).toHaveBeenCalledWith({
+        pointValueVnd: 1000,
+        minRedeemPoints: 10,
+        maxRedeemPercent: 30,
+        defaultPlatformSharePct: 100,
+        defaultShopSharePct: 0,
+        tierThresholdsJson: {
+          NEW: 0,
+          SILVER: 2_000_000,
+          GOLD: 10_000_000,
+          DIAMOND: 30_000_000,
+        },
+      });
+    });
 
     // 1. User autocomplete search & manual adjustment
     const searchInput = screen.getByLabelText(

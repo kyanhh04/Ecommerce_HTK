@@ -282,8 +282,8 @@ export function LoyaltyWalletView({
       >
         <p style={{ margin: "0 0 12px", color: "#71717a", fontSize: 14 }}>
           {tx(
-            "Chưa có dữ liệu ví điểm tích lũy. Đặt đơn hàng đầu tiên để bắt đầu tích điểm.",
-            "No loyalty wallet data yet. Place your first order to start earning points.",
+            "Chưa có dữ liệu ví điểm tích lũy. Điểm danh hàng ngày hoặc đánh giá sản phẩm để tích điểm.",
+            "No loyalty wallet data yet. Check in daily or review purchased products to earn points.",
           )}
         </p>
         <Link
@@ -348,7 +348,7 @@ export function LoyaltyWalletView({
                 color: "#18181b",
               }}
             >
-              {getTierLabel(wallet.tier.code, isEn)} (×{wallet.tier.multiplier})
+              {getTierLabel(wallet.tier.code, isEn)}
             </span>
           </div>
         )}

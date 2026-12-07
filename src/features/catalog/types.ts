@@ -3,7 +3,8 @@ import type { Page } from "@/lib/api/types";
 export interface Category {
   categoryId: string;
   name: string;
-  imageUrl?: string;
+  description?: string | null;
+  imageUrl?: string | null;
 }
 
 export interface Banner {

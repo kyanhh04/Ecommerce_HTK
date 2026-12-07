@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { BuyerOnlyGuard } from "@/components/buyer-only-guard";
 import { AccountDashboardView } from "@/features/account/account-dashboard-view";
 
 export const metadata = {
@@ -23,6 +24,10 @@ export const metadata = {
 };
 
 export default function AccountLoyaltyPage() {
-  return <AccountDashboardView initialSidebarTab="loyalty" />;
+  return (
+    <BuyerOnlyGuard>
+      <AccountDashboardView initialSidebarTab="loyalty" />
+    </BuyerOnlyGuard>
+  );
 }
 

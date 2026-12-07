@@ -633,20 +633,6 @@ export function CheckoutClientView() {
     totalShippingDiscount +
     estimatedPointsDiscount;
 
-  const netMerchandiseVnd = Math.max(
-    0,
-    totalItemPrice -
-    estimatedShopDiscount -
-    estimatedPlatformDiscount -
-    estimatedPointsDiscount,
-  );
-  const earnRatePercent = loyaltyWallet?.earnRatePercent ?? 1;
-  const tierMultiplier = loyaltyWallet?.tier?.multiplier ?? 1;
-  const estimatedEarnedPoints = Math.floor(
-    ((netMerchandiseVnd * (earnRatePercent / 100)) / pointValueVnd) *
-    tierMultiplier,
-  );
-
   const platformSpendAfterShopDiscount = Math.max(
     0,
     totalItemPrice - estimatedShopDiscount,
@@ -2169,27 +2155,6 @@ export function CheckoutClientView() {
                           `Conversion: ${effectiveSelectedPoints} pts = ${formatVnd(estimatedPointsDiscount)} (up to ${maxRedeemPercent}% of order)`,
                         )}
                       </div>
-                    </div>
-                  )}
-
-                  {estimatedEarnedPoints > 0 && (
-                    <div
-                      className="checkout-summary-row"
-                      style={{ margin: 0, fontSize: 12.5, color: "#71717a" }}
-                    >
-                      <span>
-                        {tx("Dự kiến tích sau khi hoàn tất", "Estimated points earned")}
-                        {tierMultiplier > 1 ? ` (×${tierMultiplier})` : ""}
-                      </span>
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          color: "#18181b",
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        +{estimatedEarnedPoints} {tx("điểm", "pts")}
-                      </span>
                     </div>
                   )}
                 </div>

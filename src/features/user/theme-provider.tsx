@@ -6,6 +6,7 @@ import {
   DEFAULT_THEME,
   DEFAULT_THEME_COLORS,
   getPublicTheme,
+  THEME_PREVIEW_MESSAGE_TYPE,
 } from "./theme";
 import { useMockData } from "@/lib/api/data-source";
 import { loadRuntimeI18nBundle, useI18n } from "@/lib/i18n/client";
@@ -43,6 +44,28 @@ export function ThemeProvider({
     // Sync to DOM when mounted or theme prop changes
     applyThemeToDom(theme.colors);
   }, [theme]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as
+        | { type?: string; colors?: Partial<ThemeColors> }
+        | null
+        | undefined;
+      if (data?.type !== THEME_PREVIEW_MESSAGE_TYPE || !data.colors) return;
+      setTheme((prev) => {
+        const mergedColors = { ...prev.colors, ...data.colors };
+        applyThemeToDom(mergedColors);
+        return { ...prev, colors: mergedColors };
+      });
+      setIsCustomized(true);
+    };
+    window.addEventListener("message", handleMessage);
+    return () => {
+      window.removeEventListener("message", handleMessage);
+    };
+  }, []);
 
   useEffect(() => {
     if (useMockData) return;

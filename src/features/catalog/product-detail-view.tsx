@@ -62,6 +62,8 @@ import {
 } from "@/features/shop/shop-storefront-client";
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
 import { getStoredSession } from "@/features/user/auth-client";
+import { isAdminSession } from "@/features/user/role-policy";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import {
   addFavorite,
   checkFavorite,
@@ -110,6 +112,7 @@ export function ProductDetailView({
 }: ProductDetailViewProps) {
   const router = useRouter();
   const { locale, tx } = useI18n();
+  const isAdmin = useIsAdminSession();
 
   // Domain state loaded from real backend APIs
   const [loading, setLoading] = useState(true);
@@ -242,8 +245,10 @@ export function ProductDetailView({
         fetchShopProducts(prod.shopId, 1, 8),
         getPublicSkuStocks(skuIds),
         getProductReviews(prod.productId, { page: 1, pageSize: 20 }),
-        loggedIn ? checkFavorite(prod.productId) : Promise.resolve(false),
-        loggedIn
+        loggedIn && !isAdminSession(getStoredSession())
+          ? checkFavorite(prod.productId)
+          : Promise.resolve(false),
+        loggedIn && !isAdminSession(getStoredSession())
           ? getProductReviewEligibility(prod.productId)
           : Promise.resolve<ReviewEligibility>({
             canReview: false,
@@ -950,24 +955,26 @@ export function ProductDetailView({
               </span>
             </div>
 
-            <button
-              aria-label={tx("Lưu sản phẩm", "Save product")}
-              className={`craft-gallery-fav-btn ${isSaved ? "saved" : ""}`}
-              onClick={handleToggleFavorite}
-              type="button"
-            >
-              <svg
-                fill={isSaved ? "#dc2626" : "none"}
-                height="16"
-                stroke={isSaved ? "#dc2626" : "currentColor"}
-                strokeWidth="1.8"
-                viewBox="0 0 24 24"
-                width="16"
+            {!isAdmin && (
+              <button
+                aria-label={tx("Lưu sản phẩm", "Save product")}
+                className={`craft-gallery-fav-btn ${isSaved ? "saved" : ""}`}
+                onClick={handleToggleFavorite}
+                type="button"
               >
-                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-              </svg>
-              <span>{tx(`Lưu (${saveCount})`, `Save (${saveCount})`)}</span>
-            </button>
+                <svg
+                  fill={isSaved ? "#dc2626" : "none"}
+                  height="16"
+                  stroke={isSaved ? "#dc2626" : "currentColor"}
+                  strokeWidth="1.8"
+                  viewBox="0 0 24 24"
+                  width="16"
+                >
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                </svg>
+                <span>{tx(`Lưu (${saveCount})`, `Save (${saveCount})`)}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1253,120 +1260,154 @@ export function ProductDetailView({
           )}
 
           {/* Quantity Stepper & Real Inventory Stock */}
-          <div className="craft-variant-section">
-            <div className="craft-variant-header">
-              <span className="craft-variant-title">
-                {tx("2. Số lượng mua:", "2. Quantity:")}
-              </span>
-            </div>
-            <div className="craft-qty-row">
-              <div className="craft-qty-stepper">
-                <button
-                  aria-label={tx("Giảm số lượng", "Decrease quantity")}
-                  className="craft-qty-btn"
-                  disabled={quantity <= 1 || isOutOfStock}
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  type="button"
-                >
-                  -
-                </button>
-                <input
-                  aria-label={tx("Số lượng", "Quantity")}
-                  className="craft-qty-input"
-                  disabled={isOutOfStock}
-                  onChange={(e) => {
-                    const v = parseInt(e.target.value, 10);
-                    if (!isNaN(v) && v > 0) {
-                      setQuantity(Math.min(v, Math.max(1, stockRemaining)));
-                    }
-                  }}
-                  readOnly
-                  type="text"
-                  value={isOutOfStock ? 0 : quantity}
-                />
-                <button
-                  aria-label={tx("Tăng số lượng", "Increase quantity")}
-                  className="craft-qty-btn"
-                  disabled={quantity >= stockRemaining || isOutOfStock}
-                  onClick={() =>
-                    setQuantity((q) => Math.min(stockRemaining, q + 1))
-                  }
-                  type="button"
-                >
-                  +
-                </button>
+          {!isAdmin && (
+            <div className="craft-variant-section">
+              <div className="craft-variant-header">
+                <span className="craft-variant-title">
+                  {tx("2. Số lượng mua:", "2. Quantity:")}
+                </span>
               </div>
+              <div className="craft-qty-row">
+                <div className="craft-qty-stepper">
+                  <button
+                    aria-label={tx("Giảm số lượng", "Decrease quantity")}
+                    className="craft-qty-btn"
+                    disabled={quantity <= 1 || isOutOfStock}
+                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    type="button"
+                  >
+                    -
+                  </button>
+                  <input
+                    aria-label={tx("Số lượng", "Quantity")}
+                    className="craft-qty-input"
+                    disabled={isOutOfStock}
+                    onChange={(e) => {
+                      const v = parseInt(e.target.value, 10);
+                      if (!isNaN(v) && v > 0) {
+                        setQuantity(Math.min(v, Math.max(1, stockRemaining)));
+                      }
+                    }}
+                    readOnly
+                    type="text"
+                    value={isOutOfStock ? 0 : quantity}
+                  />
+                  <button
+                    aria-label={tx("Tăng số lượng", "Increase quantity")}
+                    className="craft-qty-btn"
+                    disabled={quantity >= stockRemaining || isOutOfStock}
+                    onClick={() =>
+                      setQuantity((q) => Math.min(stockRemaining, q + 1))
+                    }
+                    type="button"
+                  >
+                    +
+                  </button>
+                </div>
 
-              <span className="craft-stock-note">
-                {isOutOfStock ? (
-                  <strong className="craft-out-text">
-                    {tx(
-                      `Hết hàng trong kho ${shopDisplayName}`,
-                      `Out of stock at ${shopDisplayName}`,
-                    )}
-                  </strong>
-                ) : (
-                  <>
-                    {tx(
-                      `Còn ${stockRemaining} sản phẩm có sẵn trong kho ${shopDisplayName}`,
-                      `${stockRemaining} units available in ${shopDisplayName}`,
-                    )}
-                  </>
-                )}
-              </span>
+                <span className="craft-stock-note">
+                  {isOutOfStock ? (
+                    <strong className="craft-out-text">
+                      {tx(
+                        `Hết hàng trong kho ${shopDisplayName}`,
+                        `Out of stock at ${shopDisplayName}`,
+                      )}
+                    </strong>
+                  ) : (
+                    <>
+                      {tx(
+                        `Còn ${stockRemaining} sản phẩm có sẵn trong kho ${shopDisplayName}`,
+                        `${stockRemaining} units available in ${shopDisplayName}`,
+                      )}
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Main Action Buttons */}
-          <div className="craft-pdp-actions-row">
-            <button
-              className="craft-btn-add-cart"
-              disabled={isAdding || isOutOfStock}
-              onClick={() => handleAddToCart(false)}
-              type="button"
+          {isAdmin ? (
+            <div
+              role="status"
+              style={{
+                padding: 16,
+                border: "1px solid #e4e4e7",
+                borderRadius: 4,
+                background: "#f6f6f7",
+                color: "#18181b",
+                fontSize: 14,
+                lineHeight: 1.5,
+              }}
             >
-              <svg
-                fill="none"
-                height="18"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="18"
+              <p style={{ margin: "0 0 8px" }}>
+                {tx(
+                  "Tài khoản quản trị chỉ xem thông tin sản phẩm, không thể thêm vào giỏ hoặc đặt mua.",
+                  "Administrator accounts can inspect product details in read-only mode and cannot place orders.",
+                )}
+              </p>
+              <Link
+                href="/admin"
+                style={{
+                  color: "var(--brand, #E5482D)",
+                  fontWeight: 600,
+                  textDecoration: "underline",
+                }}
               >
-                <circle cx="9" cy="21" r="1" />
-                <circle cx="20" cy="21" r="1" />
-                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-              </svg>
-              <span>
-                {isOutOfStock
-                  ? tx("Tạm hết hàng", "Out of stock")
-                  : tx("Thêm vào giỏ", "Add to Cart")}
-              </span>
-            </button>
+                {tx("Về trang quản trị", "Back to Admin Portal")}
+              </Link>
+            </div>
+          ) : (
+            <div className="craft-pdp-actions-row">
+              <button
+                className="craft-btn-add-cart"
+                disabled={isAdding || isOutOfStock}
+                onClick={() => handleAddToCart(false)}
+                type="button"
+              >
+                <svg
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <circle cx="9" cy="21" r="1" />
+                  <circle cx="20" cy="21" r="1" />
+                  <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                </svg>
+                <span>
+                  {isOutOfStock
+                    ? tx("Tạm hết hàng", "Out of stock")
+                    : tx("Thêm vào giỏ", "Add to Cart")}
+                </span>
+              </button>
 
-            <button
-              className="craft-btn-buy-now"
-              disabled={isAdding || isOutOfStock}
-              onClick={() => handleAddToCart(true)}
-              type="button"
-            >
-              <svg
-                fill="none"
-                height="18"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="18"
+              <button
+                className="craft-btn-buy-now"
+                disabled={isAdding || isOutOfStock}
+                onClick={() => handleAddToCart(true)}
+                type="button"
               >
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-              </svg>
-              <span>
-                {isOutOfStock
-                  ? tx("Tạm hết hàng", "Out of stock")
-                  : tx("Mua ngay (Nhận tại nhà COD)", "Buy Now (COD Available)")}
-              </span>
-            </button>
-          </div>
+                <svg
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+                <span>
+                  {isOutOfStock
+                    ? tx("Tạm hết hàng", "Out of stock")
+                    : tx("Mua ngay (Nhận tại nhà COD)", "Buy Now (COD Available)")}
+                </span>
+              </button>
+            </div>
+          )}
 
           {/* Dispatch Notice */}
           <div className="craft-dispatch-notice">
@@ -2327,44 +2368,46 @@ export function ProductDetailView({
       </div>
 
       {/* Sticky Mobile Bottom Bar */}
-      <div className="craft-pdp-mobile-bar">
-        <button
-          className="craft-mobile-btn-add"
-          disabled={isAdding || isOutOfStock}
-          onClick={() => handleAddToCart(false)}
-          type="button"
-        >
-          <svg
-            fill="none"
-            height="18"
-            stroke="currentColor"
-            strokeWidth="2"
-            viewBox="0 0 24 24"
-            width="18"
+      {!isAdmin && (
+        <div className="craft-pdp-mobile-bar">
+          <button
+            className="craft-mobile-btn-add"
+            disabled={isAdding || isOutOfStock}
+            onClick={() => handleAddToCart(false)}
+            type="button"
           >
-            <circle cx="9" cy="21" r="1" />
-            <circle cx="20" cy="21" r="1" />
-            <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
-          </svg>
-          <span>
-            {isOutOfStock
-              ? tx("Hết hàng", "Out of stock")
-              : tx("Thêm giỏ", "Add to Cart")}
-          </span>
-        </button>
-        <button
-          className="craft-mobile-btn-buy"
-          disabled={isAdding || isOutOfStock}
-          onClick={() => handleAddToCart(true)}
-          type="button"
-        >
-          <span>
-            {isOutOfStock
-              ? tx("Hết hàng", "Out of stock")
-              : tx("Mua ngay (COD)", "Buy Now (COD)")}
-          </span>
-        </button>
-      </div>
+            <svg
+              fill="none"
+              height="18"
+              stroke="currentColor"
+              strokeWidth="2"
+              viewBox="0 0 24 24"
+              width="18"
+            >
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+            </svg>
+            <span>
+              {isOutOfStock
+                ? tx("Hết hàng", "Out of stock")
+                : tx("Thêm giỏ", "Add to Cart")}
+            </span>
+          </button>
+          <button
+            className="craft-mobile-btn-buy"
+            disabled={isAdding || isOutOfStock}
+            onClick={() => handleAddToCart(true)}
+            type="button"
+          >
+            <span>
+              {isOutOfStock
+                ? tx("Hết hàng", "Out of stock")
+                : tx("Mua ngay (COD)", "Buy Now (COD)")}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

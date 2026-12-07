@@ -21,6 +21,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import { getStoredSession, logoutUser } from "@/features/user/auth-client";
+import { isAdminSession } from "@/features/user/role-policy";
+import { useIsAdminSession } from "@/features/user/use-role-policy";
 import {
   fetchFavorites as fetchFavoritesApi,
   removeFavorite as removeFavoriteApi,
@@ -362,6 +364,7 @@ export function AccountDashboardView({
   const { locale, tx } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
+  const isAdmin = useIsAdminSession();
 
   const [activeSidebarTab, setActiveSidebarTab] =
     useState<AccountSidebarTab>(initialSidebarTab);
@@ -387,6 +390,16 @@ export function AccountDashboardView({
   }
 
   const handleSelectSidebarTab = useCallback((tab: AccountSidebarTab) => {
+    if (
+      isAdmin &&
+      (tab === "address" ||
+        tab === "orders" ||
+        tab === "vouchers" ||
+        tab === "loyalty" ||
+        tab === "favorites")
+    ) {
+      return;
+    }
     setActiveSidebarTab(tab);
     if (typeof window !== "undefined") {
       const targetUrl = TAB_ROUTE_MAP[tab];
@@ -395,7 +408,7 @@ export function AccountDashboardView({
         window.history.pushState(null, "", targetUrl);
       }
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -453,8 +466,9 @@ export function AccountDashboardView({
   const [expiryNotifRev, setExpiryNotifRev] = useState(0);
 
   const fetchLoyaltyData = useCallback(async () => {
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) return;
+    const stored = getStoredSession();
+    const token = stored?.tokens?.accessToken;
+    if (!token || isAdminSession(stored)) return;
     setLoyaltyLoading(true);
     setLoyaltyError(null);
     try {
@@ -692,8 +706,14 @@ export function AccountDashboardView({
         if (raw) {
           try {
             const p = JSON.parse(raw);
+            const changed =
+              p.user?.avatarUrl !== updated.avatarUrl ||
+              p.user?.fullName !== updated.fullName;
             p.user = updated;
             localStorage.setItem("app_auth_session", JSON.stringify(p));
+            if (changed) {
+              window.dispatchEvent(new Event("auth-changed"));
+            }
           } catch {
             // ignore
           }
@@ -1800,19 +1820,21 @@ export function AccountDashboardView({
               </div>
             </button>
 
-            <button
-              className={`account-menu-item ${activeSidebarTab === "address" ? "is-active" : ""}`}
-              onClick={() => handleSelectSidebarTab("address")}
-              type="button"
-            >
-              <div className="account-menu-left">
-                <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-                <span>{tx("Địa chỉ", "Addresses")}</span>
-              </div>
-            </button>
+            {!isAdmin && (
+              <button
+                className={`account-menu-item ${activeSidebarTab === "address" ? "is-active" : ""}`}
+                onClick={() => handleSelectSidebarTab("address")}
+                type="button"
+              >
+                <div className="account-menu-left">
+                  <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                  <span>{tx("Địa chỉ", "Addresses")}</span>
+                </div>
+              </button>
+            )}
 
             <button
               className={`account-menu-item ${activeSidebarTab === "password" ? "is-active" : ""}`}
@@ -1830,24 +1852,26 @@ export function AccountDashboardView({
 
             <div className="account-menu-divider" />
 
-            <button
-              className={`account-menu-item ${activeSidebarTab === "orders" ? "is-active" : ""}`}
-              onClick={() => handleSelectSidebarTab("orders")}
-              type="button"
-            >
-              <div className="account-menu-left">
-                <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" x2="8" y1="13" y2="13" />
-                  <line x1="16" x2="8" y1="17" y2="17" />
-                </svg>
-                <span>{tx("Đơn mua", "My orders")}</span>
-              </div>
-              {realOrdersCount > 0 && (
-                <span className="account-menu-badge-count">{realOrdersCount}</span>
-              )}
-            </button>
+            {!isAdmin && (
+              <button
+                className={`account-menu-item ${activeSidebarTab === "orders" ? "is-active" : ""}`}
+                onClick={() => handleSelectSidebarTab("orders")}
+                type="button"
+              >
+                <div className="account-menu-left">
+                  <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" x2="8" y1="13" y2="13" />
+                    <line x1="16" x2="8" y1="17" y2="17" />
+                  </svg>
+                  <span>{tx("Đơn mua", "My orders")}</span>
+                </div>
+                {realOrdersCount > 0 && (
+                  <span className="account-menu-badge-count">{realOrdersCount}</span>
+                )}
+              </button>
+            )}
 
             <button
               className={`account-menu-item ${activeSidebarTab === "notifications" ? "is-active" : ""}`}
@@ -1864,63 +1888,73 @@ export function AccountDashboardView({
               {effectiveUnreadNotifs > 0 && <span className="account-menu-dot-red" />}
             </button>
 
-            <button
-              className={`account-menu-item ${activeSidebarTab === "vouchers" ? "is-active" : ""}`}
-              onClick={() => handleSelectSidebarTab("vouchers")}
-              type="button"
-            >
-              <div className="account-menu-left">
-                <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
-                  <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z" />
-                  <line strokeDasharray="2" x1="13" x2="13" y1="5" y2="19" />
-                </svg>
-                <span>{tx("Kho Voucher", "Voucher wallet")}</span>
-              </div>
-            </button>
-
-            <button
-              className={`account-menu-item ${activeSidebarTab === "loyalty" ? "is-active" : ""}`}
-              onClick={() => handleSelectSidebarTab("loyalty")}
-              type="button"
-            >
-              <div className="account-menu-left">
-                <svg
-                  fill="none"
-                  height="16"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="1.75"
-                  viewBox="0 0 24 24"
-                  width="16"
+            {isAdmin ? (
+              <Link className="account-menu-item" href="/admin" style={{ textDecoration: "none" }}>
+                <div className="account-menu-left">
+                  <span>{tx("Về trang quản trị", "Admin Portal")}</span>
+                </div>
+              </Link>
+            ) : (
+              <>
+                <button
+                  className={`account-menu-item ${activeSidebarTab === "vouchers" ? "is-active" : ""}`}
+                  onClick={() => handleSelectSidebarTab("vouchers")}
+                  type="button"
                 >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v10M9 10h6" />
-                </svg>
-                <span>{tx("Điểm tích lũy", "Loyalty points")}</span>
-              </div>
-              {loyaltyWallet && (
-                <span
-                  className="account-menu-badge-count"
-                  style={{ fontVariantNumeric: "tabular-nums" }}
-                >
-                  {loyaltyWallet.balancePoints}
-                </span>
-              )}
-            </button>
+                  <div className="account-menu-left">
+                    <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
+                      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z" />
+                      <line strokeDasharray="2" x1="13" x2="13" y1="5" y2="19" />
+                    </svg>
+                    <span>{tx("Kho Voucher", "Voucher wallet")}</span>
+                  </div>
+                </button>
 
-            <button
-              className={`account-menu-item ${activeSidebarTab === "favorites" ? "is-active" : ""}`}
-              onClick={() => handleSelectSidebarTab("favorites")}
-              type="button"
-            >
-              <div className="account-menu-left">
-                <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
-                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                </svg>
-                <span>{tx("Yêu thích", "Favorites")}</span>
-              </div>
-            </button>
+                <button
+                  className={`account-menu-item ${activeSidebarTab === "loyalty" ? "is-active" : ""}`}
+                  onClick={() => handleSelectSidebarTab("loyalty")}
+                  type="button"
+                >
+                  <div className="account-menu-left">
+                    <svg
+                      fill="none"
+                      height="16"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="1.75"
+                      viewBox="0 0 24 24"
+                      width="16"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v10M9 10h6" />
+                    </svg>
+                    <span>{tx("Điểm tích lũy", "Loyalty points")}</span>
+                  </div>
+                  {loyaltyWallet && (
+                    <span
+                      className="account-menu-badge-count"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {loyaltyWallet.balancePoints}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  className={`account-menu-item ${activeSidebarTab === "favorites" ? "is-active" : ""}`}
+                  onClick={() => handleSelectSidebarTab("favorites")}
+                  type="button"
+                >
+                  <div className="account-menu-left">
+                    <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
+                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                    </svg>
+                    <span>{tx("Yêu thích", "Favorites")}</span>
+                  </div>
+                </button>
+              </>
+            )}
 
             <div className="account-menu-divider" />
 

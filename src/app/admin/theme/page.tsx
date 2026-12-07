@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   adminGetTheme,
   adminGetThemeHistory,
@@ -24,17 +24,82 @@ import {
   adminUpdateTheme,
 } from "@/features/admin/admin-api";
 import type { AdminTheme, AdminThemeRevision } from "@/features/admin/types";
-import { applyThemeToDom, DEFAULT_THEME_COLORS } from "@/features/user/theme";
+import {
+  applyThemeToDocument,
+  applyThemeToDom,
+  DEFAULT_THEME_COLORS,
+  getThemeContrastViolations,
+  THEME_PREVIEW_MESSAGE_TYPE,
+} from "@/features/user/theme";
 import type { ThemeColors } from "@/features/user/types";
+import { useI18n } from "@/lib/i18n/client";
+import { toast } from "@/lib/toast";
+
+type PreviewPagePath = "/" | "/products" | "/login";
+type PreviewViewport = "desktop" | "mobile";
+
+const DESKTOP_VIRTUAL_WIDTH = 1280;
+const DESKTOP_VIRTUAL_HEIGHT = 960;
+const MOBILE_VIRTUAL_WIDTH = 390;
+const MOBILE_VIRTUAL_HEIGHT = 700;
 
 export default function AdminThemePage() {
+  const { locale, tx } = useI18n();
   const [theme, setTheme] = useState<AdminTheme | null>(null);
   const [colors, setColors] = useState<ThemeColors>(DEFAULT_THEME_COLORS);
   const [history, setHistory] = useState<AdminThemeRevision[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [previewPath, setPreviewPath] = useState<PreviewPagePath>("/");
+  const [previewViewport, setPreviewViewport] = useState<PreviewViewport>("desktop");
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewContainerWidth, setPreviewContainerWidth] = useState(560);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const previewPages: ReadonlyArray<{ path: PreviewPagePath; label: string }> = [
+    { path: "/", label: tx("Trang chủ", "Home") },
+    { path: "/products", label: tx("Sản phẩm", "Products") },
+    { path: "/login", label: tx("Đăng nhập", "Login") },
+  ];
+
+  const contrastViolations = useMemo(
+    () => getThemeContrastViolations(colors),
+    [colors],
+  );
+
+  const syncColorsToIframe = useCallback((nextColors: ThemeColors) => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    try {
+      applyThemeToDocument(iframe.contentDocument, nextColors);
+      iframe.contentWindow?.postMessage(
+        { type: THEME_PREVIEW_MESSAGE_TYPE, colors: nextColors },
+        window.location.origin,
+      );
+    } catch {
+      // Ignore if iframe is still initializing
+    }
+  }, []);
+
+  useEffect(() => {
+    const node = previewContainerRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const updateWidth = () => {
+      const nextWidth = Math.floor(node.clientWidth);
+      if (nextWidth > 0) setPreviewContainerWidth(nextWidth);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!previewLoaded) return;
+    syncColorsToIframe(colors);
+  }, [colors, previewLoaded, syncColorsToIframe]);
 
   const loadThemeData = React.useCallback(async () => {
     try {
@@ -46,84 +111,203 @@ export default function AdminThemePage() {
     } catch (err) {
       setTheme(null);
       setHistory([]);
-      setError(err instanceof Error ? err.message : "Tải cấu hình giao diện thất bại.");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tx("Tải cấu hình giao diện thất bại.", "Failed to load theme settings.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tx]);
 
   useEffect(() => {
-    // Load server data; state updates happen after the request settles.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadThemeData();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadThemeData();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadThemeData]);
 
   const handleColorChange = (key: keyof ThemeColors, value: string) => {
     const updated = { ...colors, [key]: value };
     setColors(updated);
-    // Realtime preview directly in current DOM
-    applyThemeToDom(updated);
+    syncColorsToIframe(updated);
   };
 
   const handleSave = async () => {
+    if (!theme) return;
+
+    const sanitized = {} as ThemeColors;
+    const allowedKeys = Object.keys(DEFAULT_THEME_COLORS) as Array<keyof ThemeColors>;
+    for (const key of allowedKeys) {
+      const raw = (colors[key] ?? "").trim();
+      if (!/^#[0-9a-f]{6}$/i.test(raw)) {
+        toast.error(
+          tx(
+            `Mã màu của "${key}" không hợp lệ (${raw || "trống"}). Vui lòng nhập đúng định dạng #RRGGBB.`,
+            `Invalid color code for "${key}" (${raw || "empty"}). Please use #RRGGBB format.`,
+          ),
+        );
+        return;
+      }
+      sanitized[key] = raw.toUpperCase();
+    }
+
     setSaving(true);
     try {
-      const updated = await adminUpdateTheme(colors);
+      const updated = await adminUpdateTheme(theme.version, sanitized);
       setTheme(updated);
       setColors({ ...DEFAULT_THEME_COLORS, ...updated.colors });
       applyThemeToDom(updated.colors);
-      setFeedbackMsg(`Đã áp dụng thành công phiên bản Theme v${updated.version} lên toàn sàn!`);
-      setTimeout(() => setFeedbackMsg(null), 4000);
-      loadThemeData();
+      toast.success(
+        tx(
+          `Đã áp dụng phiên bản Theme v${updated.version} lên toàn sàn.`,
+          `Applied Theme v${updated.version} across the platform.`,
+        ),
+      );
+      void loadThemeData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Cập nhật giao diện thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Cập nhật giao diện thất bại.", "Failed to update theme."),
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const handleReset = async () => {
-    if (!confirm("Bạn có chắc muốn khôi phục bảng màu về cấu hình gốc mặc định của sàn?")) {
+    if (!theme) return;
+    if (
+      !confirm(
+        tx(
+          "Bạn có chắc muốn khôi phục bảng màu về cấu hình gốc mặc định của sàn?",
+          "Are you sure you want to reset colors back to platform defaults?",
+        ),
+      )
+    ) {
       return;
     }
     setSaving(true);
     try {
-      const resetRes = await adminResetTheme();
+      const resetRes = await adminResetTheme(theme.version);
       setTheme(resetRes);
       setColors({ ...DEFAULT_THEME_COLORS, ...resetRes.colors });
       applyThemeToDom(resetRes.colors);
-      setFeedbackMsg("Đã khôi phục thành công bảng màu gốc mặc định!");
-      setTimeout(() => setFeedbackMsg(null), 4000);
-      loadThemeData();
+      toast.success(
+        tx("Đã khôi phục bảng màu gốc mặc định.", "Theme reset to default palette."),
+      );
+      void loadThemeData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Khôi phục giao diện thất bại.");
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Khôi phục giao diện thất bại.", "Failed to reset theme."),
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const tokenList: Array<{ key: keyof ThemeColors; label: string; desc: string }> = [
-    { key: "brandPrimary", label: "Brand Primary", desc: "Màu thương hiệu chính (Header, liên kết, nút phụ)" },
-    { key: "brandPrimaryHover", label: "Brand Hover", desc: "Màu hover của thương hiệu" },
-    { key: "purchasePrimary", label: "Purchase Primary", desc: "Màu nút Mua hàng, Giỏ hàng, Giá tiền nổi bật" },
-    { key: "purchasePrimaryHover", label: "Purchase Hover", desc: "Màu hover của nút Mua hàng" },
-    { key: "background", label: "Background", desc: "Màu nền chung toàn trang" },
-    { key: "surface", label: "Surface", desc: "Màu nền thẻ card, bảng biểu, hộp thoại" },
-    { key: "textPrimary", label: "Text Primary", desc: "Màu chữ tiêu đề và văn bản chính" },
-    { key: "textSecondary", label: "Text Secondary", desc: "Màu chữ phụ, mô tả, chú thích" },
-    { key: "border", label: "Border", desc: "Màu đường kẻ viền và phân cách" },
-    { key: "brandSubtle", label: "Brand Subtle", desc: "Màu nền tag mềm, badge thương hiệu" },
-    { key: "success", label: "Success", desc: "Màu thông báo thành công" },
-    { key: "error", label: "Error", desc: "Màu thông báo lỗi, cảnh báo" },
+    {
+      key: "brandPrimary",
+      label: "Brand Primary",
+      desc: tx(
+        "Màu thương hiệu chính (Header, liên kết, nút phụ)",
+        "Primary brand color (header, links, secondary actions)",
+      ),
+    },
+    {
+      key: "brandPrimaryHover",
+      label: "Brand Hover",
+      desc: tx("Màu hover của thương hiệu", "Hover state for primary brand color"),
+    },
+    {
+      key: "purchasePrimary",
+      label: "Purchase Primary",
+      desc: tx(
+        "Màu nút Mua hàng, Giỏ hàng, Giá tiền nổi bật",
+        "Primary purchase CTA, cart, and highlighted prices",
+      ),
+    },
+    {
+      key: "purchasePrimaryHover",
+      label: "Purchase Hover",
+      desc: tx("Màu hover của nút Mua hàng", "Hover state for purchase CTA"),
+    },
+    {
+      key: "textOnAction",
+      label: "Text On Action",
+      desc: tx(
+        "Màu chữ trên nút hành động chính (tương phản tối thiểu 4.5:1)",
+        "Text color on primary action buttons (min 4.5:1 contrast)",
+      ),
+    },
+    {
+      key: "background",
+      label: "Background",
+      desc: tx("Màu nền chung toàn trang", "Page canvas background color"),
+    },
+    {
+      key: "surface",
+      label: "Surface",
+      desc: tx(
+        "Màu nền thẻ card, bảng biểu, hộp thoại",
+        "Cards, tables, and modal surfaces",
+      ),
+    },
+    {
+      key: "textPrimary",
+      label: "Text Primary",
+      desc: tx("Màu chữ tiêu đề và văn bản chính", "Headings and primary body text"),
+    },
+    {
+      key: "textSecondary",
+      label: "Text Secondary",
+      desc: tx("Màu chữ phụ, mô tả, chú thích", "Secondary text, captions, and hints"),
+    },
+    {
+      key: "border",
+      label: "Border",
+      desc: tx("Màu đường kẻ viền và phân cách", "Borders and dividers"),
+    },
+    {
+      key: "brandSubtle",
+      label: "Brand Subtle",
+      desc: tx("Màu nền tag mềm, badge thương hiệu", "Subtle tag and brand badge fills"),
+    },
+    {
+      key: "success",
+      label: "Success",
+      desc: tx("Màu thông báo thành công", "Success indicators and alerts"),
+    },
+    {
+      key: "error",
+      label: "Error",
+      desc: tx("Màu thông báo lỗi, cảnh báo", "Error and destructive alerts"),
+    },
   ];
+
+  const dateLocale = locale === "en" ? "en-US" : "vi-VN";
 
   return (
     <div>
       <div className="admin-header">
         <div>
-          <h1 className="admin-title">Cấu hình Tone Màu Toàn Sàn (UI Theme)</h1>
+          <h1 className="admin-title">
+            {tx("Cấu hình Tone Màu Toàn Sàn (UI Theme)", "Platform Theme Configuration")}
+          </h1>
           <p className="admin-subtitle">
-            Tùy chỉnh màu sắc giao diện toàn sàn.
+            {tx(
+              "Tùy chỉnh màu sắc giao diện toàn sàn.",
+              "Customize storefront and platform UI theme colors.",
+            )}
           </p>
         </div>
         <div style={{ display: "flex", gap: 10 }}>
@@ -133,15 +317,17 @@ export default function AdminThemePage() {
             disabled={saving || loading || !theme}
             className="admin-btn admin-btn-secondary"
           >
-            Khôi phục mặc định
+            {tx("Khôi phục mặc định", "Reset defaults")}
           </button>
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || loading || !theme}
+            disabled={saving || loading || !theme || contrastViolations.length > 0}
             className="admin-btn admin-btn-primary"
           >
-            {saving ? "Đang lưu..." : "✓ Áp dụng lên toàn sàn"}
+            {saving
+              ? tx("Đang lưu...", "Saving...")
+              : tx("Áp dụng lên toàn sàn", "Apply platform-wide")}
           </button>
         </div>
       </div>
@@ -154,26 +340,13 @@ export default function AdminThemePage() {
             onClick={() => void loadThemeData()}
             type="button"
           >
-            Thử tải lại
+            {tx("Thử tải lại", "Retry")}
           </button>
         </div>
       )}
 
-      {loading && <p aria-live="polite">Đang tải cấu hình...</p>}
-      {feedbackMsg && (
-        <div
-          style={{
-            background: "#dcfce7",
-            color: "#15803d",
-            padding: "12px 16px",
-            borderRadius: 6,
-            marginBottom: 20,
-            fontSize: "0.9rem",
-            fontWeight: 500,
-          }}
-        >
-          ✓ {feedbackMsg}
-        </div>
+      {loading && (
+        <p aria-live="polite">{tx("Đang tải cấu hình...", "Loading configuration...")}</p>
       )}
 
       {/* Editor & Live Preview Grid */}
@@ -183,8 +356,11 @@ export default function AdminThemePage() {
           <div className="admin-card-header">
             <h2 className="admin-card-title">
               {theme
-                ? `Bảng màu (Phiên bản v${theme.version})`
-                : "Chưa có cấu hình giao diện"}
+                ? tx(
+                    `Bảng màu (Phiên bản v${theme.version})`,
+                    `Color Palette (Version v${theme.version})`,
+                  )
+                : tx("Chưa có cấu hình giao diện", "No theme configuration")}
             </h2>
           </div>
           <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -207,7 +383,11 @@ export default function AdminThemePage() {
                   <input
                     type="color"
                     disabled={!theme || loading || saving}
-                    value={colors[token.key]}
+                    value={
+                      /^#[0-9a-f]{6}$/i.test(colors[token.key])
+                        ? colors[token.key]
+                        : DEFAULT_THEME_COLORS[token.key]
+                    }
                     onChange={(e) => handleColorChange(token.key, e.target.value)}
                     style={{
                       width: 36,
@@ -232,137 +412,179 @@ export default function AdminThemePage() {
           </div>
         </div>
 
-        {/* Live Interactive Preview Box */}
+        {/* Live Storefront Iframe Preview */}
         <div>
           <div className="admin-card" style={{ position: "sticky", top: 20, margin: 0 }}>
-            <div className="admin-card-header">
-              <h2 className="admin-card-title">Xem trước trực quan (Live Preview)</h2>
-              <span className="admin-badge admin-badge-active">Thời gian thực</span>
+            <div className="admin-card-header" style={{ flexWrap: "wrap", gap: 10 }}>
+              <h2 className="admin-card-title">
+                {tx("Xem trước giao diện thật", "Live Storefront Preview")}
+              </h2>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                {previewPages.map((page) => {
+                  const active = previewPath === page.path;
+                  return (
+                    <button
+                      key={page.path}
+                      onClick={() => {
+                        if (previewPath !== page.path) {
+                          setPreviewLoaded(false);
+                          setPreviewPath(page.path);
+                        }
+                      }}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 4,
+                        fontSize: 12.5,
+                        fontWeight: active ? 600 : 500,
+                        border: active ? "1px solid #18181b" : "1px solid #e4e4e7",
+                        background: active ? "#18181b" : "#ffffff",
+                        color: active ? "#ffffff" : "#18181b",
+                        cursor: "pointer",
+                      }}
+                      type="button"
+                    >
+                      {page.label}
+                    </button>
+                  );
+                })}
+                <span
+                  aria-hidden="true"
+                  style={{ width: 1, height: 18, background: "#e4e4e7", margin: "0 2px" }}
+                />
+                {(["desktop", "mobile"] as const).map((vp) => {
+                  const active = previewViewport === vp;
+                  return (
+                    <button
+                      key={vp}
+                      onClick={() => setPreviewViewport(vp)}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 4,
+                        fontSize: 12.5,
+                        fontWeight: active ? 600 : 500,
+                        border: active ? "1px solid #18181b" : "1px solid #e4e4e7",
+                        background: active ? "#f6f6f7" : "#ffffff",
+                        color: "#18181b",
+                        cursor: "pointer",
+                      }}
+                      type="button"
+                    >
+                      {vp === "desktop" ? "Desktop" : "Mobile"}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
             <div
+              ref={previewContainerRef}
               style={{
-                padding: 24,
-                background: colors.background,
-                borderRadius: "0 0 8px 8px",
+                padding: 16,
+                background: "#f6f6f7",
                 display: "flex",
-                flexDirection: "column",
-                gap: 16,
+                justifyContent: "center",
+                overflow: "hidden",
               }}
             >
-              <div
-                style={{
-                  background: colors.surface,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: 6,
-                  padding: 16,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 10,
-                }}
-              >
-                <div
-                  style={{
-                    height: 120,
-                    background: colors.brandSubtle,
-                    borderRadius: 4,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: colors.brandPrimary,
-                    fontWeight: 600,
-                  }}
-                >
-                  Màu nền thương hiệu
-                </div>
-                <div>
-                  <div style={{ color: colors.textPrimary, fontWeight: 600, fontSize: "0.95rem" }}>
-                    Tiêu đề sản phẩm
-                  </div>
-                  <div style={{ color: colors.textSecondary, fontSize: "14px", marginTop: 2 }}>
-                    Mô tả sản phẩm
-                  </div>
-                </div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span
-                    style={{
-                      color: colors.purchasePrimary,
-                      fontWeight: 700,
-                      fontSize: "1.2rem",
-                    }}
-                  >
-                    Giá hiển thị
-                  </span>
-                  <span
-                    style={{
-                      textDecoration: "line-through",
-                      color: colors.textSecondary,
-                      fontSize: "14px",
-                    }}
-                  >
-                    Giá trước ưu đãi
-                  </span>
-                </div>
+              {(() => {
+                const availableWidth = Math.max(280, previewContainerWidth - 32);
+                const isDesktop = previewViewport === "desktop";
+                const virtualWidth = isDesktop
+                  ? DESKTOP_VIRTUAL_WIDTH
+                  : MOBILE_VIRTUAL_WIDTH;
+                const virtualHeight = isDesktop
+                  ? DESKTOP_VIRTUAL_HEIGHT
+                  : MOBILE_VIRTUAL_HEIGHT;
+                const scale = Math.min(1, availableWidth / virtualWidth);
+                const scaledWidth = Math.round(virtualWidth * scale);
+                const scaledHeight = Math.round(virtualHeight * scale);
 
-                <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
-                  <button
-                    type="button"
+                return (
+                  <div
                     style={{
-                      flex: 1,
-                      background: colors.purchasePrimary,
-                      color: colors.textOnAction,
-                      border: "none",
+                      width: scaledWidth,
+                      height: scaledHeight,
+                      position: "relative",
+                      overflow: "hidden",
+                      border: "1px solid #e4e4e7",
                       borderRadius: 4,
-                      padding: "10px 14px",
-                      fontWeight: 600,
-                      fontSize: "14px",
-                      cursor: "pointer",
+                      background: colors.background,
                     }}
                   >
-                    Mua ngay
-                  </button>
-                  <button
-                    type="button"
-                    style={{
-                      background: colors.brandSubtle,
-                      color: colors.brandPrimary,
-                      border: `1px solid ${colors.brandPrimary}`,
-                      borderRadius: 4,
-                      padding: "10px 14px",
-                      fontWeight: 600,
-                      fontSize: "14px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Thêm vào giỏ
-                  </button>
-                </div>
-              </div>
+                    {!previewLoaded && (
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          display: "grid",
+                          placeItems: "center",
+                          background: "#f6f6f7",
+                          color: "#71717a",
+                          fontSize: 13,
+                          zIndex: 2,
+                        }}
+                      >
+                        {tx("Đang tải trang xem trước...", "Loading preview...")}
+                      </div>
+                    )}
+                    <iframe
+                      key={previewPath}
+                      onLoad={() => {
+                        setPreviewLoaded(true);
+                        syncColorsToIframe(colors);
+                      }}
+                      ref={iframeRef}
+                      src={previewPath}
+                      style={{
+                        width: virtualWidth,
+                        height: virtualHeight,
+                        border: "none",
+                        transform: `scale(${scale})`,
+                        transformOrigin: "top left",
+                        display: "block",
+                      }}
+                      title={tx(`Xem trước ${previewPath}`, `Preview ${previewPath}`)}
+                    />
+                  </div>
+                );
+              })()}
+            </div>
 
-              <div
-                style={{
-                  background: colors.surface,
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: 6,
-                  padding: 12,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  fontSize: "14px",
-                }}
-              >
-                <span style={{ color: colors.textPrimary }}>Nhãn trạng thái:</span>
-                <span
-                  style={{
-                    background: "#dcfce7",
-                    color: colors.success,
-                    padding: "3px 8px",
-                    borderRadius: 4,
-                    fontWeight: 600,
-                  }}
-                >
-                  Trạng thái
+            <div
+              style={{
+                padding: "12px 16px",
+                borderTop: "1px solid #e4e4e7",
+                fontSize: 13,
+                lineHeight: 1.5,
+                color: contrastViolations.length > 0 ? "#b91c1c" : "#52525b",
+                background: "#ffffff",
+              }}
+            >
+              {contrastViolations.length === 0 ? (
+                <span>
+                  {tx(
+                    "Độ tương phản chữ và nền đạt chuẩn WCAG AA (tối thiểu 4,5:1).",
+                    "Text and background contrast meets WCAG AA standards (min 4.5:1).",
+                  )}
                 </span>
-              </div>
+              ) : (
+                <div>
+                  <strong style={{ display: "block", marginBottom: 4 }}>
+                    {tx(
+                      `Có ${contrastViolations.length} cặp màu chưa đạt độ tương phản tối thiểu 4,5:1:`,
+                      `${contrastViolations.length} color pair(s) below the minimum 4.5:1 contrast ratio:`,
+                    )}
+                  </strong>
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>
+                    {contrastViolations.slice(0, 4).map((v) => (
+                      <li key={`${v.foreground}-${v.background}`}>
+                        <code>{v.foreground}</code> {tx("trên", "on")}{" "}
+                        <code>{v.background}</code>: {v.ratio}:1
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -371,29 +593,31 @@ export default function AdminThemePage() {
       {/* Revision History Snapshot Table */}
       <div className="admin-card">
         <div className="admin-card-header">
-          <h2 className="admin-card-title">Lịch sử các phiên bản sửa đổi (Revision History)</h2>
+          <h2 className="admin-card-title">
+            {tx("Lịch sử các phiên bản sửa đổi (Revision History)", "Revision History")}
+          </h2>
         </div>
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Phiên bản</th>
-                <th>Màu sắc nổi bật</th>
-                <th>Người thực hiện</th>
-                <th>Lý do thay đổi</th>
-                <th>Thời gian</th>
+                <th>{tx("Phiên bản", "Version")}</th>
+                <th>{tx("Màu sắc nổi bật", "Key Colors")}</th>
+                <th>{tx("Người thực hiện", "Operator")}</th>
+                <th>{tx("Lý do thay đổi", "Change Reason")}</th>
+                <th>{tx("Thời gian", "Timestamp")}</th>
               </tr>
             </thead>
             <tbody>
               {history.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
-                    Chưa có lịch sử sửa đổi nào.
+                    {tx("Chưa có lịch sử sửa đổi nào.", "No revision history yet.")}
                   </td>
                 </tr>
               ) : (
                 history.map((rev) => (
-                  <tr key={rev.id}>
+                  <tr key={rev.id ?? String(rev.version)}>
                     <td>
                       <strong>v{rev.version}</strong>
                     </td>
@@ -429,10 +653,17 @@ export default function AdminThemePage() {
                       </div>
                     </td>
                     <td>
-                      <code>{rev.operatorId}</code>
+                      <code>{rev.actorId || rev.operatorId || tx("Hệ thống", "System")}</code>
                     </td>
-                    <td>{rev.reason || "Cập nhật qua Admin"}</td>
-                    <td>{new Date(rev.createdAt).toLocaleString("vi-VN")}</td>
+                    <td>
+                      {rev.reason ||
+                        (rev.action === "RESET"
+                          ? tx("Khôi phục mặc định", "Reset to default")
+                          : rev.action === "SEED"
+                            ? tx("Khởi tạo mặc định", "Initial default seed")
+                            : tx("Cập nhật qua Admin", "Updated via Admin"))}
+                    </td>
+                    <td>{new Date(rev.createdAt).toLocaleString(dateLocale)}</td>
                   </tr>
                 ))
               )}
