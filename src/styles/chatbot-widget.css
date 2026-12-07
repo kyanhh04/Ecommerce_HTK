@@ -30,12 +30,19 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  cursor: pointer;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
 }
 
 .ai-chat-fab:hover {
   background: var(--brand-hover, #115e59);
+}
+
+.ai-chat-fab.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.28);
 }
 
 .ai-chat-panel {
@@ -64,6 +71,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.ai-chat-panel.is-dragging .ai-chat-head {
+  cursor: grabbing;
 }
 
 .ai-chat-head-title {

@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import { getStoredSession, logoutUser } from "@/features/user/auth-client";
 import { GatewayError, gatewayRequest } from "@/lib/api/client";
+import { uploadMedia } from "@/lib/api/media";
 import {
   translateCategoryName,
   useI18n,
@@ -36,7 +37,6 @@ import {
   getShopLoyaltyReport,
   listShopDisputes,
   respondShopDispute,
-  updateShopLoyalty,
 } from "@/features/order/data";
 import type {
   OrderDisputeSummary,
@@ -342,9 +342,6 @@ export function SellerDashboardView({
   }, []);
 
   const [platformName, setPlatformName] = useState("...");
-  const [sellerChannelTitle, setSellerChannelTitle] = useState<string | null>(
-    null,
-  );
   const [shopRecord, setShopRecord] = useState<ShopDetail | null>(null);
   const [shopAuthState, setShopAuthState] = useState<
     "LOADING" | "UNAUTHENTICATED" | "NO_SHOP" | "READY"
@@ -366,7 +363,6 @@ export function SellerDashboardView({
   const [shopLoyalty, setShopLoyalty] = useState<ShopLoyaltyConfig | null>(null);
   const [shopLoyaltyReport, setShopLoyaltyReport] =
     useState<ShopLoyaltyReport | null>(null);
-  const [savingShopLoyalty, setSavingShopLoyalty] = useState(false);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [categoryRequests, setCategoryRequests] = useState<SellerCategoryRequest[]>([]);
   const [categoryRequestModalOpen, setCategoryRequestModalOpen] = useState(false);
@@ -382,6 +378,8 @@ export function SellerDashboardView({
   const [settingsAddress, setSettingsAddress] = useState("");
   const [settingsDesc, setSettingsDesc] = useState("");
   const [settingsLogoUrl, setSettingsLogoUrl] = useState("");
+  const [settingsLogoPreviewError, setSettingsLogoPreviewError] = useState(false);
+  const [uploadingShopLogo, setUploadingShopLogo] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const syncSettingsFromShop = useCallback((shop: ShopDetail, profile?: SellerUserProfile | null) => {
@@ -391,6 +389,7 @@ export function SellerDashboardView({
     setSettingsAddress(shop.address || "");
     setSettingsDesc(shop.description || "");
     setSettingsLogoUrl(shop.logoUrl || "");
+    setSettingsLogoPreviewError(false);
   }, []);
 
   const fetchShopWorkspaceData = useCallback(async (shopId: string) => {
@@ -423,7 +422,7 @@ export function SellerDashboardView({
           );
           setUnreadChatCount(unread);
         })
-        .catch(() => {});
+        .catch(() => { });
       const sMap: Record<string, ShipmentView> = {};
       for (const s of shipRes.items || []) {
         sMap[s.shopOrderId] = s;
@@ -434,9 +433,9 @@ export function SellerDashboardView({
         err instanceof Error
           ? err.message
           : tx(
-              "Không thể tải dữ liệu gian hàng từ máy chủ.",
-              "Unable to load store data from the server.",
-            ),
+            "Không thể tải dữ liệu gian hàng từ máy chủ.",
+            "Unable to load store data from the server.",
+          ),
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -454,9 +453,6 @@ export function SellerDashboardView({
         if (bundle.messages["ui.platform.name"]) {
           setPlatformName(bundle.messages["ui.platform.name"]);
         }
-        setSellerChannelTitle(
-          bundle.messages["ui.seller.channel_title"] || null,
-        );
       } catch {
         if (active) setPlatformName("HTK SHOP");
       }
@@ -480,17 +476,43 @@ export function SellerDashboardView({
         return;
       }
 
-      let loadedProfile: SellerUserProfile | null = null;
+      let loadedProfile: SellerUserProfile | null = session?.user
+        ? {
+          fullName: session.user.fullName ?? null,
+          avatarUrl: session.user.avatarUrl ?? null,
+          phone: session.user.phone ?? null,
+          email: session.user.email ?? null,
+        }
+        : null;
+      if (active && loadedProfile) {
+        setUserProfile(loadedProfile);
+      }
+
       try {
-        const me = await gatewayRequest<SellerUserProfile>("/v1/me", {
-          accessToken: token,
-        });
+        let me: SellerUserProfile | null = null;
+        try {
+          me = await gatewayRequest<SellerUserProfile>("/v1/users/me", {
+            accessToken: token,
+          });
+        } catch (err) {
+          if (err instanceof GatewayError && err.status === 404) {
+            me = await gatewayRequest<SellerUserProfile>("/v1/me", {
+              accessToken: token,
+            });
+          } else {
+            throw err;
+          }
+        }
         if (active && me) {
-          loadedProfile = me;
-          setUserProfile(me);
+          loadedProfile = {
+            ...loadedProfile,
+            ...me,
+            avatarUrl: me.avatarUrl ?? loadedProfile?.avatarUrl ?? null,
+          };
+          setUserProfile(loadedProfile);
         }
       } catch {
-        // Fallback to stored session
+        // Fallback to stored session profile already set above
       }
 
       try {
@@ -532,7 +554,13 @@ export function SellerDashboardView({
     return isEn ? "No shop yet" : "Chưa có gian hàng";
   }, [shopRecord, shopAuthState, locale]);
 
-  const shopAvatarUrl = shopRecord?.logoUrl || userProfile?.avatarUrl || null;
+  const activeAvatarUrl =
+    shopRecord?.logoUrl?.trim() || userProfile?.avatarUrl?.trim() || null;
+  const shopPublicHref = shopRecord
+    ? shopRecord.slug
+      ? `/shops/${shopRecord.slug}`
+      : `/shops/${shopRecord.id}`
+    : null;
   const isShopApproved = shopRecord?.status === "ACTIVE";
   const shopBlockedMessage = useMemo(() => {
     if (!shopRecord || shopRecord.status === "ACTIVE") return "";
@@ -815,9 +843,9 @@ export function SellerDashboardView({
         err instanceof Error
           ? err.message
           : tx(
-              "Lỗi cập nhật trạng thái đơn hàng",
-              "Failed to update order status",
-            );
+            "Lỗi cập nhật trạng thái đơn hàng",
+            "Failed to update order status",
+          );
       setOrderActionError(msg);
       showToast(msg);
     } finally {
@@ -870,8 +898,8 @@ export function SellerDashboardView({
       void Promise.all([
         shipmentId
           ? getSellerShipmentEvents(shipmentId).catch(() => ({
-              items: [] as ShipmentEventItem[],
-            }))
+            items: [] as ShipmentEventItem[],
+          }))
           : Promise.resolve({ items: [] as ShipmentEventItem[] }),
         getSellerOrderSettlement(orderId).catch(() => null),
       ])
@@ -913,9 +941,9 @@ export function SellerDashboardView({
         err instanceof Error
           ? err.message
           : tx(
-              "Không thể tạo vận đơn. Kiểm tra đơn đã ở trạng thái Đang đóng gói (PACKING).",
-              "Could not book shipment. Ensure order is in PACKING status.",
-            );
+            "Không thể tạo vận đơn. Kiểm tra đơn đã ở trạng thái Đang đóng gói (PACKING).",
+            "Could not book shipment. Ensure order is in PACKING status.",
+          );
       setOrderActionError(msg);
       showToast(msg);
     } finally {
@@ -1089,13 +1117,13 @@ export function SellerDashboardView({
       showToast(
         nextStatus === "ACTIVE"
           ? tx(
-              `Đã mở bán lại sản phẩm "${product.name}"`,
-              `Re-listed product "${product.name}"`,
-            )
+            `Đã mở bán lại sản phẩm "${product.name}"`,
+            `Re-listed product "${product.name}"`,
+          )
           : tx(
-              `Đã ẩn sản phẩm "${product.name}"`,
-              `Hidden product "${product.name}"`,
-            ),
+            `Đã ẩn sản phẩm "${product.name}"`,
+            `Hidden product "${product.name}"`,
+          ),
       );
       await fetchShopWorkspaceData(shopRecord.id);
     } catch (err) {
@@ -1249,18 +1277,18 @@ export function SellerDashboardView({
 
     const parsedVariantOptions = useMatrixMode
       ? optionGroups
-          .map((g) => ({
-            name: g.name.trim(),
-            values: [
-              ...new Set(
-                g.rawValues
-                  .split(",")
-                  .map((v) => v.trim())
-                  .filter(Boolean),
-              ),
-            ],
-          }))
-          .filter((g) => g.name.length > 0 && g.values.length > 0)
+        .map((g) => ({
+          name: g.name.trim(),
+          values: [
+            ...new Set(
+              g.rawValues
+                .split(",")
+                .map((v) => v.trim())
+                .filter(Boolean),
+            ),
+          ],
+        }))
+        .filter((g) => g.name.length > 0 && g.values.length > 0)
       : undefined;
 
     setSubmittingProduct(true);
@@ -1328,10 +1356,61 @@ export function SellerDashboardView({
   // Inventory states & adjustment form
   const [invFilter, setInvFilter] = useState<"ALL" | "SAFE" | "LOW" | "OUT">("ALL");
   const [invSearch, setInvSearch] = useState("");
+  const [adjustModalOpen, setAdjustModalOpen] = useState(false);
   const [adjustSkuId, setAdjustSkuId] = useState("");
+  const [adjustDirection, setAdjustDirection] = useState<"IN" | "OUT">("IN");
   const [adjustDelta, setAdjustDelta] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
   const [submittingAdjust, setSubmittingAdjust] = useState(false);
+
+  const openAdjustModal = useCallback(
+    (skuId?: string, direction: "IN" | "OUT" = "IN") => {
+      if (skuId) {
+        setAdjustSkuId(skuId);
+      } else if (!adjustSkuId && enrichedSkus[0]?.skuId) {
+        setAdjustSkuId(enrichedSkus[0].skuId);
+      }
+      setAdjustDirection(direction);
+      setAdjustDelta("");
+      setAdjustReason("");
+      setAdjustModalOpen(true);
+    },
+    [adjustSkuId, enrichedSkus],
+  );
+
+  useEffect(() => {
+    if (!adjustModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingAdjust) {
+        setAdjustModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [adjustModalOpen, submittingAdjust]);
+
+  const selectedAdjustSku = useMemo(
+    () =>
+      enrichedSkus.find(
+        (s) => s.skuId === (adjustSkuId || enrichedSkus[0]?.skuId),
+      ) ?? null,
+    [enrichedSkus, adjustSkuId],
+  );
+  const parsedAdjustQty = Number(adjustDelta);
+  const isValidAdjustQty =
+    adjustDelta.trim() !== "" &&
+    Number.isInteger(parsedAdjustQty) &&
+    parsedAdjustQty > 0;
+  const adjustExceedsStock =
+    adjustDirection === "OUT" &&
+    isValidAdjustQty &&
+    selectedAdjustSku !== null &&
+    parsedAdjustQty > selectedAdjustSku.available;
+  const projectedAdjustAvailable =
+    selectedAdjustSku && isValidAdjustQty
+      ? selectedAdjustSku.available +
+      (adjustDirection === "IN" ? parsedAdjustQty : -parsedAdjustQty)
+      : null;
 
   const filteredInventory = useMemo(() => {
     return enrichedSkus.filter((s) => {
@@ -1360,19 +1439,35 @@ export function SellerDashboardView({
       showToast(tx("Vui lòng chọn mã SKU cần điều chỉnh.", "Please select a SKU to adjust."));
       return;
     }
-    const delta = Number(adjustDelta);
-    if (!Number.isInteger(delta) || delta === 0) {
+    const qty = Number(adjustDelta);
+    if (!Number.isInteger(qty) || qty <= 0) {
       showToast(
         tx(
-          "Số lượng điều chỉnh phải là số nguyên khác 0 (ví dụ: 20 hoặc -5).",
-          "Adjustment quantity must be a non-zero integer (e.g. 20 or -5).",
+          "Số lượng phải là số nguyên lớn hơn 0.",
+          "Quantity must be a positive integer greater than 0.",
         ),
       );
       return;
     }
+    if (
+      adjustDirection === "OUT" &&
+      selectedAdjustSku &&
+      qty > selectedAdjustSku.available
+    ) {
+      showToast(
+        tx(
+          `Số lượng xuất (${qty}) vượt quá tồn khả dụng (${selectedAdjustSku.available}).`,
+          `Outbound quantity (${qty}) exceeds available stock (${selectedAdjustSku.available}).`,
+        ),
+      );
+      return;
+    }
+    const delta = adjustDirection === "IN" ? qty : -qty;
     const reason =
       adjustReason.trim() ||
-      tx("Nhập bổ sung hàng vào kho", "Restock inventory");
+      (adjustDirection === "IN"
+        ? tx("Nhập bổ sung hàng vào kho", "Restock inventory")
+        : tx("Xuất điều chỉnh tồn kho", "Outbound stock adjustment"));
     setSubmittingAdjust(true);
     try {
       await adjustSellerInventory(shopRecord.id, {
@@ -1381,13 +1476,19 @@ export function SellerDashboardView({
         reason,
       });
       showToast(
-        tx(
-          `Đã điều chỉnh tồn kho (${delta > 0 ? `+${delta}` : delta}) thành công!`,
-          `Inventory adjusted (${delta > 0 ? `+${delta}` : delta}) successfully!`,
-        ),
+        adjustDirection === "IN"
+          ? tx(
+            `Đã nhập thêm +${qty} sản phẩm vào kho.`,
+            `Added +${qty} units to inventory.`,
+          )
+          : tx(
+            `Đã xuất -${qty} sản phẩm khỏi kho.`,
+            `Deducted -${qty} units from inventory.`,
+          ),
       );
       setAdjustDelta("");
       setAdjustReason("");
+      setAdjustModalOpen(false);
       await fetchShopWorkspaceData(shopRecord.id);
     } catch (err) {
       showToast(
@@ -1630,13 +1731,79 @@ export function SellerDashboardView({
   const [autoQrSlip, setAutoQrSlip] = useState(true);
   const [prepTime, setPrepTime] = useState("24H");
 
-  const handleSaveShopSettings = async () => {
-    if (!shopRecord) return;
-    if (!settingsName.trim()) {
+  const settingsNameTrimmed = settingsName.trim();
+  const settingsNameInvalid =
+    settingsNameTrimmed.length > 0 && settingsNameTrimmed.length < 3;
+  const settingsPhoneTrimmed = settingsPhone.trim();
+  const settingsPhoneInvalid =
+    settingsPhoneTrimmed.length > 0 && !/^[0-9]{9,11}$/.test(settingsPhoneTrimmed);
+  const settingsEmailTrimmed = settingsEmail.trim();
+  const settingsEmailInvalid =
+    settingsEmailTrimmed.length > 0 &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settingsEmailTrimmed);
+
+  const handleUploadShopLogoFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
       showToast(
         tx(
-          "Tên gian hàng không được để trống.",
-          "Shop name cannot be empty.",
+          "Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WebP).",
+          "Please select a valid image file (JPG, PNG, WebP).",
+        ),
+      );
+      return;
+    }
+    setUploadingShopLogo(true);
+    try {
+      const uploaded = await uploadMedia(file, "shops");
+      setSettingsLogoUrl(uploaded.url);
+      setSettingsLogoPreviewError(false);
+      showToast(
+        tx(
+          "Đã tải ảnh logo lên. Bấm Lưu thay đổi để cập nhật gian hàng.",
+          "Logo uploaded. Click Save changes to apply.",
+        ),
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : tx("Tải ảnh logo thất bại.", "Failed to upload logo."),
+      );
+    } finally {
+      setUploadingShopLogo(false);
+    }
+  };
+
+  const handleSaveShopSettings = async () => {
+    if (!shopRecord) return;
+    if (!settingsNameTrimmed || settingsNameTrimmed.length < 3) {
+      showToast(
+        tx(
+          "Tên gian hàng cần tối thiểu 3 ký tự.",
+          "Shop name must be at least 3 characters.",
+        ),
+      );
+      return;
+    }
+    if (settingsPhoneInvalid) {
+      showToast(
+        tx(
+          "Số điện thoại liên hệ kho cần từ 9 đến 11 chữ số.",
+          "Warehouse phone number must be 9 to 11 digits.",
+        ),
+      );
+      return;
+    }
+    if (settingsEmailInvalid) {
+      showToast(
+        tx(
+          "Email vận hành chưa đúng định dạng.",
+          "Operations email format is invalid.",
         ),
       );
       return;
@@ -1644,19 +1811,20 @@ export function SellerDashboardView({
     setSavingSettings(true);
     try {
       const updated = await updateMyShop({
-        name: settingsName.trim(),
-        phone: settingsPhone.trim() || undefined,
-        email: settingsEmail.trim() || undefined,
+        name: settingsNameTrimmed,
+        phone: settingsPhoneTrimmed || undefined,
+        email: settingsEmailTrimmed || undefined,
         address: settingsAddress.trim() || undefined,
         description: settingsDesc.trim() || undefined,
         logoUrl: settingsLogoUrl.trim() || undefined,
       });
       setShopRecord(updated);
+      setLogoLoadError(false);
       syncSettingsFromShop(updated, userProfile);
       showToast(
         tx(
-          "Đã lưu thông tin gian hàng vào cơ sở dữ liệu!",
-          "Shop profile saved to the database!",
+          "Đã lưu thông tin gian hàng thành công.",
+          "Shop profile saved successfully.",
         ),
       );
     } catch (err) {
@@ -1698,14 +1866,11 @@ export function SellerDashboardView({
           <Link
             className="sc-brand-bar"
             href="/"
-            title={tx("Quay lại trang chủ", "Back to homepage")}
+            title={tx("Trang chủ", "Home")}
           >
             <div className="sc-brand-logo">{brandInitial}</div>
             <div className="sc-brand-text">
-              <span className="sc-brand-title">{platformName}</span>
-              <span className="sc-brand-sub">
-                {sellerChannelTitle || tx("KÊNH NGƯỜI BÁN", "SELLER CENTER")}
-              </span>
+              <span className="sc-brand-title">{tx("Trang chủ", "Home")}</span>
             </div>
           </Link>
 
@@ -1802,11 +1967,6 @@ export function SellerDashboardView({
         </div>
 
         <div className="sc-sidebar-bottom">
-          <Link className="sc-nav-btn" href="/" style={{ textDecoration: "none" }}>
-            <MonoIcon name="home" size={17} />
-            <span>{tx("Về trang chủ", "Back to store")}</span>
-          </Link>
-
           <button className="sc-nav-btn is-logout" onClick={handleLogout} type="button">
             <span>{tx("Đăng xuất", "Sign out")}</span>
           </button>
@@ -1819,64 +1979,38 @@ export function SellerDashboardView({
       <div className="sc-main-wrap">
         {/* Topbar */}
         <header className="sc-topbar">
-          <div className="sc-shop-selector">
-            {shopRecord?.logoUrl && !logoLoadError ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                alt={shopName}
-                onError={() => setLogoLoadError(true)}
-                src={shopRecord.logoUrl}
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                  flexShrink: 0,
-                }}
-              />
-            ) : (
-              <MonoIcon name="home" size={16} />
-            )}
-            <span>{shopName}</span>
-          </div>
-
-          <div className="sc-topbar-right">
-            <Link className="sc-view-shop-btn" href="/">
-              <MonoIcon name="home" size={14} />
-              <span>{tx("Quay lại trang chủ", "Back to homepage")}</span>
-            </Link>
-
-            {shopRecord && isShopApproved && (
-              <Link
-                className="sc-view-shop-btn"
-                href={shopRecord.slug ? `/shops/${shopRecord.slug}` : `/shops/${shopRecord.id}`}
-                target="_blank"
-              >
-                <span>{tx("Xem gian hàng", "View shop")}</span>
-              </Link>
-            )}
-
-            <div
-              className="sc-avatar-circle"
-              style={{ overflow: "hidden" }}
-              title={shopName}
-            >
-              {shopAvatarUrl && !logoLoadError ? (
+          <div className="sc-shop-selector-wrap">
+            <div className="sc-shop-selector" tabIndex={shopPublicHref ? 0 : undefined}>
+              {activeAvatarUrl && !logoLoadError ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   alt={shopName}
                   onError={() => setLogoLoadError(true)}
-                  src={shopAvatarUrl}
+                  src={activeAvatarUrl}
                   style={{
-                    width: "100%",
-                    height: "100%",
+                    width: 24,
+                    height: 24,
+                    borderRadius: "50%",
                     objectFit: "cover",
+                    flexShrink: 0,
                   }}
                 />
               ) : (
                 <MonoIcon name="user" size={16} />
               )}
+              <span>{shopName}</span>
             </div>
+
+            {shopPublicHref && (
+              <div className="sc-shop-dropdown">
+                <Link className="sc-shop-dropdown-link" href={shopPublicHref}>
+                  <span className="sc-shop-dropdown-title">
+                    {tx("Xem trang gian hàng", "Visit shop page")}
+                  </span>
+                  <span className="sc-shop-dropdown-url">{shopPublicHref}</span>
+                </Link>
+              </div>
+            )}
           </div>
         </header>
 
@@ -1919,18 +2053,18 @@ export function SellerDashboardView({
               >
                 {shopAuthState === "LOADING"
                   ? tx(
-                      "Đang tải thông tin gian hàng...",
-                      "Loading shop information...",
-                    )
+                    "Đang tải thông tin gian hàng...",
+                    "Loading shop information...",
+                  )
                   : shopAuthState === "UNAUTHENTICATED"
                     ? tx(
-                        "Vui lòng đăng nhập tài khoản Người bán",
-                        "Please sign in with your Seller account",
-                      )
+                      "Vui lòng đăng nhập tài khoản Người bán",
+                      "Please sign in with your Seller account",
+                    )
                     : tx(
-                        "Tài khoản này chưa sở hữu gian hàng",
-                        "This account does not own a shop yet",
-                      )}
+                      "Tài khoản này chưa sở hữu gian hàng",
+                      "This account does not own a shop yet",
+                    )}
               </h1>
               <p
                 style={{
@@ -1942,18 +2076,18 @@ export function SellerDashboardView({
               >
                 {shopAuthState === "LOADING"
                   ? tx(
-                      "Hệ thống đang xác thực quyền sở hữu gian hàng từ cơ sở dữ liệu.",
-                      "Verifying shop ownership from the database.",
-                    )
+                    "Hệ thống đang xác thực quyền sở hữu gian hàng từ cơ sở dữ liệu.",
+                    "Verifying shop ownership from the database.",
+                  )
                   : shopAuthState === "UNAUTHENTICATED"
                     ? tx(
-                        "Mỗi tài khoản Người bán quản lý trực tiếp gian hàng thuộc quyền sở hữu của mình.",
-                        "Each Seller account directly manages the shop it owns.",
-                      )
+                      "Mỗi tài khoản Người bán quản lý trực tiếp gian hàng thuộc quyền sở hữu của mình.",
+                      "Each Seller account directly manages the shop it owns.",
+                    )
                     : tx(
-                        "Bạn chưa có gian hàng nào trong cơ sở dữ liệu. Hãy đăng ký mở gian hàng mới ngay bây giờ.",
-                        "You do not have a shop yet. Register to open a new shop right now.",
-                      )}
+                      "Bạn chưa có gian hàng nào trong cơ sở dữ liệu. Hãy đăng ký mở gian hàng mới ngay bây giờ.",
+                      "You do not have a shop yet. Register to open a new shop right now.",
+                    )}
               </p>
               {shopAuthState !== "LOADING" && (
                 <div
@@ -2414,12 +2548,6 @@ export function SellerDashboardView({
                         color: "#71717a",
                       }}
                     >
-                      <span>
-                        {tx(
-                          "Đồng bộ trực tiếp từ dịch vụ tồn kho",
-                          "Synced directly with inventory service",
-                        )}
-                      </span>
                       <button
                         onClick={() => setActiveTab("inventory")}
                         style={{
@@ -2615,9 +2743,9 @@ export function SellerDashboardView({
                                         {order.items[0].quantity}
                                         {order.items.length > 1
                                           ? tx(
-                                              ` (+${order.items.length - 1} sản phẩm khác)`,
-                                              ` (+${order.items.length - 1} more items)`,
-                                            )
+                                            ` (+${order.items.length - 1} sản phẩm khác)`,
+                                            ` (+${order.items.length - 1} more items)`,
+                                          )
                                           : ""}
                                       </div>
                                     </div>
@@ -2731,7 +2859,7 @@ export function SellerDashboardView({
                                     {order.status === "PACKING" && (
                                       <>
                                         {order.shippingMode === "shipping-v1" &&
-                                        order.hasShippingQuote ? (
+                                          order.hasShippingQuote ? (
                                           !sellerShipmentsByOrder[order.shopOrderId] ? (
                                             <button
                                               className="sc-btn-primary"
@@ -3101,21 +3229,21 @@ export function SellerDashboardView({
                                   ? selectedOrder.shippingMode === "shipping-v1" &&
                                     selectedOrder.hasShippingQuote
                                     ? tx(
-                                        "Đơn đã sẵn sàng đóng gói. Bấm để lấy mã vận đơn từ đơn vị vận chuyển.",
-                                        "Order is packing. Click below to book carrier shipment.",
-                                      )
+                                      "Đơn đã sẵn sàng đóng gói. Bấm để lấy mã vận đơn từ đơn vị vận chuyển.",
+                                      "Order is packing. Click below to book carrier shipment.",
+                                    )
                                     : tx(
-                                        "Đơn hàng không dùng báo giá vận chuyển tự động. Bấm Giao bưu tá để cập nhật trạng thái đang giao.",
-                                        "This order uses manual carrier handoff. Click Hand over to carrier when shipped.",
-                                      )
+                                      "Đơn hàng không dùng báo giá vận chuyển tự động. Bấm Giao bưu tá để cập nhật trạng thái đang giao.",
+                                      "This order uses manual carrier handoff. Click Hand over to carrier when shipped.",
+                                    )
                                   : tx(
-                                      "Chưa có vận đơn. Chuyển đơn sang Đang đóng gói (PACKING) để tiếp tục xử lý giao hàng.",
-                                      "No shipment yet. Move order to PACKING status to proceed with shipping.",
-                                    )}
+                                    "Chưa có vận đơn. Chuyển đơn sang Đang đóng gói (PACKING) để tiếp tục xử lý giao hàng.",
+                                    "No shipment yet. Move order to PACKING status to proceed with shipping.",
+                                  )}
                               </p>
                               {selectedOrder.status === "PACKING" &&
                                 (selectedOrder.shippingMode === "shipping-v1" &&
-                                selectedOrder.hasShippingQuote ? (
+                                  selectedOrder.hasShippingQuote ? (
                                   <button
                                     className="sc-btn-primary"
                                     disabled={bookingOrderId === selectedOrder.shopOrderId}
@@ -3300,18 +3428,17 @@ export function SellerDashboardView({
                             </h3>
                             {selectedOrderSettlement && (
                               <span
-                                className={`sc-pill-badge ${
-                                  selectedOrderSettlement.manualHold
-                                    ? "is-orange"
-                                    : "is-mint"
-                                }`}
+                                className={`sc-pill-badge ${selectedOrderSettlement.manualHold
+                                  ? "is-orange"
+                                  : "is-mint"
+                                  }`}
                               >
                                 {selectedOrderSettlement.manualHold
                                   ? tx("Đang tạm giữ", "On hold")
                                   : getSettlementStateLabel(
-                                      selectedOrderSettlement.state,
-                                      locale,
-                                    )}
+                                    selectedOrderSettlement.state,
+                                    locale,
+                                  )}
                               </span>
                             )}
                           </div>
@@ -3907,347 +4034,213 @@ export function SellerDashboardView({
                     </button>
                   </div>
                 ) : (
-                <div className="sc-two-col-layout">
-                  <div className="sc-stack">
-                    {/* Basic Info */}
-                    <div className="sc-card">
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          marginBottom: 14,
-                        }}
-                      >
-                        <span style={{ fontSize: 14.5, fontWeight: 600 }}>
-                          {tx("Thông tin cơ bản", "Basic information")}
-                        </span>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: "#71717a" }}>
-                          {tx("Bắt buộc", "Required")}
-                        </span>
-                      </div>
-
-                      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                        <div>
-                          <label className="sc-field-label" htmlFor="prod-name-input">
-                            <span>
-                              {tx("Tên sản phẩm", "Product name")} <span style={{ color: "#e5482d" }}>*</span>
-                            </span>
-                            <span style={{ fontSize: 11.5, color: "#71717a" }}>
-                              {prodTitle.length}/120
-                            </span>
-                          </label>
-                          <input
-                            className="sc-input"
-                            id="prod-name-input"
-                            maxLength={120}
-                            onChange={(e) => setProdTitle(e.target.value)}
-                            placeholder={tx(
-                              "Nhập tên sản phẩm (Ví dụ: Giày Sneaker cổ thấp Canvas)",
-                              "Enter product name (e.g. Low-top Canvas Sneakers)",
-                            )}
-                            type="text"
-                            value={prodTitle}
-                          />
-                        </div>
-
-                        <div>
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 8,
-                            }}
-                          >
-                            <label className="sc-field-label" htmlFor="prod-cat-select">
-                              <span>
-                                {tx("Danh mục sản phẩm", "Product category")} <span style={{ color: "#e5482d" }}>*</span>
-                              </span>
-                            </label>
-                            <button
-                              onClick={() => setCategoryRequestModalOpen(true)}
-                              style={{
-                                background: "none",
-                                border: "none",
-                                padding: 0,
-                                color: "#0f766e",
-                                fontSize: 13,
-                                fontWeight: 600,
-                                cursor: "pointer",
-                                textDecoration: "underline",
-                              }}
-                              type="button"
-                            >
-                              {tx("Chưa có danh mục? Đề xuất mới", "Missing category? Propose new")}
-                            </button>
-                          </div>
-                          <select
-                            className="sc-input"
-                            id="prod-cat-select"
-                            onChange={(e) => setProdCategoryId(e.target.value)}
-                            value={prodCategoryId}
-                          >
-                            <option value="">
-                              {tx("-- Chọn danh mục sản phẩm --", "-- Select a category --")}
-                            </option>
-                            {categories.map((cat) => (
-                              <option key={cat.categoryId} value={cat.categoryId}>
-                                {translateCategoryName(cat.name, locale)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="sc-field-label" htmlFor="prod-img-input">
-                            <span>{tx("URL ảnh sản phẩm (https://)", "Product image URL (https://)")}</span>
-                          </label>
-                          <input
-                            className="sc-input"
-                            id="prod-img-input"
-                            onChange={(e) => setProdImageUrl(e.target.value)}
-                            placeholder="https://images.unsplash.com/photo-..."
-                            type="url"
-                            value={prodImageUrl}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Variants & Pricing */}
-                    <div className="sc-card">
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: 14,
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                            {tx("Phân loại hàng & Giá bán", "Variants & Pricing")}
-                          </div>
-                          <div style={{ fontSize: 12, color: "#71717a" }}>
-                            {tx(
-                              "Tạo phân loại thủ công hoặc dùng Ma trận SKU động theo nhiều thuộc tính",
-                              "Add variants manually or generate a multi-attribute SKU Matrix",
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          className="sc-btn-outline"
-                          onClick={() => setUseMatrixMode((prev) => !prev)}
-                          style={{ padding: "6px 12px", fontSize: 12 }}
-                          type="button"
-                        >
-                          {useMatrixMode
-                            ? tx("Chuyển về nhập đơn giản", "Switch to simple list")
-                            : tx("Dùng ma trận SKU động", "Use dynamic SKU matrix")}
-                        </button>
-                      </div>
-
-                      {useMatrixMode && (
+                  <div className="sc-two-col-layout">
+                    <div className="sc-stack">
+                      {/* Basic Info */}
+                      <div className="sc-card">
                         <div
                           style={{
-                            background: "#f6f6f7",
-                            border: "1px solid #e4e4e7",
-                            borderRadius: 6,
-                            padding: 12,
-                            marginBottom: 14,
                             display: "flex",
-                            flexDirection: "column",
-                            gap: 10,
+                            justifyContent: "space-between",
+                            marginBottom: 14,
                           }}
                         >
-                          <div style={{ fontSize: 13, fontWeight: 600 }}>
-                            {tx(
-                              "Nhóm phân loại (tối đa 3 nhóm, giá trị cách nhau dấu phẩy)",
-                              "Option groups (max 3 groups, comma-separated values)",
-                            )}
+                          <span style={{ fontSize: 14.5, fontWeight: 600 }}>
+                            {tx("Thông tin cơ bản", "Basic information")}
+                          </span>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: "#71717a" }}>
+                            {tx("Bắt buộc", "Required")}
+                          </span>
+                        </div>
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                          <div>
+                            <label className="sc-field-label" htmlFor="prod-name-input">
+                              <span>
+                                {tx("Tên sản phẩm", "Product name")} <span style={{ color: "#e5482d" }}>*</span>
+                              </span>
+                              <span style={{ fontSize: 11.5, color: "#71717a" }}>
+                                {prodTitle.length}/120
+                              </span>
+                            </label>
+                            <input
+                              className="sc-input"
+                              id="prod-name-input"
+                              maxLength={120}
+                              onChange={(e) => setProdTitle(e.target.value)}
+                              placeholder={tx(
+                                "Nhập tên sản phẩm (Ví dụ: Giày Sneaker cổ thấp Canvas)",
+                                "Enter product name (e.g. Low-top Canvas Sneakers)",
+                              )}
+                              type="text"
+                              value={prodTitle}
+                            />
                           </div>
-                          {optionGroups.map((grp, gIdx) => (
+
+                          <div>
                             <div
-                              key={grp.id}
                               style={{
-                                display: "grid",
-                                gridTemplateColumns: "180px 1fr auto",
-                                gap: 8,
+                                display: "flex",
                                 alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
                               }}
                             >
-                              <input
-                                aria-label={tx(`Tên nhóm ${gIdx + 1}`, `Option group ${gIdx + 1}`)}
-                                className="sc-input"
-                                onChange={(e) =>
-                                  setOptionGroups((prev) =>
-                                    prev.map((item) =>
-                                      item.id === grp.id
-                                        ? { ...item, name: e.target.value }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                placeholder={tx("VD: Màu sắc", "e.g. Color")}
-                                type="text"
-                                value={grp.name}
-                              />
-                              <input
-                                aria-label={tx(`Giá trị nhóm ${gIdx + 1}`, `Values ${gIdx + 1}`)}
-                                className="sc-input"
-                                onChange={(e) =>
-                                  setOptionGroups((prev) =>
-                                    prev.map((item) =>
-                                      item.id === grp.id
-                                        ? { ...item, rawValues: e.target.value }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                placeholder={tx("VD: Đen, Trắng, Xám", "e.g. Black, White, Gray")}
-                                type="text"
-                                value={grp.rawValues}
-                              />
-                              {optionGroups.length > 1 && (
-                                <button
-                                  className="sc-btn-outline"
-                                  onClick={() =>
-                                    setOptionGroups((prev) =>
-                                      prev.filter((item) => item.id !== grp.id),
-                                    )
-                                  }
-                                  style={{ padding: "6px 10px", fontSize: 12 }}
-                                  type="button"
-                                >
-                                  {tx("Xóa", "Remove")}
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            {optionGroups.length < 3 && (
+                              <label className="sc-field-label" htmlFor="prod-cat-select">
+                                <span>
+                                  {tx("Danh mục sản phẩm", "Product category")} <span style={{ color: "#e5482d" }}>*</span>
+                                </span>
+                              </label>
                               <button
-                                className="sc-btn-outline"
-                                onClick={() =>
-                                  setOptionGroups((prev) => [
-                                    ...prev,
-                                    {
-                                      id: `opt-${Date.now()}`,
-                                      name: "",
-                                      rawValues: "",
-                                    },
-                                  ])
-                                }
-                                style={{ padding: "6px 12px", fontSize: 12 }}
+                                onClick={() => setCategoryRequestModalOpen(true)}
+                                style={{
+                                  background: "none",
+                                  border: "none",
+                                  padding: 0,
+                                  color: "#0f766e",
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  cursor: "pointer",
+                                  textDecoration: "underline",
+                                }}
                                 type="button"
                               >
-                                {tx("+ Thêm nhóm phân loại", "+ Add option group")}
+                                {tx("Chưa có danh mục? Đề xuất mới", "Missing category? Propose new")}
                               </button>
-                            )}
-                            <button
-                              className="sc-btn-primary"
-                              onClick={handleGenerateSkuMatrix}
-                              style={{ padding: "6px 14px", fontSize: 12 }}
-                              type="button"
+                            </div>
+                            <select
+                              className="sc-input"
+                              id="prod-cat-select"
+                              onChange={(e) => setProdCategoryId(e.target.value)}
+                              value={prodCategoryId}
                             >
-                              {tx("Sinh ma trận SKU", "Generate SKU matrix")}
-                            </button>
+                              <option value="">
+                                {tx("-- Chọn danh mục sản phẩm --", "-- Select a category --")}
+                              </option>
+                              {categories.map((cat) => (
+                                <option key={cat.categoryId} value={cat.categoryId}>
+                                  {translateCategoryName(cat.name, locale)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="sc-field-label" htmlFor="prod-img-input">
+                              <span>{tx("URL ảnh sản phẩm (https://)", "Product image URL (https://)")}</span>
+                            </label>
+                            <input
+                              className="sc-input"
+                              id="prod-img-input"
+                              onChange={(e) => setProdImageUrl(e.target.value)}
+                              placeholder="https://images.unsplash.com/photo-..."
+                              type="url"
+                              value={prodImageUrl}
+                            />
                           </div>
                         </div>
-                      )}
+                      </div>
 
-                      <table className="sc-table">
-                        <thead>
-                          <tr>
-                            <th>{tx("Tên phân loại", "Variant name")}</th>
-                            <th>{tx("Giá bán (VND)", "Price (VND)")}</th>
-                            <th>{tx("Tồn kho ban đầu", "Initial stock")}</th>
-                            <th>{tx("Ảnh riêng (tùy chọn)", "Variant image URL")}</th>
-                            <th />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {variants.map((v, idx) => (
-                            <tr key={v.id}>
-                              <td>
+                      {/* Variants & Pricing */}
+                      <div className="sc-card">
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            marginBottom: 14,
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: 14.5, fontWeight: 600 }}>
+                              {tx("Phân loại hàng & Giá bán", "Variants & Pricing")}
+                            </div>
+                            <div style={{ fontSize: 12, color: "#71717a" }}>
+                              {tx(
+                                "Tạo phân loại thủ công hoặc dùng Ma trận SKU động theo nhiều thuộc tính",
+                                "Add variants manually or generate a multi-attribute SKU Matrix",
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            className="sc-btn-outline"
+                            onClick={() => setUseMatrixMode((prev) => !prev)}
+                            style={{ padding: "6px 12px", fontSize: 12 }}
+                            type="button"
+                          >
+                            {useMatrixMode
+                              ? tx("Chuyển về nhập đơn giản", "Switch to simple list")
+                              : tx("Dùng ma trận SKU động", "Use dynamic SKU matrix")}
+                          </button>
+                        </div>
+
+                        {useMatrixMode && (
+                          <div
+                            style={{
+                              background: "#f6f6f7",
+                              border: "1px solid #e4e4e7",
+                              borderRadius: 6,
+                              padding: 12,
+                              marginBottom: 14,
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>
+                              {tx(
+                                "Nhóm phân loại (tối đa 3 nhóm, giá trị cách nhau dấu phẩy)",
+                                "Option groups (max 3 groups, comma-separated values)",
+                              )}
+                            </div>
+                            {optionGroups.map((grp, gIdx) => (
+                              <div
+                                key={grp.id}
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "180px 1fr auto",
+                                  gap: 8,
+                                  alignItems: "center",
+                                }}
+                              >
                                 <input
-                                  aria-label={tx(`Tên phân loại ${idx + 1}`, `Variant name ${idx + 1}`)}
+                                  aria-label={tx(`Tên nhóm ${gIdx + 1}`, `Option group ${gIdx + 1}`)}
                                   className="sc-input"
                                   onChange={(e) =>
-                                    setVariants((prev) =>
+                                    setOptionGroups((prev) =>
                                       prev.map((item) =>
-                                        item.id === v.id
+                                        item.id === grp.id
                                           ? { ...item, name: e.target.value }
                                           : item,
                                       ),
                                     )
                                   }
-                                  placeholder={tx("Ví dụ: Size 40 / Trắng", "e.g. Size 40 / White")}
+                                  placeholder={tx("VD: Màu sắc", "e.g. Color")}
                                   type="text"
-                                  value={v.name}
+                                  value={grp.name}
                                 />
-                              </td>
-                              <td>
                                 <input
-                                  aria-label={tx(`Giá bán phân loại ${idx + 1}`, `Variant price ${idx + 1}`)}
+                                  aria-label={tx(`Giá trị nhóm ${gIdx + 1}`, `Values ${gIdx + 1}`)}
                                   className="sc-input"
                                   onChange={(e) =>
-                                    setVariants((prev) =>
+                                    setOptionGroups((prev) =>
                                       prev.map((item) =>
-                                        item.id === v.id
-                                          ? { ...item, price: e.target.value }
+                                        item.id === grp.id
+                                          ? { ...item, rawValues: e.target.value }
                                           : item,
                                       ),
                                     )
                                   }
-                                  placeholder={tx("Ví dụ: 450000", "e.g. 450000")}
-                                  type="number"
-                                  value={v.price}
+                                  placeholder={tx("VD: Đen, Trắng, Xám", "e.g. Black, White, Gray")}
+                                  type="text"
+                                  value={grp.rawValues}
                                 />
-                              </td>
-                              <td>
-                                <input
-                                  aria-label={tx(`Tồn kho phân loại ${idx + 1}`, `Variant stock ${idx + 1}`)}
-                                  className="sc-input"
-                                  onChange={(e) =>
-                                    setVariants((prev) =>
-                                      prev.map((item) =>
-                                        item.id === v.id
-                                          ? { ...item, stock: e.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  placeholder={tx("Ví dụ: 50", "e.g. 50")}
-                                  type="number"
-                                  value={v.stock}
-                                />
-                              </td>
-                              <td>
-                                <input
-                                  aria-label={tx(`Ảnh phân loại ${idx + 1}`, `Variant image ${idx + 1}`)}
-                                  className="sc-input"
-                                  onChange={(e) =>
-                                    setVariants((prev) =>
-                                      prev.map((item) =>
-                                        item.id === v.id
-                                          ? { ...item, imageUrl: e.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  placeholder="https://..."
-                                  type="url"
-                                  value={v.imageUrl ?? ""}
-                                />
-                              </td>
-                              <td style={{ textAlign: "right" }}>
-                                {variants.length > 1 && (
+                                {optionGroups.length > 1 && (
                                   <button
                                     className="sc-btn-outline"
                                     onClick={() =>
-                                      setVariants((prev) =>
-                                        prev.filter((item) => item.id !== v.id),
+                                      setOptionGroups((prev) =>
+                                        prev.filter((item) => item.id !== grp.id),
                                       )
                                     }
                                     style={{ padding: "6px 10px", fontSize: 12 }}
@@ -4256,145 +4249,279 @@ export function SellerDashboardView({
                                     {tx("Xóa", "Remove")}
                                   </button>
                                 )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-
-                      <button
-                        onClick={() =>
-                          setVariants((prev) => [
-                            ...prev,
-                            {
-                              id: `v-${Date.now()}`,
-                              name: "",
-                              price: "",
-                              stock: "",
-                            },
-                          ])
-                        }
-                        style={{
-                          marginTop: 12,
-                          border: "none",
-                          background: "transparent",
-                          color: "#e5482d",
-                          fontSize: 12.5,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                        type="button"
-                      >
-                        {tx("+ Thêm phân loại hàng", "+ Add variant")}
-                      </button>
-                    </div>
-
-                    {/* Description */}
-                    <div className="sc-card">
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          marginBottom: 10,
-                        }}
-                      >
-                        <label
-                          htmlFor="prod-desc-textarea"
-                          style={{ fontSize: 14.5, fontWeight: 600 }}
-                        >
-                          {tx("Mô tả sản phẩm", "Product description")}
-                        </label>
-                        <span style={{ fontSize: 12, color: "#71717a" }}>
-                          {tx(
-                            "Chi tiết đặc tính & hướng dẫn sử dụng",
-                            "Specifications & usage instructions",
-                          )}
-                        </span>
-                      </div>
-                      <textarea
-                        className="sc-textarea"
-                        id="prod-desc-textarea"
-                        onChange={(e) => setProdDesc(e.target.value)}
-                        placeholder={tx(
-                          "Nhập thông tin chi tiết sản phẩm, chất liệu, kích cỡ, chính sách bảo hành...",
-                          "Enter product details, materials, sizing, warranty policy...",
+                              </div>
+                            ))}
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              {optionGroups.length < 3 && (
+                                <button
+                                  className="sc-btn-outline"
+                                  onClick={() =>
+                                    setOptionGroups((prev) => [
+                                      ...prev,
+                                      {
+                                        id: `opt-${Date.now()}`,
+                                        name: "",
+                                        rawValues: "",
+                                      },
+                                    ])
+                                  }
+                                  style={{ padding: "6px 12px", fontSize: 12 }}
+                                  type="button"
+                                >
+                                  {tx("+ Thêm nhóm phân loại", "+ Add option group")}
+                                </button>
+                              )}
+                              <button
+                                className="sc-btn-primary"
+                                onClick={handleGenerateSkuMatrix}
+                                style={{ padding: "6px 14px", fontSize: 12 }}
+                                type="button"
+                              >
+                                {tx("Sinh ma trận SKU", "Generate SKU matrix")}
+                              </button>
+                            </div>
+                          </div>
                         )}
-                        rows={5}
-                        value={prodDesc}
-                      />
-                    </div>
-                  </div>
 
-                  {/* Right Column */}
-                  <div className="sc-stack">
-                    <div className="sc-card">
-                      <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 12 }}>
-                        {tx("Trạng thái hiển thị", "Visibility")}
-                      </div>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        <label
-                          onClick={() => setPublishMode("NOW")}
+                        <table className="sc-table">
+                          <thead>
+                            <tr>
+                              <th>{tx("Tên phân loại", "Variant name")}</th>
+                              <th>{tx("Giá bán (VND)", "Price (VND)")}</th>
+                              <th>{tx("Tồn kho ban đầu", "Initial stock")}</th>
+                              <th>{tx("Ảnh riêng (tùy chọn)", "Variant image URL")}</th>
+                              <th />
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {variants.map((v, idx) => (
+                              <tr key={v.id}>
+                                <td>
+                                  <input
+                                    aria-label={tx(`Tên phân loại ${idx + 1}`, `Variant name ${idx + 1}`)}
+                                    className="sc-input"
+                                    onChange={(e) =>
+                                      setVariants((prev) =>
+                                        prev.map((item) =>
+                                          item.id === v.id
+                                            ? { ...item, name: e.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    placeholder={tx("Ví dụ: Size 40 / Trắng", "e.g. Size 40 / White")}
+                                    type="text"
+                                    value={v.name}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={tx(`Giá bán phân loại ${idx + 1}`, `Variant price ${idx + 1}`)}
+                                    className="sc-input"
+                                    onChange={(e) =>
+                                      setVariants((prev) =>
+                                        prev.map((item) =>
+                                          item.id === v.id
+                                            ? { ...item, price: e.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    placeholder={tx("Ví dụ: 450000", "e.g. 450000")}
+                                    type="number"
+                                    value={v.price}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={tx(`Tồn kho phân loại ${idx + 1}`, `Variant stock ${idx + 1}`)}
+                                    className="sc-input"
+                                    onChange={(e) =>
+                                      setVariants((prev) =>
+                                        prev.map((item) =>
+                                          item.id === v.id
+                                            ? { ...item, stock: e.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    placeholder={tx("Ví dụ: 50", "e.g. 50")}
+                                    type="number"
+                                    value={v.stock}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={tx(`Ảnh phân loại ${idx + 1}`, `Variant image ${idx + 1}`)}
+                                    className="sc-input"
+                                    onChange={(e) =>
+                                      setVariants((prev) =>
+                                        prev.map((item) =>
+                                          item.id === v.id
+                                            ? { ...item, imageUrl: e.target.value }
+                                            : item,
+                                        ),
+                                      )
+                                    }
+                                    placeholder="https://..."
+                                    type="url"
+                                    value={v.imageUrl ?? ""}
+                                  />
+                                </td>
+                                <td style={{ textAlign: "right" }}>
+                                  {variants.length > 1 && (
+                                    <button
+                                      className="sc-btn-outline"
+                                      onClick={() =>
+                                        setVariants((prev) =>
+                                          prev.filter((item) => item.id !== v.id),
+                                        )
+                                      }
+                                      style={{ padding: "6px 10px", fontSize: 12 }}
+                                      type="button"
+                                    >
+                                      {tx("Xóa", "Remove")}
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+
+                        <button
+                          onClick={() =>
+                            setVariants((prev) => [
+                              ...prev,
+                              {
+                                id: `v-${Date.now()}`,
+                                name: "",
+                                price: "",
+                                stock: "",
+                              },
+                            ])
+                          }
                           style={{
-                            display: "flex",
-                            gap: 10,
-                            padding: 12,
-                            borderRadius: 4,
-                            background: publishMode === "NOW" ? "#f6f6f7" : "#ffffff",
-                            border: "1px solid #e4e4e7",
+                            marginTop: 12,
+                            border: "none",
+                            background: "transparent",
+                            color: "#e5482d",
+                            fontSize: 12.5,
+                            fontWeight: 600,
                             cursor: "pointer",
                           }}
+                          type="button"
                         >
-                          <input
-                            checked={publishMode === "NOW"}
-                            onChange={() => setPublishMode("NOW")}
-                            type="radio"
-                          />
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600 }}>
-                              {tx("Đang bán ngay", "Publish immediately")}
-                            </div>
-                            <div style={{ fontSize: 11.5, color: "#71717a" }}>
-                              {tx(
-                                "Sản phẩm xuất hiện công khai trên sàn ngay sau khi tạo",
-                                "Product becomes publicly visible in store right after creation",
-                              )}
-                            </div>
-                          </div>
-                        </label>
+                          {tx("+ Thêm phân loại hàng", "+ Add variant")}
+                        </button>
+                      </div>
 
-                        <label
-                          onClick={() => setPublishMode("HIDDEN")}
+                      {/* Description */}
+                      <div className="sc-card">
+                        <div
                           style={{
                             display: "flex",
-                            gap: 10,
-                            padding: 12,
-                            borderRadius: 4,
-                            background: publishMode === "HIDDEN" ? "#f6f6f7" : "#ffffff",
-                            border: "1px solid #e4e4e7",
-                            cursor: "pointer",
+                            justifyContent: "space-between",
+                            marginBottom: 10,
                           }}
                         >
-                          <input
-                            checked={publishMode === "HIDDEN"}
-                            onChange={() => setPublishMode("HIDDEN")}
-                            type="radio"
-                          />
-                          <div>
-                            <div style={{ fontSize: 13, fontWeight: 600 }}>
-                              {tx("Ẩn tạm thời", "Keep hidden")}
+                          <label
+                            htmlFor="prod-desc-textarea"
+                            style={{ fontSize: 14.5, fontWeight: 600 }}
+                          >
+                            {tx("Mô tả sản phẩm", "Product description")}
+                          </label>
+                          <span style={{ fontSize: 12, color: "#71717a" }}>
+                            {tx(
+                              "Chi tiết đặc tính & hướng dẫn sử dụng",
+                              "Specifications & usage instructions",
+                            )}
+                          </span>
+                        </div>
+                        <textarea
+                          className="sc-textarea"
+                          id="prod-desc-textarea"
+                          onChange={(e) => setProdDesc(e.target.value)}
+                          placeholder={tx(
+                            "Nhập thông tin chi tiết sản phẩm, chất liệu, kích cỡ, chính sách bảo hành...",
+                            "Enter product details, materials, sizing, warranty policy...",
+                          )}
+                          rows={5}
+                          value={prodDesc}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Right Column */}
+                    <div className="sc-stack">
+                      <div className="sc-card">
+                        <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 12 }}>
+                          {tx("Trạng thái hiển thị", "Visibility")}
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                          <label
+                            onClick={() => setPublishMode("NOW")}
+                            style={{
+                              display: "flex",
+                              gap: 10,
+                              padding: 12,
+                              borderRadius: 4,
+                              background: publishMode === "NOW" ? "#f6f6f7" : "#ffffff",
+                              border: "1px solid #e4e4e7",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              checked={publishMode === "NOW"}
+                              onChange={() => setPublishMode("NOW")}
+                              type="radio"
+                            />
+                            <div>
+                              <div style={{ fontSize: 13, fontWeight: 600 }}>
+                                {tx("Đang bán ngay", "Publish immediately")}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: "#71717a" }}>
+                                {tx(
+                                  "Sản phẩm xuất hiện công khai trên sàn ngay sau khi tạo",
+                                  "Product becomes publicly visible in store right after creation",
+                                )}
+                              </div>
                             </div>
-                            <div style={{ fontSize: 11.5, color: "#71717a" }}>
-                              {tx(
-                                "Lưu trữ trong kho, người mua chưa nhìn thấy",
-                                "Stored in catalog but hidden from buyers",
-                              )}
+                          </label>
+
+                          <label
+                            onClick={() => setPublishMode("HIDDEN")}
+                            style={{
+                              display: "flex",
+                              gap: 10,
+                              padding: 12,
+                              borderRadius: 4,
+                              background: publishMode === "HIDDEN" ? "#f6f6f7" : "#ffffff",
+                              border: "1px solid #e4e4e7",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              checked={publishMode === "HIDDEN"}
+                              onChange={() => setPublishMode("HIDDEN")}
+                              type="radio"
+                            />
+                            <div>
+                              <div style={{ fontSize: 13, fontWeight: 600 }}>
+                                {tx("Ẩn tạm thời", "Keep hidden")}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: "#71717a" }}>
+                                {tx(
+                                  "Lưu trữ trong kho, người mua chưa nhìn thấy",
+                                  "Stored in catalog but hidden from buyers",
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </label>
+                          </label>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
                 )}
               </main>
             )}
@@ -4426,86 +4553,17 @@ export function SellerDashboardView({
                         value={invSearch}
                       />
                     </div>
-                  </div>
-                </div>
-
-                {/* Real Inventory Adjustment Form */}
-                <form className="sc-card" onSubmit={handleAdjustInventorySubmit}>
-                  <div
-                    style={{
-                      fontSize: 14.5,
-                      fontWeight: 600,
-                      marginBottom: 12,
-                    }}
-                  >
-                    {tx(
-                      "Nhập hàng / Điều chỉnh tồn kho thực tế",
-                      "Restock / Adjust live inventory",
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "2fr 1fr 2fr auto",
-                      gap: 12,
-                      alignItems: "end",
-                    }}
-                  >
-                    <div>
-                      <label className="sc-field-label" htmlFor="inv-sku-select">
-                        {tx("Phân loại sản phẩm (SKU)", "Product variant (SKU)")}
-                      </label>
-                      <select
-                        className="sc-input"
-                        id="inv-sku-select"
-                        onChange={(e) => setAdjustSkuId(e.target.value)}
-                        value={adjustSkuId || enrichedSkus[0]?.skuId || ""}
-                      >
-                        {enrichedSkus.map((s) => (
-                          <option key={s.skuId} value={s.skuId}>
-                            {s.productName} — {s.variantName} ({tx("Khả dụng:", "Available:")} {s.available})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="sc-field-label" htmlFor="inv-delta-input">
-                        {tx("Số lượng (+ nhập / - xuất)", "Quantity (+ in / - out)")}
-                      </label>
-                      <input
-                        className="sc-input"
-                        id="inv-delta-input"
-                        onChange={(e) => setAdjustDelta(e.target.value)}
-                        placeholder={tx("Ví dụ: 20", "e.g. 20")}
-                        type="number"
-                        value={adjustDelta}
-                      />
-                    </div>
-                    <div>
-                      <label className="sc-field-label" htmlFor="inv-reason-input">
-                        {tx("Lý do điều chỉnh", "Adjustment reason")}
-                      </label>
-                      <input
-                        className="sc-input"
-                        id="inv-reason-input"
-                        onChange={(e) => setAdjustReason(e.target.value)}
-                        placeholder={tx("Ví dụ: Nhập bổ sung lô hàng mới", "e.g. New stock batch received")}
-                        type="text"
-                        value={adjustReason}
-                      />
-                    </div>
                     <button
                       className="sc-btn-primary"
-                      disabled={submittingAdjust}
-                      style={{ height: 40 }}
-                      type="submit"
+                      disabled={enrichedSkus.length === 0}
+                      onClick={() => openAdjustModal()}
+                      style={{ minHeight: 40, padding: "0 16px", whiteSpace: "nowrap" }}
+                      type="button"
                     >
-                      {submittingAdjust
-                        ? tx("Đang cập nhật...", "Updating...")
-                        : tx("Cập nhật tồn kho", "Update inventory")}
+                      {tx("Nhập / Xuất kho", "Restock / Deduct")}
                     </button>
                   </div>
-                </form>
+                </div>
 
                 <div className="sc-kpi-grid-4">
                   <div className="sc-kpi-box">
@@ -4674,18 +4732,11 @@ export function SellerDashboardView({
                             <td style={{ textAlign: "right" }}>
                               <button
                                 className="sc-btn-outline"
-                                onClick={() => {
-                                  setAdjustSkuId(item.skuId);
-                                  setAdjustDelta("20");
-                                  setAdjustReason(
-                                    tx("Nhập bổ sung tồn kho", "Restock inventory"),
-                                  );
-                                  window.scrollTo({ top: 0, behavior: "smooth" });
-                                }}
+                                onClick={() => openAdjustModal(item.skuId, "IN")}
                                 style={{ padding: "5px 10px", fontSize: 12 }}
                                 type="button"
                               >
-                                {tx("Chọn nhập thêm", "Select to restock")}
+                                {tx("Nhập / Xuất", "Restock / Deduct")}
                               </button>
                             </td>
                           </tr>
@@ -4694,6 +4745,322 @@ export function SellerDashboardView({
                     </table>
                   </div>
                 </div>
+
+                {adjustModalOpen && (
+                  <div
+                    onClick={() => {
+                      if (!submittingAdjust) setAdjustModalOpen(false);
+                    }}
+                    role="presentation"
+                    style={{
+                      position: "fixed",
+                      inset: 0,
+                      background: "rgba(24, 24, 27, 0.45)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 16,
+                      zIndex: 100,
+                    }}
+                  >
+                    <form
+                      aria-labelledby="inv-adjust-modal-title"
+                      aria-modal="true"
+                      onClick={(e) => e.stopPropagation()}
+                      onSubmit={handleAdjustInventorySubmit}
+                      role="dialog"
+                      style={{
+                        width: "100%",
+                        maxWidth: 520,
+                        background: "#ffffff",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 4,
+                        padding: 20,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 16,
+                        boxShadow: "0 10px 30px rgba(24, 24, 27, 0.14)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 12,
+                        }}
+                      >
+                        <div>
+                          <h2
+                            id="inv-adjust-modal-title"
+                            style={{
+                              margin: 0,
+                              fontSize: 18,
+                              fontWeight: 600,
+                              color: "#18181b",
+                            }}
+                          >
+                            {tx("Nhập / Xuất kho thực tế", "Restock / Deduct inventory")}
+                          </h2>
+                          <p
+                            style={{
+                              margin: "4px 0 0",
+                              fontSize: 13,
+                              color: "#71717a",
+                            }}
+                          >
+                            {tx(
+                              "Chọn loại phiếu và nhập số lượng dương cần điều chỉnh.",
+                              "Select inbound or outbound and enter a positive quantity.",
+                            )}
+                          </p>
+                        </div>
+                        <button
+                          aria-label={tx("Đóng", "Close")}
+                          disabled={submittingAdjust}
+                          onClick={() => setAdjustModalOpen(false)}
+                          style={{
+                            width: 36,
+                            height: 36,
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 4,
+                            background: "#ffffff",
+                            color: "#18181b",
+                            fontSize: 18,
+                            lineHeight: 1,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                          type="button"
+                        >
+                          ×
+                        </button>
+                      </div>
+
+                      <div
+                        aria-label={tx("Loại điều chỉnh kho", "Inventory adjustment type")}
+                        role="group"
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          border: "1px solid #e4e4e7",
+                          borderRadius: 4,
+                          overflow: "hidden",
+                          background: "#f6f6f7",
+                        }}
+                      >
+                        <button
+                          aria-pressed={adjustDirection === "IN"}
+                          onClick={() => setAdjustDirection("IN")}
+                          style={{
+                            minHeight: 44,
+                            border: "none",
+                            background:
+                              adjustDirection === "IN" ? "#18181b" : "transparent",
+                            color:
+                              adjustDirection === "IN" ? "#ffffff" : "#18181b",
+                            fontSize: 14,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx("Nhập kho (+)", "Restock (+)")}
+                        </button>
+                        <button
+                          aria-pressed={adjustDirection === "OUT"}
+                          onClick={() => setAdjustDirection("OUT")}
+                          style={{
+                            minHeight: 44,
+                            border: "none",
+                            borderLeft: "1px solid #e4e4e7",
+                            background:
+                              adjustDirection === "OUT" ? "#18181b" : "transparent",
+                            color:
+                              adjustDirection === "OUT" ? "#ffffff" : "#18181b",
+                            fontSize: 14,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx("Xuất kho (-)", "Deduct (-)")}
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className="sc-field-label" htmlFor="inv-sku-select">
+                          {tx("Phân loại sản phẩm (SKU)", "Product variant (SKU)")}
+                        </label>
+                        <select
+                          className="sc-input"
+                          id="inv-sku-select"
+                          onChange={(e) => setAdjustSkuId(e.target.value)}
+                          style={{ minHeight: 44 }}
+                          value={adjustSkuId || enrichedSkus[0]?.skuId || ""}
+                        >
+                          {enrichedSkus.map((s) => (
+                            <option key={s.skuId} value={s.skuId}>
+                              {s.productName} — {s.variantName} ({tx("Khả dụng:", "Available:")} {s.available})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="sc-field-label" htmlFor="inv-delta-input">
+                          {adjustDirection === "IN"
+                            ? tx("Số lượng nhập", "Inbound quantity")
+                            : tx("Số lượng xuất", "Outbound quantity")}
+                        </label>
+                        <input
+                          autoFocus
+                          className="sc-input"
+                          id="inv-delta-input"
+                          inputMode="numeric"
+                          max={
+                            adjustDirection === "OUT" && selectedAdjustSku
+                              ? selectedAdjustSku.available
+                              : undefined
+                          }
+                          min={1}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/[^0-9]/g, "");
+                            setAdjustDelta(raw);
+                          }}
+                          placeholder={
+                            adjustDirection === "IN"
+                              ? tx("Ví dụ: 20", "e.g. 20")
+                              : tx("Ví dụ: 5", "e.g. 5")
+                          }
+                          step={1}
+                          style={{
+                            minHeight: 44,
+                            fontVariantNumeric: "tabular-nums",
+                            borderColor: adjustExceedsStock ? "#e5482d" : undefined,
+                          }}
+                          type="number"
+                          value={adjustDelta}
+                        />
+                        {adjustExceedsStock && selectedAdjustSku && (
+                          <div
+                            role="alert"
+                            style={{
+                              marginTop: 6,
+                              fontSize: 12.5,
+                              color: "#e5482d",
+                            }}
+                          >
+                            {tx(
+                              `Số lượng xuất vượt quá tồn khả dụng hiện tại (${selectedAdjustSku.available}).`,
+                              `Outbound quantity exceeds current available stock (${selectedAdjustSku.available}).`,
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="sc-field-label" htmlFor="inv-reason-input">
+                          {tx("Lý do điều chỉnh", "Adjustment reason")}
+                        </label>
+                        <input
+                          className="sc-input"
+                          id="inv-reason-input"
+                          onChange={(e) => setAdjustReason(e.target.value)}
+                          placeholder={
+                            adjustDirection === "IN"
+                              ? tx(
+                                "Ví dụ: Nhập bổ sung lô hàng mới",
+                                "e.g. New stock batch received",
+                              )
+                              : tx(
+                                "Ví dụ: Kiểm kê thiếu, hàng hỏng hoặc xuất quầy",
+                                "e.g. Damaged goods, audit loss, or offline sale",
+                              )
+                          }
+                          style={{ minHeight: 44 }}
+                          type="text"
+                          value={adjustReason}
+                        />
+                      </div>
+
+                      {selectedAdjustSku && (
+                        <div
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: 4,
+                            background: "#f6f6f7",
+                            border: "1px solid #e4e4e7",
+                            fontSize: 13,
+                            color: "#71717a",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {projectedAdjustAvailable !== null && !adjustExceedsStock ? (
+                            <>
+                              {tx("Tồn khả dụng:", "Available:")}{" "}
+                              <strong style={{ color: "#18181b" }}>
+                                {selectedAdjustSku.available}
+                              </strong>{" "}
+                              →{" "}
+                              <strong style={{ color: "#18181b" }}>
+                                {projectedAdjustAvailable}
+                              </strong>{" "}
+                              (
+                              {adjustDirection === "IN"
+                                ? `+${parsedAdjustQty}`
+                                : `-${parsedAdjustQty}`}
+                              )
+                            </>
+                          ) : (
+                            <>
+                              {tx("Tồn khả dụng hiện tại:", "Current available:")}{" "}
+                              <strong style={{ color: "#18181b" }}>
+                                {selectedAdjustSku.available}
+                              </strong>
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          gap: 10,
+                          paddingTop: 4,
+                        }}
+                      >
+                        <button
+                          className="sc-btn-outline"
+                          disabled={submittingAdjust}
+                          onClick={() => setAdjustModalOpen(false)}
+                          style={{ minHeight: 44, padding: "0 16px" }}
+                          type="button"
+                        >
+                          {tx("Hủy", "Cancel")}
+                        </button>
+                        <button
+                          className="sc-btn-primary"
+                          disabled={
+                            submittingAdjust ||
+                            !selectedAdjustSku ||
+                            !isValidAdjustQty ||
+                            adjustExceedsStock
+                          }
+                          style={{ minHeight: 44, padding: "0 18px" }}
+                          type="submit"
+                        >
+                          {submittingAdjust
+                            ? tx("Đang cập nhật...", "Updating...")
+                            : adjustDirection === "IN"
+                              ? tx("Xác nhận nhập kho", "Confirm restock")
+                              : tx("Xác nhận xuất kho", "Confirm outbound")}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
               </main>
             )}
 
@@ -4716,12 +5083,6 @@ export function SellerDashboardView({
                         {tx("SKU đang giảm giá", "SKUs on sale")}
                       </span>
                     </div>
-                    <p className="sc-subtitle">
-                      {tx(
-                        "Phát hành Mã Giảm Giá riêng của Shop (công khai hoặc phát đích danh cho khách) và quản lý chương trình giảm giá trực tiếp trên từng SKU.",
-                        "Issue your own Shop Vouchers (public or targeted to specific customers) and manage direct SKU Flash Sale discounts.",
-                      )}
-                    </p>
                   </div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button
@@ -4752,421 +5113,421 @@ export function SellerDashboardView({
                 {marketingMode === "SHOP_VOUCHERS" ? (
                   <SellerVoucherPanel shopName={shopName} showToast={showToast} />
                 ) : (
-                <>
+                  <>
 
-                <div className="sc-kpi-grid-3">
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">
-                      {tx("Phân loại đang chạy Flash Sale", "SKUs on Flash Sale")}
-                    </span>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ color: "#e5482d", fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {activePromoSkus.length} / {enrichedSkus.length} SKU
-                    </div>
-                    <div className="sc-kpi-foot">
-                      {tx(
-                        "Đang hiển thị nhãn giảm giá và giá gốc gạch ngang trên sàn",
-                        "Showing discount badge and strikethrough original price in store",
-                      )}
-                    </div>
-                  </div>
+                    <div className="sc-kpi-grid-3">
+                      <div className="sc-kpi-box">
+                        <span className="sc-kpi-title">
+                          {tx("Phân loại đang chạy Flash Sale", "SKUs on Flash Sale")}
+                        </span>
+                        <div
+                          className="sc-kpi-value"
+                          style={{ color: "#e5482d", fontVariantNumeric: "tabular-nums" }}
+                        >
+                          {activePromoSkus.length} / {enrichedSkus.length} SKU
+                        </div>
+                        <div className="sc-kpi-foot">
+                          {tx(
+                            "Đang hiển thị nhãn giảm giá và giá gốc gạch ngang trên sàn",
+                            "Showing discount badge and strikethrough original price in store",
+                          )}
+                        </div>
+                      </div>
 
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">
-                      {tx("Mức giảm giá trung bình", "Average discount")}
-                    </span>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {activePromoSkus.length > 0
-                        ? `-${Math.round(
-                          activePromoSkus.reduce((s, i) => s + i.discountPercent, 0) /
-                          activePromoSkus.length,
-                        )}%`
-                        : "0%"}
-                    </div>
-                    <div className="sc-kpi-foot">
-                      {tx(
-                        "Tính trên các phân loại đang kích hoạt chương trình",
-                        "Calculated across active discounted variants",
-                      )}
-                    </div>
-                  </div>
+                      <div className="sc-kpi-box">
+                        <span className="sc-kpi-title">
+                          {tx("Mức giảm giá trung bình", "Average discount")}
+                        </span>
+                        <div
+                          className="sc-kpi-value"
+                          style={{ fontVariantNumeric: "tabular-nums" }}
+                        >
+                          {activePromoSkus.length > 0
+                            ? `-${Math.round(
+                              activePromoSkus.reduce((s, i) => s + i.discountPercent, 0) /
+                              activePromoSkus.length,
+                            )}%`
+                            : "0%"}
+                        </div>
+                        <div className="sc-kpi-foot">
+                          {tx(
+                            "Tính trên các phân loại đang kích hoạt chương trình",
+                            "Calculated across active discounted variants",
+                          )}
+                        </div>
+                      </div>
 
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">
-                      {tx("Phân loại giữ giá niêm yết", "Regular priced SKUs")}
-                    </span>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {enrichedSkus.length - activePromoSkus.length} SKU
-                    </div>
-                    <div className="sc-kpi-foot">
-                      {tx(
-                        "Bán theo đúng giá niêm yết ban đầu (không gạch ngang)",
-                        "Sold at original list price with no discount",
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Form thiết lập giảm giá / Flash Sale theo SKU */}
-                <form className="sc-card" onSubmit={handleApplyPromotion}>
-                  <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>
-                    {tx(
-                      "Thiết lập chương trình giảm giá / Đưa sản phẩm lên Flash Sale",
-                      "Configure SKU discount / Add item to Flash Sale",
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "2fr 0.8fr 1.3fr 1.2fr auto",
-                      gap: 12,
-                      alignItems: "end",
-                    }}
-                  >
-                    <div>
-                      <label className="sc-field-label" htmlFor="promo-sku-select">
-                        {tx("Chọn sản phẩm & phân loại (SKU)", "Select product & variant (SKU)")}
-                      </label>
-                      <select
-                        className="sc-input"
-                        id="promo-sku-select"
-                        onChange={(e) => setPromoSkuId(e.target.value)}
-                        value={selectedPromoSku?.skuId || ""}
-                      >
-                        {enrichedSkus.map((s) => {
-                          const basePrice =
-                            s.originalPriceVnd && s.originalPriceVnd > s.unitPriceVnd
-                              ? s.originalPriceVnd
-                              : s.unitPriceVnd;
-                          return (
-                            <option key={s.skuId} value={s.skuId}>
-                              {s.productName} — {s.variantName} ({tx("Giá niêm yết:", "List price:")}{" "}
-                              {formatVND(basePrice)}
-                              {s.discountPercent > 0
-                                ? ` · ${tx("Đang giảm", "Discount")} -${s.discountPercent}%`
-                                : ""}
-                              )
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="sc-field-label" htmlFor="promo-pct-input">
-                        {tx("Mức giảm (%)", "Discount (%)")}
-                      </label>
-                      <input
-                        className="sc-input"
-                        id="promo-pct-input"
-                        max={90}
-                        min={1}
-                        onChange={(e) => setPromoDiscountPct(e.target.value)}
-                        placeholder={tx("Ví dụ: 25", "e.g. 25")}
-                        type="number"
-                        value={promoDiscountPct}
-                      />
-                    </div>
-
-                    <div>
-                      <div className="sc-field-label">{tx("Chọn nhanh %", "Quick select %")}</div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {["15", "20", "30", "35", "45"].map((pct) => (
-                          <button
-                            className={`sc-filter-pill ${promoDiscountPct === pct ? "is-active" : ""
-                              }`}
-                            key={pct}
-                            onClick={() => setPromoDiscountPct(pct)}
-                            style={{ padding: "6px 10px", fontSize: 12 }}
-                            type="button"
-                          >
-                            -{pct}%
-                          </button>
-                        ))}
+                      <div className="sc-kpi-box">
+                        <span className="sc-kpi-title">
+                          {tx("Phân loại giữ giá niêm yết", "Regular priced SKUs")}
+                        </span>
+                        <div
+                          className="sc-kpi-value"
+                          style={{ fontVariantNumeric: "tabular-nums" }}
+                        >
+                          {enrichedSkus.length - activePromoSkus.length} SKU
+                        </div>
+                        <div className="sc-kpi-foot">
+                          {tx(
+                            "Bán theo đúng giá niêm yết ban đầu (không gạch ngang)",
+                            "Sold at original list price with no discount",
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <div>
-                      <label className="sc-field-label" htmlFor="promo-duration-select">
-                        {tx("Thời hạn chạy Flash Sale", "Flash Sale duration")}
-                      </label>
-                      <select
-                        className="sc-input"
-                        id="promo-duration-select"
-                        onChange={(e) => setPromoDurationHours(e.target.value)}
-                        value={promoDurationHours}
+                    {/* Form thiết lập giảm giá / Flash Sale theo SKU */}
+                    <form className="sc-card" onSubmit={handleApplyPromotion}>
+                      <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>
+                        {tx(
+                          "Thiết lập chương trình giảm giá / Đưa sản phẩm lên Flash Sale",
+                          "Configure SKU discount / Add item to Flash Sale",
+                        )}
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "2fr 0.8fr 1.3fr 1.2fr auto",
+                          gap: 12,
+                          alignItems: "end",
+                        }}
                       >
-                        <option value="3">{tx("Trong 3 giờ (1 phiên)", "3 hours (1 session)")}</option>
-                        <option value="6">{tx("Trong 6 giờ", "6 hours")}</option>
-                        <option value="12">{tx("Trong 12 giờ", "12 hours")}</option>
-                        <option value="24">{tx("Trong 24 giờ (1 ngày)", "24 hours (1 day)")}</option>
-                        <option value="72">{tx("Trong 3 ngày", "3 days")}</option>
-                        <option value="168">{tx("Trong 7 ngày", "7 days")}</option>
-                        <option value="CUSTOM">{tx("Tùy chỉnh ngày giờ...", "Custom end time...")}</option>
-                      </select>
-                    </div>
+                        <div>
+                          <label className="sc-field-label" htmlFor="promo-sku-select">
+                            {tx("Chọn sản phẩm & phân loại (SKU)", "Select product & variant (SKU)")}
+                          </label>
+                          <select
+                            className="sc-input"
+                            id="promo-sku-select"
+                            onChange={(e) => setPromoSkuId(e.target.value)}
+                            value={selectedPromoSku?.skuId || ""}
+                          >
+                            {enrichedSkus.map((s) => {
+                              const basePrice =
+                                s.originalPriceVnd && s.originalPriceVnd > s.unitPriceVnd
+                                  ? s.originalPriceVnd
+                                  : s.unitPriceVnd;
+                              return (
+                                <option key={s.skuId} value={s.skuId}>
+                                  {s.productName} — {s.variantName} ({tx("Giá niêm yết:", "List price:")}{" "}
+                                  {formatVND(basePrice)}
+                                  {s.discountPercent > 0
+                                    ? ` · ${tx("Đang giảm", "Discount")} -${s.discountPercent}%`
+                                    : ""}
+                                  )
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
 
-                    <button
-                      className="sc-btn-primary"
-                      disabled={submittingPromo || !selectedPromoSku}
-                      style={{ height: 40 }}
-                      type="submit"
-                    >
-                      {submittingPromo
-                        ? tx("Đang lưu...", "Saving...")
-                        : tx("Bật Flash Sale", "Launch Flash Sale")}
-                    </button>
-                  </div>
+                        <div>
+                          <label className="sc-field-label" htmlFor="promo-pct-input">
+                            {tx("Mức giảm (%)", "Discount (%)")}
+                          </label>
+                          <input
+                            className="sc-input"
+                            id="promo-pct-input"
+                            max={90}
+                            min={1}
+                            onChange={(e) => setPromoDiscountPct(e.target.value)}
+                            placeholder={tx("Ví dụ: 25", "e.g. 25")}
+                            type="number"
+                            value={promoDiscountPct}
+                          />
+                        </div>
 
-                  {promoDurationHours === "CUSTOM" && (
-                    <div style={{ marginTop: 12, maxWidth: 320 }}>
-                      <label className="sc-field-label" htmlFor="promo-custom-end">
-                        {tx("Chọn ngày giờ kết thúc cụ thể", "Select exact end date & time")}
-                      </label>
-                      <input
-                        className="sc-input"
-                        id="promo-custom-end"
-                        onChange={(e) => setPromoCustomEndAt(e.target.value)}
-                        type="datetime-local"
-                        value={promoCustomEndAt}
-                      />
-                    </div>
-                  )}
-
-                  {selectedPromoSku && (
-                    <div
-                      style={{
-                        marginTop: 14,
-                        paddingTop: 12,
-                        borderTop: "1px solid #e4e4e7",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        fontSize: 13,
-                        color: "#71717a",
-                      }}
-                    >
-                      {(() => {
-                        const basePrice =
-                          selectedPromoSku.originalPriceVnd &&
-                            selectedPromoSku.originalPriceVnd >
-                            selectedPromoSku.unitPriceVnd
-                            ? selectedPromoSku.originalPriceVnd
-                            : selectedPromoSku.unitPriceVnd;
-                        const pct = Math.min(
-                          90,
-                          Math.max(0, Number(promoDiscountPct) || 0),
-                        );
-                        const previewSalePrice = Math.max(
-                          1000,
-                          Math.round((basePrice * (100 - pct)) / 100 / 1000) * 1000,
-                        );
-                        return (
-                          <>
-                            <span>
-                              {tx("Xem trước giá hiển thị trên sàn:", "Storefront preview price:")}{" "}
-                              <s style={{ marginRight: 8 }}>{formatVND(basePrice)}</s>
-                              <strong style={{ color: "#e5482d", fontSize: 15 }}>
-                                {formatVND(previewSalePrice)}
-                              </strong>{" "}
-                              <span className="sc-pill-badge is-red">-{pct}%</span>
-                            </span>
-                            <span>
-                              {tx("Tiết kiệm cho người mua:", "Buyer saves:")}{" "}
-                              <strong>{formatVND(basePrice - previewSalePrice)}</strong>{" "}
-                              · {tx("Tự động khôi phục giá niêm yết khi hết hạn", "Automatically reverts when expired")}
-                            </span>
-                          </>
-                        );
-                      })()}
-                    </div>
-                  )}
-                </form>
-
-                <div className="sc-filter-row">
-                  <div className="sc-filter-pills">
-                    <button
-                      className={`sc-filter-pill ${promoFilter === "ALL" ? "is-active" : ""}`}
-                      onClick={() => setPromoFilter("ALL")}
-                      type="button"
-                    >
-                      {tx("Tất cả phân loại", "All variants")} ({enrichedSkus.length})
-                    </button>
-                    <button
-                      className={`sc-filter-pill ${promoFilter === "PROMO" ? "is-active" : ""}`}
-                      onClick={() => setPromoFilter("PROMO")}
-                      type="button"
-                    >
-                      {tx("Đang chạy Flash Sale", "On Flash Sale")} ({activePromoSkus.length})
-                    </button>
-                    <button
-                      className={`sc-filter-pill ${promoFilter === "REGULAR" ? "is-active" : ""
-                        }`}
-                      onClick={() => setPromoFilter("REGULAR")}
-                      type="button"
-                    >
-                      {tx("Giá niêm yết thường", "Regular price")} ({enrichedSkus.length - activePromoSkus.length})
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sc-table-card">
-                  <div className="sc-table-wrap">
-                    <table className="sc-table">
-                      <thead>
-                        <tr>
-                          <th>{tx("Sản phẩm & Phân loại", "Product & Variant")}</th>
-                          <th>{tx("Giá niêm yết (Giá gốc)", "List price")}</th>
-                          <th>{tx("Giá đang bán", "Sale price")}</th>
-                          <th>{tx("Chiết khấu", "Discount")}</th>
-                          <th>{tx("Thời hạn kết thúc", "Ends at")}</th>
-                          <th>{tx("Trạng thái", "Status")}</th>
-                          <th style={{ textAlign: "right" }}>{tx("Thao tác", "Actions")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredPromoSkus.map((item) => {
-                          const baseListedPrice =
-                            item.originalPriceVnd &&
-                              item.originalPriceVnd > item.unitPriceVnd
-                              ? item.originalPriceVnd
-                              : item.unitPriceVnd;
-                          const isPromo = item.discountPercent > 0;
-                          return (
-                            <tr key={item.skuId}>
-                              <td>
-                                <div className="sc-prod-cell">
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    alt={item.productName}
-                                    className="sc-prod-thumb"
-                                    src={item.imageUrl}
-                                  />
-                                  <div>
-                                    <div className="sc-prod-name">{item.productName}</div>
-                                    <div className="sc-prod-sku">
-                                      {tx("Phân loại:", "Variant:")} {item.variantName} · {tx("Tồn khả dụng:", "Available:")}{" "}
-                                      {item.available}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td
-                                style={{
-                                  fontVariantNumeric: "tabular-nums",
-                                  color: isPromo ? "#71717a" : "#18181b",
-                                  textDecoration: isPromo ? "line-through" : "none",
-                                }}
+                        <div>
+                          <div className="sc-field-label">{tx("Chọn nhanh %", "Quick select %")}</div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {["15", "20", "30", "35", "45"].map((pct) => (
+                              <button
+                                className={`sc-filter-pill ${promoDiscountPct === pct ? "is-active" : ""
+                                  }`}
+                                key={pct}
+                                onClick={() => setPromoDiscountPct(pct)}
+                                style={{ padding: "6px 10px", fontSize: 12 }}
+                                type="button"
                               >
-                                {formatVND(baseListedPrice)}
-                              </td>
-                              <td
-                                style={{
-                                  fontWeight: 700,
-                                  fontVariantNumeric: "tabular-nums",
-                                  color: isPromo ? "#e5482d" : "#18181b",
-                                }}
-                              >
-                                {formatVND(item.unitPriceVnd)}
-                              </td>
-                              <td>
-                                {isPromo ? (
-                                  <span className="sc-pill-badge is-red">
-                                    -{item.discountPercent}%
-                                  </span>
-                                ) : (
-                                  <span style={{ color: "#71717a", fontSize: 12.5 }}>
-                                    {tx("Không giảm", "No discount")}
-                                  </span>
-                                )}
-                              </td>
-                              <td style={{ fontSize: 12.5, color: "#18181b" }}>
-                                {isPromo && item.promoEndAt ? (
-                                  <div>
-                                    <div style={{ fontWeight: 600 }}>
-                                      {formatDateTimeLocale(item.promoEndAt, locale)}
-                                    </div>
-                                    <div style={{ fontSize: 11.5, color: "#71717a" }}>
-                                      {tx("Tự động về giá gốc khi hết hạn", "Reverts automatically on expiry")}
-                                    </div>
-                                  </div>
-                                ) : isPromo ? (
-                                  <span>{tx("Không giới hạn giờ", "No time limit")}</span>
-                                ) : (
-                                  <span style={{ color: "#71717a" }}>—</span>
-                                )}
-                              </td>
-                              <td>
-                                {isPromo ? (
-                                  <span className="sc-pill-badge is-mint">
-                                    {tx("Đang chạy Flash Sale", "On Flash Sale")}
-                                  </span>
-                                ) : (
-                                  <span className="sc-pill-badge is-gray">
-                                    {tx("Giá niêm yết", "List price")}
-                                  </span>
-                                )}
-                              </td>
-                              <td style={{ textAlign: "right" }}>
-                                <div
-                                  style={{
-                                    display: "inline-flex",
-                                    gap: 6,
-                                    justifyContent: "flex-end",
-                                  }}
-                                >
-                                  <button
-                                    className="sc-btn-outline"
-                                    onClick={() => {
-                                      setPromoSkuId(item.skuId);
-                                      setPromoDiscountPct(
-                                        item.discountPercent > 0
-                                          ? String(item.discountPercent)
-                                          : "25",
-                                      );
-                                      window.scrollTo({ top: 0, behavior: "smooth" });
-                                    }}
-                                    style={{ padding: "5px 10px", fontSize: 12 }}
-                                    type="button"
-                                  >
-                                    {isPromo
-                                      ? tx("Gia hạn / Đổi %", "Extend / Edit %")
-                                      : tx("Thiết lập giảm giá", "Set discount")}
-                                  </button>
-                                  {isPromo && (
-                                    <button
-                                      className="sc-btn-outline"
-                                      disabled={submittingPromo}
-                                      onClick={() => void handleEndPromotion(item)}
-                                      style={{
-                                        padding: "5px 10px",
-                                        fontSize: 12,
-                                        color: "#e5482d",
-                                      }}
-                                      type="button"
-                                    >
-                                      {tx("Tắt khuyến mãi", "End promo")}
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
+                                -{pct}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="sc-field-label" htmlFor="promo-duration-select">
+                            {tx("Thời hạn chạy Flash Sale", "Flash Sale duration")}
+                          </label>
+                          <select
+                            className="sc-input"
+                            id="promo-duration-select"
+                            onChange={(e) => setPromoDurationHours(e.target.value)}
+                            value={promoDurationHours}
+                          >
+                            <option value="3">{tx("Trong 3 giờ (1 phiên)", "3 hours (1 session)")}</option>
+                            <option value="6">{tx("Trong 6 giờ", "6 hours")}</option>
+                            <option value="12">{tx("Trong 12 giờ", "12 hours")}</option>
+                            <option value="24">{tx("Trong 24 giờ (1 ngày)", "24 hours (1 day)")}</option>
+                            <option value="72">{tx("Trong 3 ngày", "3 days")}</option>
+                            <option value="168">{tx("Trong 7 ngày", "7 days")}</option>
+                            <option value="CUSTOM">{tx("Tùy chỉnh ngày giờ...", "Custom end time...")}</option>
+                          </select>
+                        </div>
+
+                        <button
+                          className="sc-btn-primary"
+                          disabled={submittingPromo || !selectedPromoSku}
+                          style={{ height: 40 }}
+                          type="submit"
+                        >
+                          {submittingPromo
+                            ? tx("Đang lưu...", "Saving...")
+                            : tx("Bật Flash Sale", "Launch Flash Sale")}
+                        </button>
+                      </div>
+
+                      {promoDurationHours === "CUSTOM" && (
+                        <div style={{ marginTop: 12, maxWidth: 320 }}>
+                          <label className="sc-field-label" htmlFor="promo-custom-end">
+                            {tx("Chọn ngày giờ kết thúc cụ thể", "Select exact end date & time")}
+                          </label>
+                          <input
+                            className="sc-input"
+                            id="promo-custom-end"
+                            onChange={(e) => setPromoCustomEndAt(e.target.value)}
+                            type="datetime-local"
+                            value={promoCustomEndAt}
+                          />
+                        </div>
+                      )}
+
+                      {selectedPromoSku && (
+                        <div
+                          style={{
+                            marginTop: 14,
+                            paddingTop: 12,
+                            borderTop: "1px solid #e4e4e7",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            fontSize: 13,
+                            color: "#71717a",
+                          }}
+                        >
+                          {(() => {
+                            const basePrice =
+                              selectedPromoSku.originalPriceVnd &&
+                                selectedPromoSku.originalPriceVnd >
+                                selectedPromoSku.unitPriceVnd
+                                ? selectedPromoSku.originalPriceVnd
+                                : selectedPromoSku.unitPriceVnd;
+                            const pct = Math.min(
+                              90,
+                              Math.max(0, Number(promoDiscountPct) || 0),
+                            );
+                            const previewSalePrice = Math.max(
+                              1000,
+                              Math.round((basePrice * (100 - pct)) / 100 / 1000) * 1000,
+                            );
+                            return (
+                              <>
+                                <span>
+                                  {tx("Xem trước giá hiển thị trên sàn:", "Storefront preview price:")}{" "}
+                                  <s style={{ marginRight: 8 }}>{formatVND(basePrice)}</s>
+                                  <strong style={{ color: "#e5482d", fontSize: 15 }}>
+                                    {formatVND(previewSalePrice)}
+                                  </strong>{" "}
+                                  <span className="sc-pill-badge is-red">-{pct}%</span>
+                                </span>
+                                <span>
+                                  {tx("Tiết kiệm cho người mua:", "Buyer saves:")}{" "}
+                                  <strong>{formatVND(basePrice - previewSalePrice)}</strong>{" "}
+                                  · {tx("Tự động khôi phục giá niêm yết khi hết hạn", "Automatically reverts when expired")}
+                                </span>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </form>
+
+                    <div className="sc-filter-row">
+                      <div className="sc-filter-pills">
+                        <button
+                          className={`sc-filter-pill ${promoFilter === "ALL" ? "is-active" : ""}`}
+                          onClick={() => setPromoFilter("ALL")}
+                          type="button"
+                        >
+                          {tx("Tất cả phân loại", "All variants")} ({enrichedSkus.length})
+                        </button>
+                        <button
+                          className={`sc-filter-pill ${promoFilter === "PROMO" ? "is-active" : ""}`}
+                          onClick={() => setPromoFilter("PROMO")}
+                          type="button"
+                        >
+                          {tx("Đang chạy Flash Sale", "On Flash Sale")} ({activePromoSkus.length})
+                        </button>
+                        <button
+                          className={`sc-filter-pill ${promoFilter === "REGULAR" ? "is-active" : ""
+                            }`}
+                          onClick={() => setPromoFilter("REGULAR")}
+                          type="button"
+                        >
+                          {tx("Giá niêm yết thường", "Regular price")} ({enrichedSkus.length - activePromoSkus.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="sc-table-card">
+                      <div className="sc-table-wrap">
+                        <table className="sc-table">
+                          <thead>
+                            <tr>
+                              <th>{tx("Sản phẩm & Phân loại", "Product & Variant")}</th>
+                              <th>{tx("Giá niêm yết (Giá gốc)", "List price")}</th>
+                              <th>{tx("Giá đang bán", "Sale price")}</th>
+                              <th>{tx("Chiết khấu", "Discount")}</th>
+                              <th>{tx("Thời hạn kết thúc", "Ends at")}</th>
+                              <th>{tx("Trạng thái", "Status")}</th>
+                              <th style={{ textAlign: "right" }}>{tx("Thao tác", "Actions")}</th>
                             </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-                </>
+                          </thead>
+                          <tbody>
+                            {filteredPromoSkus.map((item) => {
+                              const baseListedPrice =
+                                item.originalPriceVnd &&
+                                  item.originalPriceVnd > item.unitPriceVnd
+                                  ? item.originalPriceVnd
+                                  : item.unitPriceVnd;
+                              const isPromo = item.discountPercent > 0;
+                              return (
+                                <tr key={item.skuId}>
+                                  <td>
+                                    <div className="sc-prod-cell">
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        alt={item.productName}
+                                        className="sc-prod-thumb"
+                                        src={item.imageUrl}
+                                      />
+                                      <div>
+                                        <div className="sc-prod-name">{item.productName}</div>
+                                        <div className="sc-prod-sku">
+                                          {tx("Phân loại:", "Variant:")} {item.variantName} · {tx("Tồn khả dụng:", "Available:")}{" "}
+                                          {item.available}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td
+                                    style={{
+                                      fontVariantNumeric: "tabular-nums",
+                                      color: isPromo ? "#71717a" : "#18181b",
+                                      textDecoration: isPromo ? "line-through" : "none",
+                                    }}
+                                  >
+                                    {formatVND(baseListedPrice)}
+                                  </td>
+                                  <td
+                                    style={{
+                                      fontWeight: 700,
+                                      fontVariantNumeric: "tabular-nums",
+                                      color: isPromo ? "#e5482d" : "#18181b",
+                                    }}
+                                  >
+                                    {formatVND(item.unitPriceVnd)}
+                                  </td>
+                                  <td>
+                                    {isPromo ? (
+                                      <span className="sc-pill-badge is-red">
+                                        -{item.discountPercent}%
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "#71717a", fontSize: 12.5 }}>
+                                        {tx("Không giảm", "No discount")}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td style={{ fontSize: 12.5, color: "#18181b" }}>
+                                    {isPromo && item.promoEndAt ? (
+                                      <div>
+                                        <div style={{ fontWeight: 600 }}>
+                                          {formatDateTimeLocale(item.promoEndAt, locale)}
+                                        </div>
+                                        <div style={{ fontSize: 11.5, color: "#71717a" }}>
+                                          {tx("Tự động về giá gốc khi hết hạn", "Reverts automatically on expiry")}
+                                        </div>
+                                      </div>
+                                    ) : isPromo ? (
+                                      <span>{tx("Không giới hạn giờ", "No time limit")}</span>
+                                    ) : (
+                                      <span style={{ color: "#71717a" }}>—</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    {isPromo ? (
+                                      <span className="sc-pill-badge is-mint">
+                                        {tx("Đang chạy Flash Sale", "On Flash Sale")}
+                                      </span>
+                                    ) : (
+                                      <span className="sc-pill-badge is-gray">
+                                        {tx("Giá niêm yết", "List price")}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td style={{ textAlign: "right" }}>
+                                    <div
+                                      style={{
+                                        display: "inline-flex",
+                                        gap: 6,
+                                        justifyContent: "flex-end",
+                                      }}
+                                    >
+                                      <button
+                                        className="sc-btn-outline"
+                                        onClick={() => {
+                                          setPromoSkuId(item.skuId);
+                                          setPromoDiscountPct(
+                                            item.discountPercent > 0
+                                              ? String(item.discountPercent)
+                                              : "25",
+                                          );
+                                          window.scrollTo({ top: 0, behavior: "smooth" });
+                                        }}
+                                        style={{ padding: "5px 10px", fontSize: 12 }}
+                                        type="button"
+                                      >
+                                        {isPromo
+                                          ? tx("Gia hạn / Đổi %", "Extend / Edit %")
+                                          : tx("Thiết lập giảm giá", "Set discount")}
+                                      </button>
+                                      {isPromo && (
+                                        <button
+                                          className="sc-btn-outline"
+                                          disabled={submittingPromo}
+                                          onClick={() => void handleEndPromotion(item)}
+                                          style={{
+                                            padding: "5px 10px",
+                                            fontSize: 12,
+                                            color: "#e5482d",
+                                          }}
+                                          type="button"
+                                        >
+                                          {tx("Tắt khuyến mãi", "End promo")}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
                 )}
               </main>
             )}
@@ -5323,7 +5684,7 @@ export function SellerDashboardView({
                   </div>
                 </div>
 
-                {shopRecord && shopLoyalty && (
+                {shopRecord && (shopLoyalty || shopLoyaltyReport) && (
                   <section
                     className="sc-card"
                     style={{ marginTop: 20, padding: 18, display: "flex", flexDirection: "column", gap: 14 }}
@@ -5332,102 +5693,42 @@ export function SellerDashboardView({
                       style={{
                         display: "flex",
                         justifyContent: "space-between",
-                        alignItems: "center",
+                        alignItems: "flex-start",
                         flexWrap: "wrap",
                         gap: 12,
                       }}
                     >
                       <div>
-                        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>
-                          {tx("Chương trình Hoàn Xu Xtra & Đối soát điểm", "Hoan Xu Xtra & Points Settlement")}
+                        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0, color: "#18181b" }}>
+                          {tx("Đối soát điểm tích lũy", "Loyalty points settlement")}
                         </h2>
                         <p style={{ margin: "2px 0 0", fontSize: 13, color: "#71717a" }}>
                           {tx(
-                            "Tham gia đồng tài trợ điểm cùng Sàn để tăng tỷ lệ chuyển đổi và xem doanh thu từ khách dùng điểm.",
-                            "Co-sponsor loyalty redemptions with the platform and track point-order revenue.",
+                            "Tỷ lệ đồng tài trợ khi khách dùng điểm do quản trị viên sàn quy định thống nhất trên toàn hệ thống.",
+                            "Co-sponsorship split for buyer point redemptions is configured centrally by platform admins.",
                           )}
                         </p>
                       </div>
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, fontWeight: 600 }}>
-                        <input
-                          checked={shopLoyalty.xtraEnabled}
-                          onChange={(e) =>
-                            setShopLoyalty({
-                              ...shopLoyalty,
-                              xtraEnabled: e.target.checked,
-                            })
-                          }
-                          type="checkbox"
-                        />
-                        <span>{tx("Bật gói Hoàn Xu Xtra", "Enable Hoan Xu Xtra")}</span>
-                      </label>
-                    </div>
 
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                        gap: 12,
-                        alignItems: "end",
-                      }}
-                    >
-                      <label style={{ fontSize: 13 }}>
-                        {tx("Sàn chịu (%)", "Platform share (%)")}
-                        <input
-                          className="sc-input"
-                          max={100}
-                          min={0}
-                          onChange={(e) => {
-                            const p = Math.min(100, Math.max(0, Number(e.target.value)));
-                            setShopLoyalty({
-                              ...shopLoyalty,
-                              platformSharePct: p,
-                              shopSharePct: 100 - p,
-                            });
+                      {shopLoyalty && (
+                        <div
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: 4,
+                            border: "1px solid #e4e4e7",
+                            background: "#f6f6f7",
+                            fontSize: 13,
+                            color: "#18181b",
+                            fontVariantNumeric: "tabular-nums",
                           }}
-                          type="number"
-                          value={shopLoyalty.platformSharePct}
-                        />
-                      </label>
-                      <label style={{ fontSize: 13 }}>
-                        {tx("Shop đồng tài trợ (%)", "Shop share (%)")}
-                        <input
-                          className="sc-input"
-                          disabled
-                          type="number"
-                          value={shopLoyalty.shopSharePct}
-                        />
-                      </label>
-                      <button
-                        className="sc-btn-primary"
-                        disabled={savingShopLoyalty}
-                        onClick={async () => {
-                          setSavingShopLoyalty(true);
-                          try {
-                            const saved = await updateShopLoyalty(shopRecord.id, {
-                              xtraEnabled: shopLoyalty.xtraEnabled,
-                              platformSharePct: shopLoyalty.platformSharePct,
-                              shopSharePct: shopLoyalty.shopSharePct,
-                              vendorBonusRateBps: 0,
-                            });
-                            setShopLoyalty(saved);
-                            showToast(tx("Đã cập nhật cấu hình điểm của Shop.", "Saved shop loyalty settings."));
-                          } catch (err) {
-                            showToast(
-                              err instanceof Error
-                                ? err.message
-                                : tx("Không thể lưu cấu hình.", "Failed to save settings."),
-                            );
-                          } finally {
-                            setSavingShopLoyalty(false);
-                          }
-                        }}
-                        type="button"
-                      >
-                        {savingShopLoyalty
-                          ? tx("Đang lưu...", "Saving...")
-                          : tx("Lưu cấu hình điểm", "Save loyalty settings")}
-                      </button>
+                        >
+                          {tx("Sàn chịu:", "Platform:")}{" "}
+                          <strong>{shopLoyalty.platformSharePct}%</strong>
+                          {" · "}
+                          {tx("Shop chịu:", "Shop:")}{" "}
+                          <strong>{shopLoyalty.shopSharePct}%</strong>
+                        </div>
+                      )}
                     </div>
 
                     {shopLoyaltyReport && (
@@ -5435,27 +5736,36 @@ export function SellerDashboardView({
                         style={{
                           display: "grid",
                           gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                          gap: 10,
-                          paddingTop: 10,
+                          gap: 12,
+                          paddingTop: 12,
                           borderTop: "1px solid #e4e4e7",
                           fontSize: 13,
+                          fontVariantNumeric: "tabular-nums",
                         }}
                       >
                         <div>
                           <div style={{ color: "#71717a" }}>{tx("Đơn có dùng điểm", "Orders with points")}</div>
-                          <strong style={{ fontSize: 16 }}>{shopLoyaltyReport.totalOrdersWithPoints}</strong>
+                          <strong style={{ fontSize: 16, color: "#18181b" }}>
+                            {shopLoyaltyReport.totalOrdersWithPoints}
+                          </strong>
                         </div>
                         <div>
                           <div style={{ color: "#71717a" }}>{tx("Doanh thu từ đơn dùng điểm", "Revenue from point orders")}</div>
-                          <strong style={{ fontSize: 16 }}>{formatVND(shopLoyaltyReport.totalRevenueVnd)}</strong>
+                          <strong style={{ fontSize: 16, color: "#18181b" }}>
+                            {formatVND(shopLoyaltyReport.totalRevenueVnd)}
+                          </strong>
                         </div>
                         <div>
                           <div style={{ color: "#71717a" }}>{tx("Sàn tài trợ lại cho Shop", "Platform subsidized")}</div>
-                          <strong style={{ fontSize: 16 }}>{formatVND(shopLoyaltyReport.totalPlatformShareVnd)}</strong>
+                          <strong style={{ fontSize: 16, color: "#18181b" }}>
+                            {formatVND(shopLoyaltyReport.totalPlatformShareVnd)}
+                          </strong>
                         </div>
                         <div>
                           <div style={{ color: "#71717a" }}>{tx("Chi phí đồng tài trợ Shop chịu", "Shop co-sponsored")}</div>
-                          <strong style={{ fontSize: 16, color: "#e5482d" }}>{formatVND(shopLoyaltyReport.totalShopShareVnd)}</strong>
+                          <strong style={{ fontSize: 16, color: "#e5482d" }}>
+                            {formatVND(shopLoyaltyReport.totalShopShareVnd)}
+                          </strong>
                         </div>
                       </div>
                     )}
@@ -5765,47 +6075,460 @@ export function SellerDashboardView({
                       {tx("Hồ sơ gian hàng & Địa chỉ kho lấy hàng", "Shop profile & Pickup warehouse")}
                     </h2>
 
+                    {shopRecord && (
+                      <div
+                        style={{
+                          padding: 14,
+                          marginBottom: 18,
+                          border: "1px solid #e4e4e7",
+                          borderRadius: 4,
+                          background: "#f6f6f7",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 10,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 8,
+                          }}
+                        >
+                          <span style={{ fontSize: 13.5, fontWeight: 600, color: "#18181b" }}>
+                            {tx("Thông tin định danh & uy tín", "Identity & shop standing")}
+                          </span>
+                          <span
+                            style={{
+                              padding: "3px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              border: "1px solid #e4e4e7",
+                              background: "#ffffff",
+                              color:
+                                shopRecord.status === "SUSPENDED" ||
+                                shopRecord.status === "DELETION_BLOCKED" ||
+                                shopRecord.status === "DELETED"
+                                  ? "#e5482d"
+                                  : "#18181b",
+                            }}
+                          >
+                            {shopRecord.status === "ACTIVE"
+                              ? tx("Đang hoạt động", "Active")
+                              : shopRecord.status === "PENDING"
+                                ? tx("Chờ duyệt", "Pending approval")
+                                : shopRecord.status === "SUSPENDED"
+                                  ? tx("Đang tạm ngưng", "Suspended")
+                                  : shopRecord.status === "PENDING_DELETION"
+                                    ? tx("Đang chờ xóa", "Pending deletion")
+                                    : shopRecord.status === "DELETION_BLOCKED"
+                                      ? tx("Tạm chặn xóa", "Deletion blocked")
+                                      : tx("Đã xóa", "Deleted")}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+                            gap: 10,
+                            fontSize: 12.5,
+                          }}
+                        >
+                          <div>
+                            <div style={{ color: "#71717a" }}>
+                              {tx("Chủ sở hữu tài khoản", "Account owner")}
+                            </div>
+                            <div style={{ color: "#18181b", fontWeight: 500, marginTop: 2 }}>
+                              {userProfile?.fullName?.trim() ||
+                                userProfile?.email ||
+                                "—"}
+                            </div>
+                            {userProfile?.fullName?.trim() && userProfile?.email && (
+                              <div style={{ color: "#71717a", fontSize: 12 }}>
+                                {userProfile.email}
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div style={{ color: "#71717a" }}>
+                              {tx("Đánh giá & theo dõi", "Rating & followers")}
+                            </div>
+                            <div
+                              style={{
+                                color: "#18181b",
+                                fontWeight: 500,
+                                marginTop: 2,
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {(shopRecord.ratingCount ?? 0) > 0
+                                ? `${Number(shopRecord.ratingAvg ?? 0).toFixed(1).replace(".", ",")}/5 (${shopRecord.ratingCount} ${tx("đánh giá", "reviews")})`
+                                : tx("Chưa có đánh giá", "No reviews yet")}
+                            </div>
+                            <div
+                              style={{
+                                color: "#71717a",
+                                fontSize: 12,
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {shopRecord.followerCount ?? 0}{" "}
+                              {tx("người theo dõi", "followers")}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div style={{ color: "#71717a" }}>
+                              {tx("Mã gian hàng", "Shop ID")}
+                            </div>
+                            <div
+                              style={{
+                                color: "#18181b",
+                                fontWeight: 500,
+                                marginTop: 2,
+                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                fontSize: 12,
+                                wordBreak: "break-all",
+                              }}
+                            >
+                              {shopRecord.id}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div style={{ color: "#71717a" }}>
+                              {tx("Mốc thời gian", "Timestamps")}
+                            </div>
+                            <div
+                              style={{
+                                color: "#18181b",
+                                marginTop: 2,
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {tx("Tạo:", "Created:")}{" "}
+                              {formatDateTimeLocale(shopRecord.createdAt, locale)}
+                            </div>
+                            <div
+                              style={{
+                                color: "#71717a",
+                                fontSize: 12,
+                                fontVariantNumeric: "tabular-nums",
+                              }}
+                            >
+                              {tx("Xác minh:", "Verified:")}{" "}
+                              {shopRecord.verifiedAt
+                                ? formatDateTimeLocale(shopRecord.verifiedAt, locale)
+                                : tx("Chưa xác minh", "Not verified")}
+                            </div>
+                            {shopRecord.updatedAt && (
+                              <div
+                                style={{
+                                  color: "#71717a",
+                                  fontSize: 12,
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
+                              >
+                                {tx("Cập nhật:", "Updated:")}{" "}
+                                {formatDateTimeLocale(shopRecord.updatedAt, locale)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {shopPublicHref && (
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 8,
+                              paddingTop: 10,
+                              borderTop: "1px solid #e4e4e7",
+                              fontSize: 12.5,
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <span style={{ color: "#71717a" }}>
+                                {tx("Đường dẫn gian hàng:", "Storefront URL:")}{" "}
+                              </span>
+                              <Link
+                                href={shopPublicHref}
+                                style={{
+                                  color: "#18181b",
+                                  fontWeight: 600,
+                                  textDecoration: "underline",
+                                  wordBreak: "break-all",
+                                }}
+                                target="_blank"
+                              >
+                                {shopPublicHref}
+                              </Link>
+                            </div>
+                            <div style={{ display: "flex", gap: 8 }}>
+                              <button
+                                className="sc-btn-outline"
+                                onClick={() => {
+                                  const fullUrl =
+                                    typeof window !== "undefined"
+                                      ? `${window.location.origin}${shopPublicHref}`
+                                      : shopPublicHref;
+                                  if (navigator.clipboard?.writeText) {
+                                    void navigator.clipboard
+                                      .writeText(fullUrl)
+                                      .then(() =>
+                                        showToast(
+                                          tx(
+                                            "Đã sao chép đường dẫn gian hàng.",
+                                            "Shop link copied.",
+                                          ),
+                                        ),
+                                      );
+                                  }
+                                }}
+                                style={{ minHeight: 36, padding: "0 12px", fontSize: 12.5 }}
+                                type="button"
+                              >
+                                {tx("Sao chép link", "Copy link")}
+                              </button>
+                              <Link
+                                className="sc-btn-outline"
+                                href={shopPublicHref}
+                                style={{
+                                  minHeight: 36,
+                                  padding: "0 12px",
+                                  fontSize: 12.5,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  textDecoration: "none",
+                                }}
+                                target="_blank"
+                              >
+                                {tx("Mở trang shop", "Open shop")}
+                              </Link>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                      {/* Logo upload & preview */}
                       <div>
-                        <label className="sc-field-label" htmlFor="set-shop-name">
-                          {tx("Tên gian hàng", "Shop name")} <span style={{ color: "#e5482d" }}>*</span>
-                        </label>
+                        <div className="sc-field-label">
+                          {tx("Ảnh đại diện gian hàng (Logo)", "Shop logo")}
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 14,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 72,
+                              height: 72,
+                              borderRadius: 4,
+                              border: "1px solid #e4e4e7",
+                              background: "#f6f6f7",
+                              overflow: "hidden",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              flexShrink: 0,
+                              color: "#71717a",
+                              fontSize: 22,
+                              fontWeight: 600,
+                            }}
+                          >
+                            {settingsLogoUrl.trim() && !settingsLogoPreviewError ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                alt={settingsNameTrimmed || shopName}
+                                onError={() => setSettingsLogoPreviewError(true)}
+                                src={settingsLogoUrl.trim()}
+                                style={{
+                                  width: "100%",
+                                  height: "100%",
+                                  objectFit: "cover",
+                                }}
+                              />
+                            ) : (
+                              (settingsNameTrimmed || shopName)
+                                .charAt(0)
+                                .toUpperCase() || "S"
+                            )}
+                          </div>
+
+                          <div
+                            style={{
+                              flex: 1,
+                              minWidth: 220,
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 6,
+                            }}
+                          >
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              <label
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  minHeight: 44,
+                                  padding: "0 14px",
+                                  borderRadius: 4,
+                                  border: "1px solid #18181b",
+                                  background: "#ffffff",
+                                  color: "#18181b",
+                                  fontSize: 13,
+                                  fontWeight: 600,
+                                  cursor: uploadingShopLogo ? "wait" : "pointer",
+                                }}
+                              >
+                                {uploadingShopLogo
+                                  ? tx("Đang tải ảnh...", "Uploading...")
+                                  : tx("Tải ảnh từ máy", "Upload image")}
+                                <input
+                                  accept="image/*"
+                                  disabled={uploadingShopLogo}
+                                  onChange={(e) => void handleUploadShopLogoFile(e)}
+                                  style={{ display: "none" }}
+                                  type="file"
+                                />
+                              </label>
+                              {settingsLogoUrl.trim() && (
+                                <button
+                                  className="sc-btn-outline"
+                                  onClick={() => {
+                                    setSettingsLogoUrl("");
+                                    setSettingsLogoPreviewError(false);
+                                  }}
+                                  style={{ minHeight: 44, padding: "0 14px", fontSize: 13 }}
+                                  type="button"
+                                >
+                                  {tx("Xóa ảnh", "Remove")}
+                                </button>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 12, color: "#71717a" }}>
+                              {tx(
+                                "Hỗ trợ JPG, PNG, WebP. Nên dùng ảnh vuông tỉ lệ 1:1.",
+                                "Supports JPG, PNG, WebP. Square 1:1 image recommended.",
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <label className="sc-field-label" htmlFor="set-shop-name">
+                            {tx("Tên gian hàng", "Shop name")}{" "}
+                            <span style={{ color: "#e5482d" }}>*</span>
+                          </label>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              color: "#71717a",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {settingsName.length}/100
+                          </span>
+                        </div>
                         <input
+                          aria-invalid={settingsNameInvalid}
                           className="sc-input"
                           id="set-shop-name"
+                          maxLength={100}
                           onChange={(e) => setSettingsName(e.target.value)}
                           placeholder={tx("Nhập tên gian hàng", "Enter shop name")}
+                          style={{
+                            minHeight: 44,
+                            borderColor: settingsNameInvalid ? "#e5482d" : undefined,
+                          }}
                           type="text"
                           value={settingsName}
                         />
+                        {settingsNameInvalid && (
+                          <div role="alert" style={{ marginTop: 4, fontSize: 12.5, color: "#e5482d" }}>
+                            {tx("Tên gian hàng cần tối thiểu 3 ký tự.", "Shop name must be at least 3 characters.")}
+                          </div>
+                        )}
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns:
+                            "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                          gap: 12,
+                        }}
+                      >
                         <div>
                           <label className="sc-field-label" htmlFor="set-shop-phone">
                             {tx("Số điện thoại liên hệ kho", "Warehouse contact phone")}
                           </label>
                           <input
+                            aria-invalid={settingsPhoneInvalid}
                             className="sc-input"
                             id="set-shop-phone"
+                            inputMode="numeric"
+                            maxLength={11}
                             onChange={(e) => setSettingsPhone(e.target.value)}
                             placeholder={tx("Nhập số điện thoại 10 số", "Enter 10-digit phone number")}
+                            style={{
+                              minHeight: 44,
+                              fontVariantNumeric: "tabular-nums",
+                              borderColor: settingsPhoneInvalid ? "#e5482d" : undefined,
+                            }}
                             type="tel"
                             value={settingsPhone}
                           />
+                          {settingsPhoneInvalid && (
+                            <div role="alert" style={{ marginTop: 4, fontSize: 12.5, color: "#e5482d" }}>
+                              {tx("Số điện thoại cần từ 9 đến 11 chữ số.", "Phone number must be 9 to 11 digits.")}
+                            </div>
+                          )}
                         </div>
                         <div>
                           <label className="sc-field-label" htmlFor="set-shop-email">
                             {tx("Email vận hành", "Operations email")}
                           </label>
                           <input
+                            aria-invalid={settingsEmailInvalid}
                             className="sc-input"
                             id="set-shop-email"
                             onChange={(e) => setSettingsEmail(e.target.value)}
                             placeholder={tx("Nhập địa chỉ email", "Enter email address")}
+                            style={{
+                              minHeight: 44,
+                              borderColor: settingsEmailInvalid ? "#e5482d" : undefined,
+                            }}
                             type="email"
                             value={settingsEmail}
                           />
+                          {settingsEmailInvalid && (
+                            <div role="alert" style={{ marginTop: 4, fontSize: 12.5, color: "#e5482d" }}>
+                              {tx("Email chưa đúng định dạng. Ví dụ: shop@domain.vn.", "Invalid email format.")}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -5816,43 +6539,56 @@ export function SellerDashboardView({
                         <input
                           className="sc-input"
                           id="set-shop-address"
+                          maxLength={500}
                           onChange={(e) => setSettingsAddress(e.target.value)}
                           placeholder={tx(
                             "Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố",
                             "Street, ward, district, city/province",
                           )}
+                          style={{ minHeight: 44 }}
                           type="text"
                           value={settingsAddress}
                         />
+                        <div style={{ marginTop: 4, fontSize: 12, color: "#71717a" }}>
+                          {tx(
+                            "Dùng làm địa chỉ lấy hàng và hoàn trả mặc định cho đơn vị vận chuyển.",
+                            "Used as the default pickup and return address for shipping carriers.",
+                          )}
+                        </div>
                       </div>
 
                       <div>
-                        <label className="sc-field-label" htmlFor="set-shop-logo">
-                          {tx("URL ảnh đại diện gian hàng (Logo)", "Shop avatar URL (Logo)")}
-                        </label>
-                        <input
-                          className="sc-input"
-                          id="set-shop-logo"
-                          onChange={(e) => setSettingsLogoUrl(e.target.value)}
-                          placeholder="https://images.unsplash.com/..."
-                          type="url"
-                          value={settingsLogoUrl}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="sc-field-label" htmlFor="set-shop-desc">
-                          {tx("Giới thiệu gian hàng", "Shop description")}
-                        </label>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <label className="sc-field-label" htmlFor="set-shop-desc">
+                            {tx("Giới thiệu gian hàng", "Shop description")}
+                          </label>
+                          <span
+                            style={{
+                              fontSize: 12,
+                              color: "#71717a",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {settingsDesc.length}/2000
+                          </span>
+                        </div>
                         <textarea
                           className="sc-textarea"
                           id="set-shop-desc"
+                          maxLength={2000}
                           onChange={(e) => setSettingsDesc(e.target.value)}
                           placeholder={tx(
-                            "Mô tả ngắn gọn về ngành hàng và cam kết của shop...",
-                            "Briefly describe your products and shop commitments...",
+                            "Mô tả ngắn gọn về ngành hàng, nguồn gốc sản phẩm và cam kết của shop...",
+                            "Briefly describe your products, origin, and shop commitments...",
                           )}
-                          rows={3}
+                          rows={4}
                           value={settingsDesc}
                         />
                       </div>
@@ -6389,9 +7125,9 @@ export function SellerDashboardView({
                     err instanceof Error
                       ? err.message
                       : tx(
-                          "Không thể gửi đề xuất danh mục.",
-                          "Failed to submit category proposal.",
-                        ),
+                        "Không thể gửi đề xuất danh mục.",
+                        "Failed to submit category proposal.",
+                      ),
                   );
                 } finally {
                   setSubmittingCategoryRequest(false);

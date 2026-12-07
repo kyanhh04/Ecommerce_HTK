@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getStoredSession, setStoredSession } from "@/features/user/auth-client";
@@ -26,7 +26,15 @@ import {
   registerShop,
   type CategoryItem,
 } from "@/features/seller/seller-api";
-import { slugify } from "@/lib/format";
+import {
+  SELLER_POLICY_DOCUMENTS,
+  type SellerPolicyKey,
+} from "@/features/seller/seller-policies";
+import {
+  loadVietnamLocations,
+  VIETNAM_PROVINCES,
+  type VietnamProvinceNode,
+} from "@/features/shipping/shipping-client";
 import { translateCategoryName, useI18n } from "@/lib/i18n/client";
 import "@/styles/seller-register.css";
 
@@ -40,26 +48,96 @@ export default function SellerRegisterPage() {
 
   // Shop Brand Identity
   const [shopName, setShopName] = useState("");
-  const [shopUrl, setShopUrl] = useState("");
-  const [isSlugManuallyEdited, setIsSlugManuallyEdited] = useState(false);
   const [shopDesc, setShopDesc] = useState("");
 
   // Warehouse & Contact (defaults to current user info if logged in)
   const [managerName, setManagerName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [province, setProvince] = useState("Hà Nội");
-  const [district, setDistrict] = useState("Quận Cầu Giấy");
-  const [ward, setWard] = useState("Phường Dịch Vọng Hậu");
+  const [vnLocations, setVnLocations] = useState<VietnamProvinceNode[]>([]);
+  const [province, setProvince] = useState("");
+  const [district, setDistrict] = useState("");
+  const [ward, setWard] = useState("");
   const [detailAddress, setDetailAddress] = useState("");
 
   // Agreement & Status
   const [agreed, setAgreed] = useState(false);
+  const [activePolicyModal, setActivePolicyModal] =
+    useState<SellerPolicyKey | null>(null);
   const [isCheckingShop, setIsCheckingShop] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [registeredStatus, setRegisteredStatus] = useState<string>("PENDING");
   const [submitError, setSubmitError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void loadVietnamLocations().then((data) => {
+      if (active && data.length > 0) {
+        setVnLocations(data);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const provinceOptions = useMemo(
+    () =>
+      vnLocations.length > 0
+        ? vnLocations.map((p) => p.name)
+        : [...VIETNAM_PROVINCES],
+    [vnLocations],
+  );
+
+  const selectedProvinceNode = useMemo(() => {
+    const target = province.trim().toLowerCase();
+    if (!target) return null;
+    return (
+      vnLocations.find((p) => p.name.toLowerCase() === target) ??
+      vnLocations.find(
+        (p) =>
+          p.name.toLowerCase().includes(target) ||
+          target.includes(p.name.toLowerCase()),
+      ) ??
+      null
+    );
+  }, [vnLocations, province]);
+
+  const districtOptions = useMemo(
+    () => selectedProvinceNode?.districts ?? [],
+    [selectedProvinceNode],
+  );
+
+  const selectedDistrictNode = useMemo(() => {
+    const target = district.trim().toLowerCase();
+    if (!target) return null;
+    return (
+      districtOptions.find((d) => d.name.toLowerCase() === target) ??
+      districtOptions.find(
+        (d) =>
+          d.name.toLowerCase().includes(target) ||
+          target.includes(d.name.toLowerCase()),
+      ) ??
+      null
+    );
+  }, [districtOptions, district]);
+
+  const wardOptions = useMemo(
+    () => selectedDistrictNode?.wards ?? [],
+    [selectedDistrictNode],
+  );
+
+  useEffect(() => {
+    if (!activePolicyModal) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setActivePolicyModal(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activePolicyModal]);
 
   // Load user session & check if already a shop owner
   useEffect(() => {
@@ -113,22 +191,9 @@ export default function SellerRegisterPage() {
     };
   }, [router]);
 
-  // Handle auto-slug when typing shop name
-  const handleShopNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setShopName(val);
-    if (!isSlugManuallyEdited) {
-      setShopUrl(slugify(val));
-    }
-  };
-
-  const handleSlugChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setIsSlugManuallyEdited(true);
-    setShopUrl(slugify(e.target.value));
-  };
-
-  // Validate URL slug format: letters, numbers and hyphens (min 3 chars)
-  const isUrlInvalid = shopUrl.length > 0 && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(shopUrl);
+  const trimmedEmail = email.trim();
+  const isEmailInvalid =
+    trimmedEmail.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,11 +218,11 @@ export default function SellerRegisterPage() {
       return;
     }
 
-    if (!shopUrl.trim() || shopUrl.length < 3 || isUrlInvalid) {
+    if (!trimmedEmail || isEmailInvalid) {
       setSubmitError(
         tx(
-          "Định dạng Shop URL chưa hợp lệ. Vui lòng chỉ dùng chữ thường không dấu, số và dấu gạch ngang (tối thiểu 3 ký tự).",
-          "Invalid Shop URL format. Use lowercase letters, digits, and hyphens only (min. 3 characters).",
+          "Email liên hệ gian hàng chưa hợp lệ. Ví dụ: shop@domain.vn.",
+          "Please enter a valid shop contact email (e.g. shop@domain.com).",
         ),
       );
       return;
@@ -178,6 +243,16 @@ export default function SellerRegisterPage() {
         tx(
           "Vui lòng nhập số điện thoại liên hệ nhận hàng.",
           "Please enter a contact phone number for pickup.",
+        ),
+      );
+      return;
+    }
+
+    if (!province || !district || !ward) {
+      setSubmitError(
+        tx(
+          "Vui lòng chọn đầy đủ Tỉnh / Thành phố, Quận / Huyện và Phường / Xã.",
+          "Please select Province / City, District, and Ward.",
         ),
       );
       return;
@@ -212,7 +287,6 @@ export default function SellerRegisterPage() {
 
       const shop = await registerShop({
         name: shopName.trim(),
-        slug: shopUrl.trim(),
         description:
           shopDesc.trim() ||
           (selectedCategory
@@ -222,7 +296,7 @@ export default function SellerRegisterPage() {
             )
             : undefined),
         phone: phone.trim(),
-        email: email.trim() || session.user.email,
+        email: trimmedEmail || session.user.email,
         address: fullAddress,
       });
 
@@ -426,8 +500,8 @@ export default function SellerRegisterPage() {
               </h2>
               <p className="seller-reg-card-subtitle">
                 {tx(
-                  "Tên shop và mã đường dẫn sẽ xuất hiện trên bưu phẩm và trang tìm kiếm",
-                  "Your shop name and handle will appear on parcels and search results",
+                  "Tên gian hàng và email liên hệ dùng để hiển thị công khai và nhận thông báo đơn hàng",
+                  "Your shop name and contact email are used for your storefront and order notifications",
                 )}
               </p>
             </div>
@@ -448,7 +522,7 @@ export default function SellerRegisterPage() {
               id="shopName"
               className="seller-reg-input"
               maxLength={100}
-              onChange={handleShopNameChange}
+              onChange={(e) => setShopName(e.target.value)}
               placeholder={tx(
                 "Ví dụ: Gốm Sứ Bát Tràng Mộc Miên",
                 "e.g. Moc Mien Bat Trang Ceramics",
@@ -465,87 +539,41 @@ export default function SellerRegisterPage() {
             </span>
           </div>
 
-          {/* Field: Shop URL */}
+          {/* Field: Shop Contact Email */}
           <div className="seller-reg-field">
             <div className="seller-reg-label-row">
-              <label className="seller-reg-label" htmlFor="shopUrl">
-                {tx(
-                  "Mã định danh kinh doanh / Tên đường dẫn rút gọn (Shop URL)",
-                  "Shop handle / short URL slug (Shop URL)",
-                )}{" "}
+              <label className="seller-reg-label" htmlFor="shopEmail">
+                {tx("Email liên hệ gian hàng", "Shop contact email")}{" "}
                 <span className="req">*</span>
               </label>
-              {isUrlInvalid && (
-                <span className="seller-reg-url-invalid-text">
-                  {tx("Chứa ký tự không hợp lệ", "Invalid characters")}
-                </span>
-              )}
             </div>
-            <div
-              className={`seller-reg-url-container ${isUrlInvalid ? "is-invalid" : ""
-                }`}
-            >
-              <span className="seller-reg-url-prefix">/shops/</span>
-              <input
-                id="shopUrl"
-                className={`seller-reg-url-input ${isUrlInvalid ? "is-invalid" : ""
-                  }`}
-                onChange={handleSlugChange}
-                placeholder="gom-su-moc-mien"
-                required
-                type="text"
-                value={shopUrl}
-              />
-              {isUrlInvalid && (
-                <div
-                  className="seller-reg-url-error-icon"
-                  title={tx("Ký tự không hợp lệ", "Invalid characters")}
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="12" y1="8" x2="12" y2="12" />
-                    <line x1="12" y1="16" x2="12.01" y2="16" />
-                  </svg>
-                </div>
+            <input
+              aria-invalid={isEmailInvalid}
+              autoComplete="email"
+              className={`seller-reg-input ${isEmailInvalid ? "is-invalid" : ""}`}
+              id="shopEmail"
+              maxLength={120}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder={tx(
+                "Ví dụ: cskh@gomsumocmien.vn",
+                "e.g. support@mocmienceramics.com",
               )}
-            </div>
-            {isUrlInvalid ? (
-              <div className="seller-reg-error-msg">
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="8" x2="12" y2="12" />
-                  <line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-                <span>
-                  {tx(
-                    "Định dạng chưa hợp lệ: Chỉ gồm chữ thường không dấu, số và dấu gạch ngang (tối thiểu 3 ký tự).",
-                    "Invalid format: lowercase letters, numbers, and hyphens only (min. 3 characters).",
-                  )}
-                </span>
+              required
+              type="email"
+              value={email}
+            />
+            {isEmailInvalid ? (
+              <div className="seller-reg-error-msg" role="alert">
+                {tx(
+                  "Email chưa đúng định dạng. Ví dụ: shop@domain.vn.",
+                  "Invalid email format. Example: shop@domain.com.",
+                )}
               </div>
             ) : (
               <span className="seller-reg-hint">
                 {tx(
-                  "Đường dẫn truy cập trang gian hàng của bạn. Tự động tạo theo tên shop.",
-                  "Your storefront link, auto-generated from your shop name.",
+                  "Dùng để nhận thông báo đơn hàng, đối soát và hỗ trợ khách hàng. Mặc định điền sẵn theo tài khoản của bạn.",
+                  "Used for order alerts, payout statements, and customer support. Pre-filled from your account.",
                 )}
               </span>
             )}
@@ -725,17 +753,22 @@ export default function SellerRegisterPage() {
                 <select
                   id="province"
                   className="seller-reg-select"
-                  onChange={(e) => setProvince(e.target.value)}
+                  onChange={(e) => {
+                    setProvince(e.target.value);
+                    setDistrict("");
+                    setWard("");
+                  }}
+                  required
                   value={province}
                 >
-                  <option value="Hà Nội">{tx("Hà Nội", "Hanoi")}</option>
-                  <option value="TP. Hồ Chí Minh">
-                    {tx("TP. Hồ Chí Minh", "Ho Chi Minh City")}
+                  <option value="">
+                    {tx("-- Chọn Tỉnh / Thành phố --", "-- Select Province / City --")}
                   </option>
-                  <option value="Đà Nẵng">{tx("Đà Nẵng", "Da Nang")}</option>
-                  <option value="Lâm Đồng">{tx("Lâm Đồng", "Lam Dong")}</option>
-                  <option value="Cần Thơ">{tx("Cần Thơ", "Can Tho")}</option>
-                  <option value="Hải Phòng">{tx("Hải Phòng", "Hai Phong")}</option>
+                  {provinceOptions.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
                 </select>
                 <span className="seller-reg-select-arrow">
                   <svg
@@ -765,23 +798,24 @@ export default function SellerRegisterPage() {
                 <select
                   id="district"
                   className="seller-reg-select"
-                  onChange={(e) => setDistrict(e.target.value)}
+                  disabled={!province || districtOptions.length === 0}
+                  onChange={(e) => {
+                    setDistrict(e.target.value);
+                    setWard("");
+                  }}
+                  required
                   value={district}
                 >
-                  <option value="Quận Cầu Giấy">
-                    {tx("Quận Cầu Giấy", "Cau Giay District")}
+                  <option value="">
+                    {!province
+                      ? tx("Chọn Tỉnh/TP trước", "Select Province first")
+                      : tx("-- Chọn Quận / Huyện --", "-- Select District --")}
                   </option>
-                  <option value="Quận Đống Đa">
-                    {tx("Quận Đống Đa", "Dong Da District")}
-                  </option>
-                  <option value="Quận Ba Đình">
-                    {tx("Quận Ba Đình", "Ba Dinh District")}
-                  </option>
-                  <option value="Quận 1">{tx("Quận 1", "District 1")}</option>
-                  <option value="Quận 3">{tx("Quận 3", "District 3")}</option>
-                  <option value="TP. Đà Lạt">
-                    {tx("TP. Đà Lạt", "Da Lat City")}
-                  </option>
+                  {districtOptions.map((item) => (
+                    <option key={item.name} value={item.name}>
+                      {item.name}
+                    </option>
+                  ))}
                 </select>
                 <span className="seller-reg-select-arrow">
                   <svg
@@ -810,20 +844,21 @@ export default function SellerRegisterPage() {
                 <select
                   id="ward"
                   className="seller-reg-select"
+                  disabled={!district || wardOptions.length === 0}
                   onChange={(e) => setWard(e.target.value)}
+                  required
                   value={ward}
                 >
-                  <option value="Phường Dịch Vọng Hậu">
-                    {tx("Phường Dịch Vọng Hậu", "Dich Vong Hau Ward")}
+                  <option value="">
+                    {!district
+                      ? tx("Chọn Quận/Huyện trước", "Select District first")
+                      : tx("-- Chọn Phường / Xã --", "-- Select Ward --")}
                   </option>
-                  <option value="Phường Láng Hạ">
-                    {tx("Phường Láng Hạ", "Lang Ha Ward")}
-                  </option>
-                  <option value="Phường Bến Nghé">
-                    {tx("Phường Bến Nghé", "Ben Nghe Ward")}
-                  </option>
-                  <option value="Phường 1">{tx("Phường 1", "Ward 1")}</option>
-                  <option value="Phường 3">{tx("Phường 3", "Ward 3")}</option>
+                  {wardOptions.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
                 </select>
                 <span className="seller-reg-select-arrow">
                   <svg
@@ -864,33 +899,6 @@ export default function SellerRegisterPage() {
               value={detailAddress}
             />
           </div>
-
-          {/* Carrier info callout */}
-          <div className="seller-reg-info-callout">
-            <div className="seller-reg-info-icon">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-            </div>
-            <p className="seller-reg-info-text">
-              <strong>{tx("Ghi chú điều phối:", "Dispatch note:")}</strong>{" "}
-              {tx(
-                "Đối tác vận chuyển sẽ trực tiếp đến địa chỉ này để nhận kiện hàng và cập nhật hành trình chuyển phát.",
-                "Our shipping partner will pick up parcels directly at this address and update tracking milestones.",
-              )}
-            </p>
-          </div>
         </div>
 
         {/* Bottom Agreement Bar */}
@@ -908,16 +916,24 @@ export default function SellerRegisterPage() {
             )}{" "}
             <Link
               className="seller-reg-agreement-link"
-              href="/policy"
-              onClick={(e) => e.stopPropagation()}
+              href="/policy?doc=operating-rules"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setActivePolicyModal("operating-rules");
+              }}
             >
               {tx("Quy chế hoạt động sàn", "Marketplace Operating Rules")}
             </Link>{" "}
             &amp;{" "}
             <Link
               className="seller-reg-agreement-link"
-              href="/policy"
-              onClick={(e) => e.stopPropagation()}
+              href="/policy?doc=packaging-standards"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setActivePolicyModal("packaging-standards");
+              }}
             >
               {tx(
                 "Tiêu chuẩn đóng gói kiểm hàng",
@@ -976,6 +992,118 @@ export default function SellerRegisterPage() {
           </button>
         </div>
       </form>
+
+      {activePolicyModal && (
+        <div
+          aria-modal="true"
+          className="seller-policy-modal-backdrop"
+          onClick={() => setActivePolicyModal(null)}
+          role="dialog"
+        >
+          {(() => {
+            const doc = SELLER_POLICY_DOCUMENTS[activePolicyModal];
+            const lang = locale === "en" ? "en" : "vi";
+            return (
+              <div
+                className="seller-policy-modal"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="seller-policy-modal-top">
+                  <div className="seller-policy-tabs" role="tablist">
+                    <button
+                      aria-selected={activePolicyModal === "operating-rules"}
+                      className={`seller-policy-tab ${activePolicyModal === "operating-rules" ? "is-active" : ""}`}
+                      onClick={() => setActivePolicyModal("operating-rules")}
+                      role="tab"
+                      type="button"
+                    >
+                      {tx("Quy chế hoạt động sàn", "Marketplace Operating Rules")}
+                    </button>
+                    <button
+                      aria-selected={activePolicyModal === "packaging-standards"}
+                      className={`seller-policy-tab ${activePolicyModal === "packaging-standards" ? "is-active" : ""}`}
+                      onClick={() => setActivePolicyModal("packaging-standards")}
+                      role="tab"
+                      type="button"
+                    >
+                      {tx(
+                        "Tiêu chuẩn đóng gói kiểm hàng",
+                        "Packaging & Inspection Standards",
+                      )}
+                    </button>
+                  </div>
+                  <button
+                    aria-label={tx("Đóng", "Close")}
+                    className="seller-policy-modal-close"
+                    onClick={() => setActivePolicyModal(null)}
+                    type="button"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="seller-policy-modal-body">
+                  <header className="seller-policy-header">
+                    <span className="seller-policy-badge">
+                      {doc.updatedAt[lang]}
+                    </span>
+                    <h2 className="seller-policy-title">{doc.title[lang]}</h2>
+                    <p className="seller-policy-subtitle">
+                      {doc.subtitle[lang]}
+                    </p>
+                  </header>
+
+                  <div className="seller-policy-sections">
+                    {doc.sections.map((section) => (
+                      <section
+                        className="seller-policy-section"
+                        key={section.heading.vi}
+                      >
+                        <h3>{section.heading[lang]}</h3>
+                        <ul>
+                          {section.points.map((point) => (
+                            <li key={point.vi}>{point[lang]}</li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="seller-policy-modal-footer">
+                  <Link
+                    className="seller-policy-external-link"
+                    href={`/policy?doc=${activePolicyModal}`}
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    {tx("Mở ở tab mới ↗", "Open in new tab ↗")}
+                  </Link>
+                  <div className="seller-policy-modal-actions">
+                    <button
+                      className="seller-reg-btn-cancel"
+                      onClick={() => setActivePolicyModal(null)}
+                      type="button"
+                    >
+                      {tx("Đóng", "Close")}
+                    </button>
+                    <button
+                      className="seller-reg-btn-submit"
+                      onClick={() => {
+                        setAgreed(true);
+                        setActivePolicyModal(null);
+                      }}
+                      type="button"
+                    >
+                      {tx("Tôi đã đọc và đồng ý", "I have read and agree")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 }

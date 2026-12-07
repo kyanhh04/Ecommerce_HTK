@@ -63,6 +63,29 @@ const SUGGESTIONS_EN = [
   "Seller shipment booking & COD settlement",
 ];
 
+const FAB_POS_STORAGE_KEY = "htk_ai_chat_fab_pos";
+const DRAG_THRESHOLD_PX = 5;
+const VIEWPORT_MARGIN_PX = 8;
+
+interface WidgetPosition {
+  left: number;
+  top: number;
+}
+
+function clampPosition(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): WidgetPosition {
+  const maxLeft = Math.max(VIEWPORT_MARGIN_PX, window.innerWidth - width - VIEWPORT_MARGIN_PX);
+  const maxTop = Math.max(VIEWPORT_MARGIN_PX, window.innerHeight - height - VIEWPORT_MARGIN_PX);
+  return {
+    left: Math.min(Math.max(VIEWPORT_MARGIN_PX, left), maxLeft),
+    top: Math.min(Math.max(VIEWPORT_MARGIN_PX, top), maxTop),
+  };
+}
+
 function formatHistoryDate(iso: string, locale: "vi" | "en"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -99,6 +122,90 @@ export function ChatbotWidget() {
 
   const streamRef = useRef<HTMLDivElement>(null);
   const turnSeqRef = useRef(0);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+
+  const [fabPos, setFabPos] = useState<WidgetPosition | null>(null);
+  const [panelPos, setPanelPos] = useState<WidgetPosition | null>(null);
+  const [isDraggingFab, setIsDraggingFab] = useState(false);
+  const [isDraggingPanel, setIsDraggingPanel] = useState(false);
+
+  const fabDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+    moved: boolean;
+    lastPos: WidgetPosition;
+  } | null>(null);
+  const panelDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const suppressFabClickRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Partial<WidgetPosition>;
+        if (
+          typeof parsed.left === "number" &&
+          Number.isFinite(parsed.left) &&
+          typeof parsed.top === "number" &&
+          Number.isFinite(parsed.top)
+        ) {
+          const rect = fabRef.current?.getBoundingClientRect();
+          const width = rect?.width || 136;
+          const height = rect?.height || 46;
+          setFabPos(clampPosition(parsed.left, parsed.top, width, height));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => {
+      setFabPos((prev) => {
+        if (!prev) return prev;
+        const rect = fabRef.current?.getBoundingClientRect();
+        return clampPosition(
+          prev.left,
+          prev.top,
+          rect?.width || 136,
+          rect?.height || 46,
+        );
+      });
+      setPanelPos((prev) => {
+        if (!prev) return prev;
+        const rect = panelRef.current?.getBoundingClientRect();
+        return clampPosition(
+          prev.left,
+          prev.top,
+          rect?.width || 380,
+          rect?.height || 540,
+        );
+      });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,6 +217,145 @@ export function ChatbotWidget() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen]);
+
+  const computePanelPosNearFab = useCallback((anchor: WidgetPosition): WidgetPosition => {
+    const fabRect = fabRef.current?.getBoundingClientRect();
+    const fabWidth = fabRect?.width || 136;
+    const fabHeight = fabRect?.height || 46;
+    const panelWidth = Math.min(380, window.innerWidth - VIEWPORT_MARGIN_PX * 2);
+    const panelHeight = Math.min(540, window.innerHeight - 110);
+    const openAbove = anchor.top + fabHeight / 2 > window.innerHeight / 2;
+    const desiredLeft = anchor.left + fabWidth - panelWidth;
+    const desiredTop = openAbove
+      ? anchor.top - panelHeight - 10
+      : anchor.top + fabHeight + 10;
+    return clampPosition(desiredLeft, desiredTop, panelWidth, panelHeight);
+  }, []);
+
+  const handleFabPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const el = fabRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    fabDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+      lastPos: { left: rect.left, top: rect.top },
+    };
+    el.setPointerCapture(event.pointerId);
+  };
+
+  const handleFabPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = fabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
+      drag.moved = true;
+      setIsDraggingFab(true);
+    }
+    if (!drag.moved) return;
+    const nextPos = clampPosition(
+      drag.origLeft + dx,
+      drag.origTop + dy,
+      drag.width,
+      drag.height,
+    );
+    drag.lastPos = nextPos;
+    setFabPos(nextPos);
+  };
+
+  const finishFabDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = fabDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (drag.moved) {
+      suppressFabClickRef.current = true;
+      setIsDraggingFab(false);
+      try {
+        window.localStorage.setItem(
+          FAB_POS_STORAGE_KEY,
+          JSON.stringify(drag.lastPos),
+        );
+      } catch {
+        // ignore storage errors
+      }
+      if (isOpen) {
+        setPanelPos(computePanelPosNearFab(drag.lastPos));
+      }
+    }
+    fabDragRef.current = null;
+  };
+
+  const handleFabClick = () => {
+    if (suppressFabClickRef.current) {
+      suppressFabClickRef.current = false;
+      return;
+    }
+    setIsOpen((prev) => {
+      const nextOpen = !prev;
+      if (nextOpen && fabPos) {
+        setPanelPos(computePanelPosNearFab(fabPos));
+      }
+      return nextOpen;
+    });
+  };
+
+  const handlePanelHeadPointerDown = (
+    event: React.PointerEvent<HTMLElement>,
+  ) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("button, a, input")) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    panelDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    setIsDraggingPanel(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handlePanelHeadPointerMove = (
+    event: React.PointerEvent<HTMLElement>,
+  ) => {
+    const drag = panelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    setPanelPos(
+      clampPosition(
+        drag.origLeft + dx,
+        drag.origTop + dy,
+        drag.width,
+        drag.height,
+      ),
+    );
+  };
+
+  const finishPanelDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = panelDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panelDragRef.current = null;
+    setIsDraggingPanel(false);
+  };
 
   const loadHistory = useCallback(async () => {
     if (!hasChatbotAuthSession()) {
@@ -357,9 +603,27 @@ export function ChatbotWidget() {
       {isOpen && (
         <section
           aria-label={tx("Trợ lý mua sắm AI", "AI Shopping Assistant")}
-          className="ai-chat-panel"
+          className={`ai-chat-panel ${isDraggingPanel ? "is-dragging" : ""}`}
+          ref={panelRef}
+          style={
+            panelPos
+              ? {
+                  left: panelPos.left,
+                  top: panelPos.top,
+                  right: "auto",
+                  bottom: "auto",
+                }
+              : undefined
+          }
         >
-          <header className="ai-chat-head">
+          <header
+            className="ai-chat-head"
+            onPointerCancel={finishPanelDrag}
+            onPointerDown={handlePanelHeadPointerDown}
+            onPointerMove={handlePanelHeadPointerMove}
+            onPointerUp={finishPanelDrag}
+            title={tx("Giữ và kéo để di chuyển", "Drag to move")}
+          >
             <div>
               <div className="ai-chat-head-title">
                 {tx("Trợ lý AI · HTK", "HTK AI Assistant")}
@@ -650,8 +914,24 @@ export function ChatbotWidget() {
       <button
         aria-expanded={isOpen}
         aria-label={tx("Mở trợ lý AI", "Open AI assistant")}
-        className="ai-chat-fab"
-        onClick={() => setIsOpen((prev) => !prev)}
+        className={`ai-chat-fab ${isDraggingFab ? "is-dragging" : ""}`}
+        onClick={handleFabClick}
+        onPointerCancel={finishFabDrag}
+        onPointerDown={handleFabPointerDown}
+        onPointerMove={handleFabPointerMove}
+        onPointerUp={finishFabDrag}
+        ref={fabRef}
+        style={
+          fabPos
+            ? {
+                left: fabPos.left,
+                top: fabPos.top,
+                right: "auto",
+                bottom: "auto",
+              }
+            : undefined
+        }
+        title={tx("Nhấn để mở hoặc giữ kéo để di chuyển", "Click to open or drag to move")}
         type="button"
       >
         <svg

@@ -42,7 +42,7 @@ export interface ShopDetail {
 
 export interface RegisterShopInput {
   name: string;
-  slug: string;
+  slug?: string;
   description?: string;
   phone?: string;
   email?: string;

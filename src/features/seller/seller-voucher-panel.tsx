@@ -92,6 +92,7 @@ export function SellerVoucherPanel({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [editingVoucher, setEditingVoucher] = useState<VoucherRecord | null>(
     null,
   );
@@ -140,9 +141,25 @@ export function SellerVoucherPanel({
   }, [showToast, tx]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadVouchers();
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadVouchers();
+    });
+    return () => {
+      active = false;
+    };
   }, [loadVouchers]);
+
+  useEffect(() => {
+    if (!voucherModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !saving) {
+        setVoucherModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [voucherModalOpen, saving]);
 
   const activeCount = useMemo(
     () =>
@@ -173,6 +190,17 @@ export function SellerVoucherPanel({
     );
   };
 
+  const openCreateModal = () => {
+    resetForm();
+    setVoucherModalOpen(true);
+  };
+
+  const closeVoucherModal = () => {
+    if (saving) return;
+    setVoucherModalOpen(false);
+    resetForm();
+  };
+
   const handleEditDraft = (v: VoucherRecord) => {
     setEditingVoucher(v);
     setCode(v.code);
@@ -188,7 +216,7 @@ export function SellerVoucherPanel({
     setPerUserLimit(String(v.perUserLimit));
     setStartsAt(toLocalDateTimeInput(new Date(v.startsAt)));
     setEndsAt(toLocalDateTimeInput(new Date(v.endsAt)));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setVoucherModalOpen(true);
   };
 
   const handleSubmitVoucher = async (e: React.FormEvent) => {
@@ -294,6 +322,7 @@ export function SellerVoucherPanel({
         );
       }
       resetForm();
+      setVoucherModalOpen(false);
       await loadVouchers();
     } catch (err) {
       showToast(
@@ -453,287 +482,341 @@ export function SellerVoucherPanel({
         </div>
       </div>
 
-      {/* Form tạo / sửa Shop Voucher */}
-      <form className="sc-card" onSubmit={(e) => void handleSubmitVoucher(e)}>
+      {/* Popup tạo / sửa Shop Voucher */}
+      {voucherModalOpen && (
         <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
+          aria-modal="true"
+          className="sc-voucher-modal-backdrop"
+          onClick={closeVoucherModal}
+          role="dialog"
         >
-          <div style={{ fontSize: 15, fontWeight: 600 }}>
-            {editingVoucher
-              ? tx(
-                  `Chỉnh sửa Voucher Nháp: ${editingVoucher.code}`,
-                  `Edit Draft Voucher: ${editingVoucher.code}`,
-                )
-              : tx("Tạo Mã Giảm Giá Mới Của Shop", "Create New Shop Voucher")}
-          </div>
-          {editingVoucher && (
-            <button
-              className="sc-btn-outline"
-              onClick={resetForm}
-              style={{ fontSize: 12, padding: "4px 10px" }}
-              type="button"
-            >
-              {tx("Hủy sửa", "Cancel edit")}
-            </button>
-          )}
-        </div>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-            gap: 12,
-          }}
-        >
-          <div>
-            <label className="sc-field-label" htmlFor="sv-code">
-              {tx("Mã Voucher *", "Voucher Code *")}
-            </label>
-            <input
-              className="sc-input"
-              disabled={Boolean(editingVoucher)}
-              id="sv-code"
-              maxLength={32}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder={tx("VD: SHOPGIAM20K", "e.g. SHOPOFF20K")}
-              required
-              value={code}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-title">
-              {tx("Tên chương trình *", "Campaign title *")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-title"
-              maxLength={200}
-              onChange={(e) => setTitleVi(e.target.value)}
-              placeholder={tx(
-                "VD: Giảm 20.000₫ đơn từ 100K",
-                "e.g. 20,000₫ off orders from 100K",
-              )}
-              required
-              value={titleVi}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-scope">
-              {tx("Hình thức phát *", "Distribution scope *")}
-            </label>
-            <select
-              className="sc-input"
-              id="sv-scope"
-              onChange={(e) =>
-                setDistributionScope(e.target.value as VoucherDistributionScope)
-              }
-              value={distributionScope}
-            >
-              <option value="PUBLIC">
-                {tx("Công khai (Hiện trên trang Shop)", "Public (Shown on Shop page)")}
-              </option>
-              <option value="TARGETED">
-                {tx(
-                  "Phát đích danh (Chỉ khách được Shop tặng)",
-                  "Targeted (Shop-granted customers only)",
-                )}
-              </option>
-              <option value="CODE_ONLY">
-                {tx("Ẩn trên Shop (Khách tự nhập mã)", "Hidden on Shop (Code entry only)")}
-              </option>
-            </select>
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-type">
-              {tx("Loại giảm giá *", "Discount type *")}
-            </label>
-            <select
-              className="sc-input"
-              id="sv-type"
-              onChange={(e) =>
-                setType(e.target.value as "FIXED" | "PERCENT")
-              }
-              value={type}
-            >
-              <option value="FIXED">
-                {tx("Giảm tiền trực tiếp (₫)", "Fixed amount (₫)")}
-              </option>
-              <option value="PERCENT">
-                {tx("Giảm theo phần trăm (%)", "Percentage (%)")}
-              </option>
-            </select>
-          </div>
-
-          {type === "FIXED" ? (
-            <div>
-              <label className="sc-field-label" htmlFor="sv-amount">
-                {tx("Số tiền giảm (₫) *", "Discount amount (₫) *")}
-              </label>
-              <input
-                className="sc-input"
-                id="sv-amount"
-                min={1000}
-                onChange={(e) => setAmountVnd(e.target.value)}
-                required
-                step={1000}
-                type="number"
-                value={amountVnd}
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label className="sc-field-label" htmlFor="sv-pct">
-                  {tx("Phần trăm giảm (1–100%) *", "Discount percent (1–100%) *")}
-                </label>
-                <input
-                  className="sc-input"
-                  id="sv-pct"
-                  max={100}
-                  min={1}
-                  onChange={(e) => setPercentage(e.target.value)}
-                  required
-                  type="number"
-                  value={percentage}
-                />
-              </div>
-              <div>
-                <label className="sc-field-label" htmlFor="sv-cap">
-                  {tx("Giảm tối đa (₫) *", "Max discount cap (₫) *")}
-                </label>
-                <input
-                  className="sc-input"
-                  id="sv-cap"
-                  min={1000}
-                  onChange={(e) => setMaxDiscountVnd(e.target.value)}
-                  required
-                  step={1000}
-                  type="number"
-                  value={maxDiscountVnd}
-                />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-min">
-              {tx("Đơn tối thiểu (₫)", "Min. order spend (₫)")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-min"
-              min={0}
-              onChange={(e) => setMinSpendVnd(e.target.value)}
-              step={1000}
-              type="number"
-              value={minSpendVnd}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-total">
-              {tx("Tổng số lượt dùng *", "Total usage limit *")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-total"
-              max={1000000}
-              min={1}
-              onChange={(e) => setTotalLimit(e.target.value)}
-              required
-              type="number"
-              value={totalLimit}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-per-user">
-              {tx("Tối đa / khách hàng *", "Max per customer *")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-per-user"
-              max={1000}
-              min={1}
-              onChange={(e) => setPerUserLimit(e.target.value)}
-              required
-              type="number"
-              value={perUserLimit}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-start">
-              {tx("Bắt đầu hiệu lực *", "Valid from *")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-start"
-              onChange={(e) => setStartsAt(e.target.value)}
-              required
-              type="datetime-local"
-              value={startsAt}
-            />
-          </div>
-
-          <div>
-            <label className="sc-field-label" htmlFor="sv-end">
-              {tx("Kết thúc hiệu lực *", "Valid until *")}
-            </label>
-            <input
-              className="sc-input"
-              id="sv-end"
-              onChange={(e) => setEndsAt(e.target.value)}
-              required
-              type="datetime-local"
-              value={endsAt}
-            />
-          </div>
-        </div>
-
-        <div
-          style={{
-            marginTop: 12,
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          <input
-            aria-label={tx("Mô tả điều kiện", "Condition description")}
-            className="sc-input"
-            maxLength={500}
-            onChange={(e) => setDescriptionVi(e.target.value)}
-            placeholder={tx(
-              "Mô tả thêm về điều kiện áp dụng (tùy chọn)",
-              "Optional notes about voucher eligibility conditions",
-            )}
-            style={{ flex: 1, minWidth: 240 }}
-            value={descriptionVi}
-          />
-          <button
-            className="sc-btn-primary"
-            disabled={saving}
-            style={{ height: 38, padding: "0 18px" }}
-            type="submit"
+          <form
+            className="sc-voucher-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleSubmitVoucher(e)}
           >
-            {saving
-              ? tx("Đang lưu...", "Saving...")
-              : editingVoucher
-                ? tx("Cập nhật Nháp", "Update Draft")
-                : tx("Tạo Voucher", "Create Voucher")}
-          </button>
+            <div className="sc-voucher-modal-header">
+              <div>
+                <h2 className="sc-voucher-modal-title">
+                  {editingVoucher
+                    ? tx(
+                        `Chỉnh sửa Voucher Nháp: ${editingVoucher.code}`,
+                        `Edit Draft Voucher: ${editingVoucher.code}`,
+                      )
+                    : tx("Tạo Mã Giảm Giá Mới Của Shop", "Create New Shop Voucher")}
+                </h2>
+                <p className="sc-voucher-modal-subtitle">
+                  {tx(
+                    "Thiết lập mã ưu đãi, điều kiện đơn hàng và thời gian áp dụng.",
+                    "Configure discount value, order conditions, and validity window.",
+                  )}
+                </p>
+              </div>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                className="sc-voucher-modal-close"
+                disabled={saving}
+                onClick={closeVoucherModal}
+                type="button"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="sc-voucher-modal-body">
+              {/* Nhóm 1: Thông tin cơ bản */}
+              <div className="sc-voucher-form-section">
+                <div className="sc-voucher-section-title">
+                  {tx("1. Thông tin cơ bản", "1. Basic Information")}
+                </div>
+                <div className="sc-voucher-grid-code-title">
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-code">
+                      {tx("Mã Voucher *", "Voucher Code *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      disabled={Boolean(editingVoucher)}
+                      id="sv-code"
+                      maxLength={32}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      placeholder={tx("VD: SHOPGIAM20K", "e.g. SHOPOFF20K")}
+                      required
+                      style={{ fontFamily: "monospace", letterSpacing: "0.03em" }}
+                      value={code}
+                    />
+                  </div>
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-title">
+                      {tx("Tên chương trình *", "Campaign title *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-title"
+                      maxLength={200}
+                      onChange={(e) => setTitleVi(e.target.value)}
+                      placeholder={tx(
+                        "VD: Giảm 20.000₫ cho đơn từ 100K",
+                        "e.g. 20,000₫ off orders from 100K",
+                      )}
+                      required
+                      value={titleVi}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="sc-field-label" htmlFor="sv-scope">
+                    {tx("Hình thức phát *", "Distribution scope *")}
+                  </label>
+                  <select
+                    className="sc-input"
+                    id="sv-scope"
+                    onChange={(e) =>
+                      setDistributionScope(
+                        e.target.value as VoucherDistributionScope,
+                      )
+                    }
+                    value={distributionScope}
+                  >
+                    <option value="PUBLIC">
+                      {tx(
+                        "Công khai (Hiện trực tiếp trên trang gian hàng Shop)",
+                        "Public (Shown directly on Shop storefront)",
+                      )}
+                    </option>
+                    <option value="TARGETED">
+                      {tx(
+                        "Phát đích danh (Chỉ khách được Shop tặng mới dùng được)",
+                        "Targeted (Shop-granted customers only)",
+                      )}
+                    </option>
+                    <option value="CODE_ONLY">
+                      {tx(
+                        "Ẩn trên Shop (Khách tự nhập mã khi thanh toán)",
+                        "Hidden on Shop (Manual code entry at checkout)",
+                      )}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Nhóm 2: Mức giảm giá & Giới hạn */}
+              <div className="sc-voucher-form-section">
+                <div className="sc-voucher-section-title">
+                  {tx("2. Mức giảm giá & Điều kiện", "2. Discount & Limits")}
+                </div>
+                <div
+                  className={
+                    type === "FIXED" ? "sc-voucher-grid-2" : "sc-voucher-grid-3"
+                  }
+                >
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-type">
+                      {tx("Loại giảm giá *", "Discount type *")}
+                    </label>
+                    <select
+                      className="sc-input"
+                      id="sv-type"
+                      onChange={(e) =>
+                        setType(e.target.value as "FIXED" | "PERCENT")
+                      }
+                      value={type}
+                    >
+                      <option value="FIXED">
+                        {tx("Giảm tiền trực tiếp (₫)", "Fixed amount (₫)")}
+                      </option>
+                      <option value="PERCENT">
+                        {tx("Giảm theo phần trăm (%)", "Percentage (%)")}
+                      </option>
+                    </select>
+                  </div>
+
+                  {type === "FIXED" ? (
+                    <div>
+                      <label className="sc-field-label" htmlFor="sv-amount">
+                        {tx("Số tiền giảm (₫) *", "Discount amount (₫) *")}
+                      </label>
+                      <input
+                        className="sc-input"
+                        id="sv-amount"
+                        min={1000}
+                        onChange={(e) => setAmountVnd(e.target.value)}
+                        required
+                        step={1000}
+                        type="number"
+                        value={amountVnd}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="sc-field-label" htmlFor="sv-pct">
+                          {tx("Phần trăm giảm (%) *", "Discount (%) *")}
+                        </label>
+                        <input
+                          className="sc-input"
+                          id="sv-pct"
+                          max={100}
+                          min={1}
+                          onChange={(e) => setPercentage(e.target.value)}
+                          required
+                          type="number"
+                          value={percentage}
+                        />
+                      </div>
+                      <div>
+                        <label className="sc-field-label" htmlFor="sv-cap">
+                          {tx("Giảm tối đa (₫) *", "Max discount (₫) *")}
+                        </label>
+                        <input
+                          className="sc-input"
+                          id="sv-cap"
+                          min={1000}
+                          onChange={(e) => setMaxDiscountVnd(e.target.value)}
+                          required
+                          step={1000}
+                          type="number"
+                          value={maxDiscountVnd}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="sc-voucher-grid-3">
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-min">
+                      {tx("Đơn tối thiểu (₫)", "Min. order spend (₫)")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-min"
+                      min={0}
+                      onChange={(e) => setMinSpendVnd(e.target.value)}
+                      step={1000}
+                      type="number"
+                      value={minSpendVnd}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-total">
+                      {tx("Tổng số lượt dùng *", "Total usage limit *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-total"
+                      max={1000000}
+                      min={1}
+                      onChange={(e) => setTotalLimit(e.target.value)}
+                      required
+                      type="number"
+                      value={totalLimit}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-per-user">
+                      {tx("Tối đa / khách hàng *", "Max per customer *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-per-user"
+                      max={1000}
+                      min={1}
+                      onChange={(e) => setPerUserLimit(e.target.value)}
+                      required
+                      type="number"
+                      value={perUserLimit}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Nhóm 3: Thời gian hiệu lực & Ghi chú */}
+              <div className="sc-voucher-form-section">
+                <div className="sc-voucher-section-title">
+                  {tx("3. Thời gian hiệu lực & Ghi chú", "3. Validity & Notes")}
+                </div>
+                <div className="sc-voucher-grid-2">
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-start">
+                      {tx("Bắt đầu hiệu lực *", "Valid from *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-start"
+                      onChange={(e) => setStartsAt(e.target.value)}
+                      required
+                      type="datetime-local"
+                      value={startsAt}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="sc-field-label" htmlFor="sv-end">
+                      {tx("Kết thúc hiệu lực *", "Valid until *")}
+                    </label>
+                    <input
+                      className="sc-input"
+                      id="sv-end"
+                      onChange={(e) => setEndsAt(e.target.value)}
+                      required
+                      type="datetime-local"
+                      value={endsAt}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="sc-field-label" htmlFor="sv-desc">
+                    {tx(
+                      "Mô tả điều kiện áp dụng (tùy chọn)",
+                      "Eligibility notes (optional)",
+                    )}
+                  </label>
+                  <textarea
+                    className="sc-input"
+                    id="sv-desc"
+                    maxLength={500}
+                    onChange={(e) => setDescriptionVi(e.target.value)}
+                    placeholder={tx(
+                      "VD: Áp dụng cho toàn bộ sản phẩm trong gian hàng...",
+                      "e.g. Applicable to all products in the shop...",
+                    )}
+                    rows={2}
+                    style={{ height: "auto", paddingTop: 8, paddingBottom: 8 }}
+                    value={descriptionVi}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="sc-voucher-modal-footer">
+              <button
+                className="sc-btn-outline"
+                disabled={saving}
+                onClick={closeVoucherModal}
+                type="button"
+              >
+                {tx("Hủy", "Cancel")}
+              </button>
+              <button
+                className="sc-btn-primary"
+                disabled={saving}
+                type="submit"
+              >
+                {saving
+                  ? tx("Đang lưu...", "Saving...")
+                  : editingVoucher
+                    ? tx("Cập nhật Nháp", "Update Draft")
+                    : tx("Tạo Voucher", "Create Voucher")}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      )}
 
       {/* Form phát đích danh cho khách hàng */}
       {grantTarget && (
@@ -846,15 +929,25 @@ export function SellerVoucherPanel({
               `Shop Voucher List (${vouchers.length})`,
             )}
           </div>
-          <button
-            className="sc-btn-outline"
-            disabled={loading}
-            onClick={() => void loadVouchers()}
-            style={{ fontSize: 12, padding: "5px 12px" }}
-            type="button"
-          >
-            {loading ? tx("Đang tải...", "Loading...") : tx("Làm mới", "Refresh")}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              className="sc-btn-outline"
+              disabled={loading}
+              onClick={() => void loadVouchers()}
+              style={{ fontSize: 12.5, padding: "6px 12px" }}
+              type="button"
+            >
+              {loading ? tx("Đang tải...", "Loading...") : tx("Làm mới", "Refresh")}
+            </button>
+            <button
+              className="sc-btn-primary"
+              onClick={openCreateModal}
+              style={{ fontSize: 13, padding: "7px 14px" }}
+              type="button"
+            >
+              {tx("+ Tạo Voucher mới", "+ Create Voucher")}
+            </button>
+          </div>
         </div>
 
         <div className="sc-table-wrap">
@@ -884,8 +977,8 @@ export function SellerVoucherPanel({
                     {loading
                       ? tx("Đang tải dữ liệu voucher...", "Loading voucher data...")
                       : tx(
-                          "Shop chưa tạo mã giảm giá nào. Hãy tạo mã ở biểu mẫu phía trên.",
-                          "No vouchers created yet. Create one using the form above.",
+                          'Shop chưa tạo mã giảm giá nào. Nhấn "+ Tạo Voucher mới" để bắt đầu.',
+                          'No vouchers created yet. Click "+ Create Voucher" to get started.',
                         )}
                   </td>
                 </tr>
