@@ -22,6 +22,7 @@ import { useRouter } from "next/navigation";
 import {
   deleteNotification,
   fetchNotifications,
+  formatNotificationMessage,
   formatNotificationTime,
   getNotificationMeta,
   markAllNotificationsAsRead,
@@ -471,7 +472,7 @@ export function NotificationBell({
                           wordBreak: "break-word",
                         }}
                       >
-                        {item.message}
+                        {formatNotificationMessage(item, locale)}
                       </p>
                     </div>
                   </div>

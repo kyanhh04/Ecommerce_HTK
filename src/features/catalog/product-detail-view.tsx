@@ -45,6 +45,7 @@ import {
 } from "@/features/catalog/types";
 import { addToCart, pickDefaultSku } from "@/features/order/cart-client";
 import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
+import { toast as globalToast, type ToastOptions } from "@/lib/toast";
 import {
   claimVoucher,
   formatVoucherHeadline,
@@ -170,15 +171,11 @@ export function ProductDetailView({
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   // Toast & action busy
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const { cartToast, showCartToast } = useCartToast();
   const [isAdding, setIsAdding] = useState(false);
 
-  const triggerToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage(null);
-    }, 3200);
+  const triggerToast = useCallback((msg: string, options?: ToastOptions) => {
+    globalToast.show(msg, options);
   }, []);
 
   const loadAllProductData = useCallback(async (id: string) => {
@@ -542,6 +539,13 @@ export function ProductDetailView({
             "Đã lưu sản phẩm vào danh sách yêu thích",
             "Saved to your favorites",
           ),
+          {
+            description: product.name,
+            action: {
+              label: tx("Xem yêu thích", "View favorites"),
+              href: "/account/favorites",
+            },
+          },
         );
       }
     } catch {
@@ -849,24 +853,6 @@ export function ProductDetailView({
   return (
     <div className="craft-pdp-wrapper">
       <CartAddedToast toast={cartToast} />
-
-      {/* Toast Alert */}
-      {toastMessage && (
-        <div className="craft-pdp-toast" role="alert">
-          <svg
-            fill="none"
-            height="18"
-            stroke="currentColor"
-            strokeWidth="2"
-            viewBox="0 0 24 24"
-            width="18"
-          >
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-            <polyline points="22 4 12 14.01 9 11.01" />
-          </svg>
-          <span>{toastMessage}</span>
-        </div>
-      )}
 
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="craft-pdp-breadcrumb">

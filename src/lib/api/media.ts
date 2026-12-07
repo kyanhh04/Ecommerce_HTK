@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { authFetch } from "@/lib/api/client";
+
 export interface UploadedMedia {
   url: string;
   key: string;
@@ -30,7 +32,7 @@ export async function uploadMedia(
   formData.append("file", file);
 
   const query = folder ? `?folder=${encodeURIComponent(folder)}` : "";
-  const response = await fetch(`/v1/media/upload${query}`, {
+  const response = await authFetch(`/v1/media/upload${query}`, {
     method: "POST",
     body: formData,
   });

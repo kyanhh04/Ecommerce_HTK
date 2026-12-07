@@ -64,6 +64,7 @@ export default function SellerRegisterPage() {
   const [agreed, setAgreed] = useState(false);
   const [activePolicyModal, setActivePolicyModal] =
     useState<SellerPolicyKey | null>(null);
+  const [isAdminBlocked, setIsAdminBlocked] = useState(false);
   const [isCheckingShop, setIsCheckingShop] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -147,6 +148,12 @@ export default function SellerRegisterPage() {
     const initRegistration = async () => {
       await Promise.resolve();
       if (!active) return;
+
+      if (session?.user?.role === "ADMIN") {
+        setIsAdminBlocked(true);
+        setIsCheckingShop(false);
+        return;
+      }
 
       if (session?.user) {
         if (session.user.fullName) setManagerName(session.user.fullName);
@@ -350,6 +357,57 @@ export default function SellerRegisterPage() {
               "Checking shop details...",
             )}
           </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAdminBlocked) {
+    return (
+      <div className="seller-reg-page">
+        <div className="seller-reg-container" style={{ maxWidth: "600px" }}>
+          <div className="seller-reg-card" style={{ textAlign: "center", padding: "48px 24px" }}>
+            <h1 style={{ fontSize: "20px", fontWeight: 600, color: "#18181b", marginBottom: "10px" }}>
+              {tx(
+                "Tài khoản quản trị viên không thể mở gian hàng",
+                "Admin accounts cannot register a shop",
+              )}
+            </h1>
+            <p style={{ color: "#71717a", fontSize: "14px", lineHeight: 1.5, marginBottom: "24px" }}>
+              {tx(
+                "Để đảm bảo tách bạch quyền quản trị và kinh doanh, vui lòng đăng nhập bằng tài khoản người mua riêng nếu bạn muốn đăng ký bán hàng trên sàn.",
+                "To keep admin and seller duties separated, please sign in with a separate buyer account to register a shop.",
+              )}
+            </p>
+            <div style={{ display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+              <Link
+                href="/admin"
+                className="seller-reg-btn-submit"
+                style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", minHeight: "44px" }}
+              >
+                {tx("Về trang Quản trị", "Go to Admin")}
+              </Link>
+              <Link
+                href="/"
+                style={{
+                  textDecoration: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: "44px",
+                  padding: "0 20px",
+                  borderRadius: "4px",
+                  border: "1px solid #18181b",
+                  color: "#18181b",
+                  backgroundColor: "#ffffff",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                }}
+              >
+                {tx("Về trang chủ", "Back to home")}
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
     );

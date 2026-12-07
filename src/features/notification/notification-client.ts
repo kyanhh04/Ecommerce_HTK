@@ -164,6 +164,133 @@ export async function deleteAllNotifications(): Promise<number | null> {
   return typeof data.deletedCount === "number" ? data.deletedCount : 0;
 }
 
+export function formatNotificationMessage(
+  item: AppNotification,
+  locale: SupportedLocale,
+): string {
+  const isEn = locale === "en";
+  const rawMessage = typeof item.message === "string" ? item.message.trim() : "";
+  if (
+    rawMessage &&
+    !rawMessage.startsWith("notifications.") &&
+    (!item.locale || item.locale === locale)
+  ) {
+    return rawMessage;
+  }
+
+  const params = item.params ?? {};
+  const str = (key: string, fallback = "") => {
+    const val = params[key];
+    return val !== undefined && val !== null ? String(val) : fallback;
+  };
+  const orderId = str("shopOrderId", item.shopOrderId ?? "");
+  const amount = str("amountVnd", str("refundAmountVnd", "0"));
+  const points = str("points", "0");
+  const balance = str("balanceAfter", "0");
+
+  switch (item.messageKey) {
+    case "notifications.order.confirmed":
+      return isEn
+        ? `Order ${orderId} has been confirmed.`
+        : `Đơn hàng ${orderId} đã được xác nhận.`;
+    case "notifications.order.packing":
+      return isEn
+        ? `Order ${orderId} is being packed.`
+        : `Đơn hàng ${orderId} đang được đóng gói.`;
+    case "notifications.order.shipping":
+      return isEn
+        ? `Order ${orderId} is being shipped.`
+        : `Đơn hàng ${orderId} đang được giao.`;
+    case "notifications.order.delivered":
+      return isEn
+        ? `Order ${orderId} has been delivered.`
+        : `Đơn hàng ${orderId} đã được giao.`;
+    case "notifications.order.cancelled":
+      return isEn
+        ? `Order ${orderId} has been cancelled.`
+        : `Đơn hàng ${orderId} đã được hủy.`;
+    case "notifications.refunded":
+      return isEn
+        ? `Your payment has been refunded ${amount} VND.`
+        : `Đã hoàn ${amount} VND cho giao dịch của bạn.`;
+    case "notifications.order.review_reminder":
+      return isEn
+        ? `Order ${orderId} was delivered. Share your product review!`
+        : `Đơn hàng ${orderId} đã giao thành công. Hãy chia sẻ đánh giá sản phẩm của bạn nhé!`;
+    case "notifications.seller.new_order":
+      return isEn
+        ? `Your shop received a new order ${orderId} worth ${amount} VND.`
+        : `Shop của bạn có đơn hàng mới ${orderId} trị giá ${amount} VND cần xử lý.`;
+    case "notifications.seller.order_cancelled":
+      return isEn
+        ? `The buyer cancelled order ${orderId} in your shop.`
+        : `Người mua đã hủy đơn hàng ${orderId} tại shop của bạn.`;
+    case "notifications.payment.succeeded":
+      return isEn
+        ? `Payment of ${amount} VND (${str("paymentMethod")}) for order ${orderId} succeeded.`
+        : `Thanh toán ${amount} VND (${str("paymentMethod")}) cho đơn hàng ${orderId} thành công.`;
+    case "notifications.payment.failed":
+      return isEn
+        ? `Payment for order ${orderId} failed. Please try again.`
+        : `Thanh toán cho đơn hàng ${orderId} không thành công. Vui lòng thử lại.`;
+    case "notifications.payment.reminder":
+      return isEn
+        ? `Order ${orderId} is awaiting payment of ${amount} VND. Complete before expiry.`
+        : `Đơn hàng ${orderId} đang chờ thanh toán ${amount} VND. Vui lòng hoàn tất trước khi hết hạn.`;
+    case "notifications.voucher.claimed":
+      return isEn
+        ? `You saved voucher ${str("voucherCode")} (${str("discountText")}).`
+        : `Bạn đã lưu thành công mã giảm giá ${str("voucherCode")} (${str("discountText")}).`;
+    case "notifications.voucher.expiring":
+      return isEn
+        ? `Voucher ${str("voucherCode")} expires within 24 hours. Use it now!`
+        : `Mã giảm giá ${str("voucherCode")} sắp hết hạn trong 24 giờ tới. Dùng ngay nhé!`;
+    case "notifications.message.new":
+      return isEn
+        ? `New message from ${str("senderName")}: "${str("preview")}".`
+        : `Bạn có tin nhắn mới từ ${str("senderName")}: "${str("preview")}".`;
+    case "notifications.shop.approved":
+      return isEn
+        ? `Your shop "${str("shopName")}" has been approved! You can start listing products.`
+        : `Gian hàng "${str("shopName")}" đã được duyệt! Bạn có thể bắt đầu đăng bán sản phẩm.`;
+    case "notifications.shop.rejected":
+      return isEn
+        ? `Your shop application "${str("shopName")}" was rejected. Reason: ${str("reason")}.`
+        : `Yêu cầu mở gian hàng "${str("shopName")}" chưa được duyệt. Lý do: ${str("reason")}.`;
+    case "notifications.account.password_changed":
+      return isEn
+        ? `Your account password was changed at ${str("changedAt")}. Contact support if this was not you.`
+        : `Mật khẩu tài khoản của bạn vừa được thay đổi lúc ${str("changedAt")}. Nếu không phải bạn, hãy liên hệ hỗ trợ ngay.`;
+    case "notifications.loyalty.loyalty_unlocked":
+    case "notifications.loyalty.earned":
+      return isEn
+        ? `You received +${points} available loyalty points (balance: ${balance} pts).`
+        : `Bạn đã nhận +${points} điểm tích lũy khả dụng (số dư: ${balance} điểm).`;
+    case "notifications.loyalty.loyalty_tier_up":
+      return isEn
+        ? `Congratulations! Your membership tier has been upgraded (balance: ${balance} pts).`
+        : `Chúc mừng! Bạn vừa thăng hạng thành viên mới (số dư: ${balance} điểm).`;
+    case "notifications.loyalty.loyalty_redeemed":
+      return isEn
+        ? `You redeemed loyalty points for a voucher (remaining balance: ${balance} pts).`
+        : `Bạn đã đổi điểm lấy voucher thành công (số dư còn: ${balance} điểm).`;
+    case "notifications.loyalty.loyalty_admin_adjust":
+      return isEn
+        ? `Admin adjusted your loyalty points by ${points} (balance: ${balance} pts).`
+        : `Quản trị viên đã điều chỉnh ${points} điểm tích lũy (số dư: ${balance} điểm).`;
+    case "notifications.loyalty.checkin":
+      return isEn
+        ? `Daily check-in reward: +${points} points (balance: ${balance} pts).`
+        : `Điểm danh hàng ngày thành công: +${points} điểm (số dư: ${balance} điểm).`;
+    case "notifications.loyalty.review_bonus":
+      return isEn
+        ? `Thank you for your review! You earned +${points} loyalty points.`
+        : `Cảm ơn bạn đã đánh giá! Bạn nhận được +${points} điểm tích lũy.`;
+    default:
+      return rawMessage || str("note") || getNotificationMeta(item, locale).title;
+  }
+}
+
 export function getNotificationMeta(
   item: AppNotification,
   locale: SupportedLocale,

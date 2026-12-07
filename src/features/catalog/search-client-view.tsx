@@ -26,6 +26,7 @@ import {
   useI18n,
 } from "@/lib/i18n/client";
 import { useMockData } from "@/lib/api/data-source";
+import { toast as globalToast } from "@/lib/toast";
 import {
   getCategories,
   getPublicShops,
@@ -158,7 +159,6 @@ export function SearchClientView({
     "SIMILARITY" | "POPULAR" | "NEWEST" | "BEST_SELLER" | "PRICE_ASC" | "PRICE_DESC"
   >(initialImageQueryId ? "SIMILARITY" : "POPULAR");
   const [page, setPage] = useState<number>(1);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Image search states
   const [activeImageQueryId, setActiveImageQueryId] = useState<string | null>(
@@ -185,10 +185,7 @@ export function SearchClientView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 3000);
+    globalToast.show(msg);
   };
 
   // Sync with URL query changes (e.g. when user searches from Header while on /search)
@@ -797,29 +794,6 @@ export function SearchClientView({
   return (
     <div className="search-page-wrapper">
       <div className="search-container">
-        {/* Toast Floating Notification */}
-        {toastMsg && (
-          <div
-            style={{
-              position: "fixed",
-              top: 24,
-              right: 24,
-              background: "#18181b",
-              color: "#ffffff",
-              padding: "12px 20px",
-              borderRadius: "4px",
-              fontSize: "13.5px",
-              fontWeight: 600,
-              zIndex: 99999,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-            }}
-          >
-            <span>{toastMsg}</span>
-          </div>
-        )}
-
         {/* 1. Breadcrumbs */}
         <nav className="search-breadcrumb-nav" aria-label="Breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>

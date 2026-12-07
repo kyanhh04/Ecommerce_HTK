@@ -1,18 +1,18 @@
 /*
- * Copyright (c) 2026 MyCompany LLC
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
+* Copyright (c) 2026 MyCompany LLC
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+*     http://www.apache.org/licenses/LICENSE-2.0
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
+*/
 
 "use client";
 
@@ -34,7 +34,13 @@ import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
 import {
+  PHONE_COUNTRIES,
+  getPhoneCountryByCode,
+  getPhoneInputMaxLength,
+  normalizeInternationalPhone,
   normalizePhone,
+  parseInternationalPhone,
+  validateInternationalPhone,
   validateNewPassword,
   validatePhone,
 } from "@/lib/validation";
@@ -56,7 +62,10 @@ import {
   getProviderDisplayName,
   getShipmentStatusLabel,
   listBuyerShipments,
+  loadVietnamLocations,
+  VIETNAM_PROVINCES,
   type ShipmentView,
+  type VietnamProvinceNode,
 } from "@/features/shipping/shipping-client";
 import type {
   LoyaltyRewardItem,
@@ -75,6 +84,7 @@ import {
   deleteNotification as deleteNotificationApi,
   fetchNotifications as fetchNotificationsApi,
   fetchUnreadNotificationCount,
+  formatNotificationMessage,
   getNotificationMeta,
   markAllNotificationsAsRead,
   markNotificationAsRead,
@@ -433,6 +443,7 @@ export function AccountDashboardView({
 
   // Phone change modal state
   const [showPhoneModal, setShowPhoneModal] = useState(false);
+  const [phoneCountryCode, setPhoneCountryCode] = useState<string>("VN");
   const [tempPhone, setTempPhone] = useState<string>("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [isSubmittingPhone, setIsSubmittingPhone] = useState(false);
@@ -530,6 +541,27 @@ export function AccountDashboardView({
       const uploadRes = await uploadMedia(file, "avatars");
       const realUploadedUrl = uploadRes.url;
 
+      const currentSession = getStoredSession();
+      if (currentSession?.tokens?.accessToken) {
+        const saveRes = await authFetch("/v1/users/me/avatar", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${currentSession.tokens.accessToken}`,
+          },
+          body: JSON.stringify({ avatarUrl: realUploadedUrl }),
+        });
+        if (!saveRes.ok) {
+          const errData = (await saveRes.json().catch(() => ({}))) as {
+            message?: string;
+          };
+          throw new Error(
+            errData.message ||
+            tx("Không thể lưu ảnh đại diện.", "Could not save avatar."),
+          );
+        }
+      }
+
       const raw = localStorage.getItem("app_auth_session");
       if (raw) {
         try {
@@ -543,22 +575,6 @@ export function AccountDashboardView({
 
       setSessionUser((prev) => (prev ? { ...prev, avatarUrl: realUploadedUrl } : prev));
       setFailedAvatarUrl(null);
-
-      const currentSession = getStoredSession();
-      if (currentSession?.tokens?.accessToken) {
-        try {
-          await authFetch("/v1/users/avatar", {
-            method: "PATCH",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${currentSession.tokens.accessToken}`,
-            },
-            body: JSON.stringify({ avatarUrl: realUploadedUrl }),
-          });
-        } catch {
-          // ignore
-        }
-      }
 
       window.dispatchEvent(new Event("auth-changed"));
       showToast(tx("Đã cập nhật ảnh đại diện", "Avatar updated"));
@@ -601,6 +617,38 @@ export function AccountDashboardView({
   const [addrStreet, setAddrStreet] = useState("");
   const [addrIsDefault, setAddrIsDefault] = useState(false);
   const [addrPhoneError, setAddrPhoneError] = useState<string | null>(null);
+  const [vnLocations, setVnLocations] = useState<VietnamProvinceNode[]>([]);
+
+  useEffect(() => {
+    if (!showAddressModal || vnLocations.length > 0) return;
+    let active = true;
+    void loadVietnamLocations().then((data) => {
+      if (active && data.length > 0) setVnLocations(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [showAddressModal, vnLocations.length]);
+
+  const addrProvinceOptions = useMemo(
+    () =>
+      vnLocations.length > 0
+        ? vnLocations.map((p) => p.name)
+        : [...VIETNAM_PROVINCES],
+    [vnLocations],
+  );
+
+  const addrDistrictOptions = useMemo(() => {
+    if (!addrProvince) return [];
+    return vnLocations.find((p) => p.name === addrProvince)?.districts ?? [];
+  }, [vnLocations, addrProvince]);
+
+  const addrWardOptions = useMemo(() => {
+    if (!addrDistrict) return [];
+    return (
+      addrDistrictOptions.find((d) => d.name === addrDistrict)?.wards ?? []
+    );
+  }, [addrDistrictOptions, addrDistrict]);
 
   // Orders state (real API)
   const [orders, setOrders] = useState<ShopOrderSummary[]>([]);
@@ -637,7 +685,6 @@ export function AccountDashboardView({
   const [favorites, setFavorites] = useState<FavoriteProductItem[]>([]);
   const [isLoadingFavorites, setIsLoadingFavorites] = useState(false);
   const [favoritesError, setFavoritesError] = useState<string | null>(null);
-  const [favoriteTab, setFavoriteTab] = useState<"ALL" | "SALE" | "INSTOCK">("ALL");
 
   // Password state
   const [pwCurrent, setPwCurrent] = useState("");
@@ -706,14 +753,8 @@ export function AccountDashboardView({
         if (raw) {
           try {
             const p = JSON.parse(raw);
-            const changed =
-              p.user?.avatarUrl !== updated.avatarUrl ||
-              p.user?.fullName !== updated.fullName;
             p.user = updated;
             localStorage.setItem("app_auth_session", JSON.stringify(p));
-            if (changed) {
-              window.dispatchEvent(new Event("auth-changed"));
-            }
           } catch {
             // ignore
           }
@@ -790,13 +831,13 @@ export function AccountDashboardView({
 
   const handleSavePhone = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const err = validatePhone(tempPhone, locale);
+    const err = validateInternationalPhone(tempPhone, phoneCountryCode, locale);
     if (err) {
       setPhoneError(err);
       return;
     }
     setPhoneError(null);
-    const cleanedPhone = normalizePhone(tempPhone);
+    const cleanedPhone = normalizeInternationalPhone(tempPhone, phoneCountryCode);
 
     const session = getStoredSession();
     const token = session?.tokens?.accessToken;
@@ -1089,11 +1130,17 @@ export function AccountDashboardView({
     }
     setAddrPhoneError(null);
 
-    if (!addrName.trim() || !addrStreet.trim()) {
+    if (
+      !addrName.trim() ||
+      !addrProvince.trim() ||
+      !addrDistrict.trim() ||
+      !addrWard.trim() ||
+      !addrStreet.trim()
+    ) {
       showToast(
         tx(
-          "Vui lòng nhập đầy đủ thông tin bắt buộc",
-          "Please fill in all required fields",
+          "Vui lòng chọn đầy đủ Tỉnh/Thành, Quận/Huyện, Phường/Xã và nhập địa chỉ cụ thể",
+          "Please select Province/City, District, Ward and enter street address",
         ),
       );
       return;
@@ -1320,7 +1367,7 @@ export function AccountDashboardView({
             title: meta.shortOrderId
               ? `${meta.title} · ${meta.shortOrderId}`
               : meta.title,
-            message: item.message,
+            message: formatNotificationMessage(item, locale),
             category:
               meta.category === "ORDERS"
                 ? "ORDERS"
@@ -1750,18 +1797,6 @@ export function AccountDashboardView({
     if (activeVoucherTab === "ALL") return vouchers;
     return vouchers.filter((v) => v.category === activeVoucherTab);
   }, [vouchers, activeVoucherTab]);
-
-  const filteredFavorites = useMemo(() => {
-    if (favoriteTab === "SALE") {
-      return favorites.filter(
-        (p) => p.originalPriceVnd != null && p.originalPriceVnd > p.priceVnd,
-      );
-    }
-    if (favoriteTab === "INSTOCK") {
-      return favorites.filter((p) => p.inStock);
-    }
-    return favorites;
-  }, [favorites, favoriteTab]);
 
   return (
     <div className="account-dashboard-wrap">
@@ -2342,7 +2377,9 @@ export function AccountDashboardView({
                           <button
                             className="profile-link-btn"
                             onClick={() => {
-                              setTempPhone(userPhone);
+                              const parsed = parseInternationalPhone(userPhone);
+                              setPhoneCountryCode(parsed.countryCode);
+                              setTempPhone(parsed.nationalNumber);
                               setPhoneError(null);
                               setShowPhoneModal(true);
                             }}
@@ -2822,27 +2859,6 @@ export function AccountDashboardView({
                 </h1>
               </div>
 
-              <div className="favorites-filter-bar">
-                <div className="favorites-filter-chips">
-                  {(
-                    [
-                      { key: "ALL", label: tx("Tất cả", "All") },
-                      { key: "SALE", label: tx("Đang giảm giá", "On sale") },
-                      { key: "INSTOCK", label: tx("Còn hàng", "In stock") },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      className={`favorite-chip ${favoriteTab === tab.key ? "is-active" : ""}`}
-                      key={tab.key}
-                      onClick={() => setFavoriteTab(tab.key)}
-                      type="button"
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               {isLoadingFavorites ? (
                 <div className="account-empty-box">
                   {tx(
@@ -2861,7 +2877,7 @@ export function AccountDashboardView({
                     {tx("Thử lại", "Retry")}
                   </button>
                 </div>
-              ) : filteredFavorites.length === 0 ? (
+              ) : favorites.length === 0 ? (
                 <div className="account-empty-box">
                   <p style={{ margin: "0 0 12px" }}>
                     {tx("Chưa có sản phẩm yêu thích.", "No favorite products yet.")}
@@ -2872,7 +2888,7 @@ export function AccountDashboardView({
                 </div>
               ) : (
                 <div className="favorites-grid">
-                  {filteredFavorites.map((item) => (
+                  {favorites.map((item) => (
                     <div className="favorite-card" key={item.id}>
                       <div className="favorite-img-wrap">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -3291,48 +3307,110 @@ export function AccountDashboardView({
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                   <div>
-                    <label style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}>
+                    <label
+                      htmlFor="account-addr-province"
+                      style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}
+                    >
                       {tx("Tỉnh / Thành phố *", "Province / City *")}
                     </label>
-                    <input
+                    <select
                       className="profile-text-input"
-                      onChange={(e) => setAddrProvince(e.target.value)}
-                      placeholder={tx("Tỉnh / Thành phố", "Province / City")}
+                      id="account-addr-province"
+                      onChange={(e) => {
+                        setAddrProvince(e.target.value);
+                        setAddrDistrict("");
+                        setAddrWard("");
+                      }}
                       required
-                      style={{ maxWidth: "100%" }}
-                      type="text"
+                      style={{ maxWidth: "100%", minHeight: 44 }}
                       value={addrProvince}
-                    />
+                    >
+                      <option value="">
+                        {tx("-- Chọn Tỉnh / Thành phố --", "-- Select Province / City --")}
+                      </option>
+                      {addrProvince && !addrProvinceOptions.includes(addrProvince) && (
+                        <option value={addrProvince}>{addrProvince}</option>
+                      )}
+                      {addrProvinceOptions.map((province) => (
+                        <option key={province} value={province}>
+                          {province}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
-                    <label style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}>
+                    <label
+                      htmlFor="account-addr-district"
+                      style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}
+                    >
                       {tx("Quận / Huyện *", "District *")}
                     </label>
-                    <input
+                    <select
                       className="profile-text-input"
-                      onChange={(e) => setAddrDistrict(e.target.value)}
-                      placeholder={tx("Quận / Huyện", "District")}
+                      disabled={!addrProvince}
+                      id="account-addr-district"
+                      onChange={(e) => {
+                        setAddrDistrict(e.target.value);
+                        setAddrWard("");
+                      }}
                       required
-                      style={{ maxWidth: "100%" }}
-                      type="text"
+                      style={{ maxWidth: "100%", minHeight: 44 }}
                       value={addrDistrict}
-                    />
+                    >
+                      <option value="">
+                        {!addrProvince
+                          ? tx(
+                            "-- Chọn Tỉnh / Thành phố trước --",
+                            "-- Select Province / City first --",
+                          )
+                          : tx("-- Chọn Quận / Huyện --", "-- Select District --")}
+                      </option>
+                      {addrDistrict &&
+                        !addrDistrictOptions.some((d) => d.name === addrDistrict) && (
+                          <option value={addrDistrict}>{addrDistrict}</option>
+                        )}
+                      {addrDistrictOptions.map((district) => (
+                        <option key={district.name} value={district.name}>
+                          {district.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}>
+                  <label
+                    htmlFor="account-addr-ward"
+                    style={{ display: "block", fontSize: 13, fontWeight: 500, marginBottom: 4 }}
+                  >
                     {tx("Phường / Xã *", "Ward *")}
                   </label>
-                  <input
+                  <select
                     className="profile-text-input"
+                    disabled={!addrDistrict}
+                    id="account-addr-ward"
                     onChange={(e) => setAddrWard(e.target.value)}
-                    placeholder={tx("Phường / Xã", "Ward")}
                     required
-                    style={{ maxWidth: "100%" }}
-                    type="text"
+                    style={{ maxWidth: "100%", minHeight: 44 }}
                     value={addrWard}
-                  />
+                  >
+                    <option value="">
+                      {!addrDistrict
+                        ? tx(
+                          "-- Chọn Quận / Huyện trước --",
+                          "-- Select District first --",
+                        )
+                        : tx("-- Chọn Phường / Xã --", "-- Select Ward --")}
+                    </option>
+                    {addrWard && !addrWardOptions.includes(addrWard) && (
+                      <option value={addrWard}>{addrWard}</option>
+                    )}
+                    {addrWardOptions.map((ward) => (
+                      <option key={ward} value={ward}>
+                        {ward}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -3383,79 +3461,138 @@ export function AccountDashboardView({
       )}
 
       {/* Modal: Cập nhật số điện thoại */}
-      {showPhoneModal && (
-        <div className="account-modal-backdrop" onClick={() => setShowPhoneModal(false)}>
-          <div
-            className="account-modal-box"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: 400 }}
-          >
-            <div className="account-modal-header">
-              <h3 className="account-modal-title">
-                {userPhone
-                  ? tx("Đổi số điện thoại", "Change phone number")
-                  : tx("Thêm số điện thoại", "Add phone number")}
-              </h3>
-              <button
-                aria-label={tx("Đóng", "Close")}
-                className="account-modal-close-btn"
-                onClick={() => setShowPhoneModal(false)}
-                type="button"
-              >
-                ✕
-              </button>
-            </div>
-            <form noValidate onSubmit={handleSavePhone}>
-              <div className="account-modal-body" style={{ gap: 8 }}>
-                <label style={{ display: "block", fontSize: 13, fontWeight: 500 }}>
-                  {tx("Số điện thoại *", "Phone number *")}
-                </label>
-                <input
-                  autoFocus
-                  className="profile-text-input"
-                  maxLength={14}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setTempPhone(val);
-                    if (phoneError) {
-                      setPhoneError(validatePhone(val, locale));
-                    }
-                  }}
-                  placeholder={tx(
-                    "Nhập 10 số (vd: 0912345678)",
-                    "Enter 10 digits (e.g. 0912345678)",
-                  )}
-                  style={{
-                    maxWidth: "100%",
-                    ...(phoneError ? { borderColor: "#e5482d" } : {}),
-                  }}
-                  type="tel"
-                  value={tempPhone}
-                />
-                {phoneError && (
-                  <span style={{ fontSize: 12, color: "#e5482d" }}>{phoneError}</span>
-                )}
-              </div>
-              <div className="account-modal-footer">
+      {showPhoneModal && (() => {
+        const selectedCountry = getPhoneCountryByCode(phoneCountryCode);
+        const inputMaxLen = getPhoneInputMaxLength(phoneCountryCode, tempPhone);
+        const digitRangeText =
+          selectedCountry.minDigits === selectedCountry.maxDigits
+            ? `${selectedCountry.maxDigits}`
+            : `${selectedCountry.minDigits}–${selectedCountry.maxDigits}`;
+        return (
+          <div className="account-modal-backdrop" onClick={() => setShowPhoneModal(false)}>
+            <div
+              className="account-modal-box"
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: 490 }}
+            >
+              <div className="account-modal-header">
+                <h3 className="account-modal-title">
+                  {userPhone
+                    ? tx("Đổi số điện thoại", "Change phone number")
+                    : tx("Thêm số điện thoại", "Add phone number")}
+                </h3>
                 <button
-                  className="address-action-btn"
+                  aria-label={tx("Đóng", "Close")}
+                  className="account-modal-close-btn"
                   onClick={() => setShowPhoneModal(false)}
                   type="button"
                 >
-                  {tx("Hủy", "Cancel")}
-                </button>
-                <button
-                  className="profile-btn-save"
-                  disabled={isSubmittingPhone}
-                  type="submit"
-                >
-                  {isSubmittingPhone ? tx("Đang lưu...", "Saving...") : tx("Lưu", "Save")}
+                  ✕
                 </button>
               </div>
-            </form>
+              <form noValidate onSubmit={handleSavePhone}>
+                <div className="account-modal-body" style={{ gap: 8 }}>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 500 }}>
+                    {tx("Số điện thoại *", "Phone number *")}
+                  </label>
+                  <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+                    <select
+                      aria-label={tx("Mã quốc gia", "Country code")}
+                      className="profile-text-input"
+                      onChange={(e) => {
+                        const nextCountry = e.target.value;
+                        setPhoneCountryCode(nextCountry);
+                        const nextMax = getPhoneInputMaxLength(nextCountry, tempPhone);
+                        const clamped = tempPhone.slice(0, nextMax);
+                        setTempPhone(clamped);
+                        if (phoneError) {
+                          setPhoneError(
+                            validateInternationalPhone(clamped, nextCountry, locale),
+                          );
+                        }
+                      }}
+                      style={{
+                        width: 190,
+                        flexShrink: 0,
+                        paddingLeft: 8,
+                        paddingRight: 8,
+                      }}
+                      value={phoneCountryCode}
+                    >
+                      {PHONE_COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {locale === "en" ? c.nameEn : c.nameVi} ({c.dialCode})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      autoFocus
+                      className="profile-text-input"
+                      inputMode="numeric"
+                      maxLength={inputMaxLen}
+                      onChange={(e) => {
+                        const digitsOnly = e.target.value.replace(/\D/g, "");
+                        const maxLen = getPhoneInputMaxLength(
+                          phoneCountryCode,
+                          digitsOnly,
+                        );
+                        const clamped = digitsOnly.slice(0, maxLen);
+                        setTempPhone(clamped);
+                        if (phoneError) {
+                          setPhoneError(
+                            validateInternationalPhone(
+                              clamped,
+                              phoneCountryCode,
+                              locale,
+                            ),
+                          );
+                        }
+                      }}
+                      placeholder={tx(
+                        `Nhập ${digitRangeText} số (vd: ${selectedCountry.example})`,
+                        `Enter ${digitRangeText} digits (e.g. ${selectedCountry.example})`,
+                      )}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        maxWidth: "100%",
+                        ...(phoneError ? { borderColor: "#e5482d" } : {}),
+                      }}
+                      type="tel"
+                      value={tempPhone}
+                    />
+                  </div>
+                  <span style={{ fontSize: 12, color: "#64748b" }}>
+                    {tx(
+                      `${selectedCountry.nameVi} (${selectedCountry.dialCode}): nhập ${digitRangeText} chữ số${selectedCountry.code === "VN" ? " (hoặc 10 số nếu có số 0 đầu)" : ""} · ${tempPhone.length}/${inputMaxLen}`,
+                      `${selectedCountry.nameEn} (${selectedCountry.dialCode}): enter ${digitRangeText} digits${selectedCountry.code === "VN" ? " (or 10 digits with leading 0)" : ""} · ${tempPhone.length}/${inputMaxLen}`,
+                    )}
+                  </span>
+                  {phoneError && (
+                    <span style={{ fontSize: 12, color: "#e5482d" }}>{phoneError}</span>
+                  )}
+                </div>
+                <div className="account-modal-footer">
+                  <button
+                    className="address-action-btn"
+                    onClick={() => setShowPhoneModal(false)}
+                    type="button"
+                  >
+                    {tx("Hủy", "Cancel")}
+                  </button>
+                  <button
+                    className="profile-btn-save"
+                    disabled={isSubmittingPhone}
+                    type="submit"
+                  >
+                    {isSubmittingPhone ? tx("Đang lưu...", "Saving...") : tx("Lưu", "Save")}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal: Thay đổi Email */}
       {showEmailModal && (

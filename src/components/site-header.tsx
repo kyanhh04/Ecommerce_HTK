@@ -42,6 +42,7 @@ import {
   getCartCountSnapshot,
   getCartServerSnapshot,
 } from "@/features/order/cart-client";
+import { useNotificationUnreadCount } from "@/features/notification/notification-client";
 import { formatVnd } from "@/lib/format";
 import {
   getLocaleServerSnapshot,
@@ -292,6 +293,10 @@ export function SiteHeader() {
     if (!sessionAccessToken) return;
     void syncSessionUserProfile();
   }, [sessionAccessToken]);
+
+  const unreadNotificationCount = useNotificationUnreadCount(
+    Boolean(sessionAccessToken),
+  );
 
   useEffect(() => {
     let active = true;
@@ -1121,6 +1126,7 @@ export function SiteHeader() {
 
             {/* Notification Icon */}
             <Link
+              aria-label={translate("header.notifications", currentLocale)}
               className="craft-icon-btn"
               href="/account/notifications"
               title={translate("header.notifications", currentLocale)}
@@ -1139,7 +1145,9 @@ export function SiteHeader() {
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                 <path d="M13.73 21a2 2 0 0 1-3.46 0" />
               </svg>
-              <span className="craft-dot-badge" />
+              {unreadNotificationCount > 0 && (
+                <span className="craft-dot-badge" />
+              )}
             </Link>
 
             {/* Shopping Cart Icon with Count Badge (hidden for ADMIN accounts) */}

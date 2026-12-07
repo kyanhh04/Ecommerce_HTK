@@ -1084,7 +1084,7 @@
 
 .profile-body-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 240px;
   gap: 0;
   align-items: flex-start;
   width: 100%;
@@ -1095,7 +1095,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding-right: 48px;
+  padding-right: 28px;
   box-sizing: border-box;
 }
 
@@ -1252,12 +1252,12 @@
 
 .profile-dob-group {
   display: grid;
-  grid-template-columns: 0.8fr 1.3fr 1fr;
+  grid-template-columns: minmax(84px, 0.95fr) minmax(114px, 1.3fr) minmax(92px, 1.05fr);
   align-items: center;
-  gap: 10px;
-  height: 40px;
+  gap: 8px;
+  min-height: 40px;
   width: 100%;
-  max-width: 360px;
+  max-width: 420px;
   box-sizing: border-box;
 }
 
@@ -1265,12 +1265,19 @@
   width: 100%;
   min-width: 0;
   height: 40px;
-  padding: 0 6px 0 10px;
+  padding: 0 26px 0 10px;
   border: 1px solid #d4d4d8;
   border-radius: 4px;
   font-size: 13.5px;
-  line-height: normal;
-  background: #ffffff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px 14px;
   color: #18181b;
   cursor: pointer;
   outline: none;
@@ -1320,7 +1327,7 @@
 .profile-avatar-column {
   width: 100%;
   border-left: 1px solid #efeff0;
-  padding-left: 48px;
+  padding-left: 28px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1748,16 +1755,7 @@
 /* ==========================================================================
    12. RESPONSIVE FOR NEW SECTIONS
    ========================================================================== */
-@media (max-width: 900px) {
-  .profile-overview-banner {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .profile-overview-graphic {
-    display: none;
-  }
-
+@media (max-width: 1080px) {
   .profile-body-grid {
     grid-template-columns: 1fr;
     gap: 32px;
@@ -1774,6 +1772,17 @@
     padding-left: 0;
     padding-top: 24px;
   }
+}
+
+@media (max-width: 900px) {
+  .profile-overview-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .profile-overview-graphic {
+    display: none;
+  }
 
   .profile-form-row {
     flex-direction: column;
@@ -1787,8 +1796,26 @@
     padding-top: 0;
   }
 
+  .profile-field-content,
+  .profile-dob-group {
+    width: 100%;
+  }
+
   .profile-form-actions {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .profile-dob-group {
+    grid-template-columns: minmax(76px, 0.95fr) minmax(104px, 1.3fr) minmax(84px, 1.05fr);
+    gap: 6px;
+  }
+
+  .profile-select {
+    padding: 0 22px 0 8px;
+    background-position: right 6px center;
+    font-size: 13px;
   }
 }
 
@@ -3596,23 +3623,27 @@
   border: 1px solid #e4e4e7;
   border-radius: 8px;
   padding: 4px;
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  overflow-x: auto;
 }
 
 .notif-tab-btn {
   border: none;
   background: transparent;
-  padding: 8px 14px;
+  padding: 10px 8px;
+  min-height: 40px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: #52525b;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .notif-tab-btn:hover {
@@ -3623,7 +3654,13 @@
 .notif-tab-btn.is-active {
   background: #d1fae5;
   color: #005b52;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .notif-tabs-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .notif-cards-stack {
