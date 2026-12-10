@@ -9,6 +9,7 @@ import {
   adminSuspendShop,
 } from "@/features/admin/admin-api";
 import type { AdminShop, PaginationMeta, ShopStatus } from "@/features/admin/types";
+import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -41,30 +42,6 @@ function formatDate(value: string, locale: "vi" | "en", tx: TxFn) {
     : date.toLocaleDateString(locale === "en" ? "en-US" : "vi-VN");
 }
 
-function csvCell(value: string | null | undefined) {
-  return `"${String(value ?? "").replace(/\r?\n/g, " ").replace(/"/g, '""')}"`;
-}
-
-async function getAllShops(search: string, status: StatusFilter) {
-  const first = await adminGetShops({
-    page: 1,
-    limit: 100,
-    search: search || undefined,
-    status: status === "ALL" ? undefined : status,
-  });
-  const pages = await Promise.all(
-    Array.from({ length: Math.max(0, first.meta.totalPages - 1) }, (_, index) =>
-      adminGetShops({
-        page: index + 2,
-        limit: first.meta.limit,
-        search: search || undefined,
-        status: status === "ALL" ? undefined : status,
-      }),
-    ),
-  );
-  return [first, ...pages].flatMap((response) => response.items);
-}
-
 export default function AdminShopsPage() {
   const { locale, tx } = useI18n();
   const [shops, setShops] = useState<AdminShop[]>([]);
@@ -79,6 +56,7 @@ export default function AdminShopsPage() {
   const [status, setStatus] = useState<StatusFilter>("ALL");
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [confirmShop, setConfirmShop] = useState<AdminShop | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const statusFilters: Array<{ value: StatusFilter; label: string }> = [
@@ -131,24 +109,13 @@ export default function AdminShopsPage() {
     setSearch(searchDraft.trim());
   };
 
-  const handleStatusAction = async (shop: AdminShop) => {
-    if (
-      shop.status === "ACTIVE" &&
-      !window.confirm(
-        tx(`Tạm dừng "${shop.name}"?`, `Suspend "${shop.name}"?`),
-      )
-    ) {
-      return;
-    }
-    if (
-      (shop.status === "SUSPENDED" || shop.status === "DELETED") &&
-      !window.confirm(
-        tx(`Khôi phục "${shop.name}"?`, `Restore "${shop.name}"?`),
-      )
-    ) {
-      return;
-    }
+  const handleStatusAction = (shop: AdminShop) => {
+    setConfirmShop(shop);
+  };
 
+  const handleConfirmStatusAction = async () => {
+    if (!confirmShop) return;
+    const shop = confirmShop;
     setSavingId(shop.id);
     try {
       if (shop.status === "PENDING") {
@@ -158,6 +125,7 @@ export default function AdminShopsPage() {
       } else {
         await adminRestoreShop(shop.id);
       }
+      setConfirmShop(null);
       toast.success(
         tx("Đã cập nhật trạng thái gian hàng.", "Shop status updated."),
       );
@@ -176,70 +144,12 @@ export default function AdminShopsPage() {
     }
   };
 
-  const handleExport = async () => {
-    try {
-      const rows = await getAllShops(search, status);
-      const csv = [
-        [
-          tx("Mã gian hàng", "Shop ID"),
-          tx("Tên", "Name"),
-          "Email",
-          tx("Điện thoại", "Phone"),
-          tx("Chủ sở hữu", "Owner"),
-          tx("Trạng thái", "Status"),
-          tx("Ngày tạo", "Created At"),
-        ],
-        ...rows.map((shop) => [
-          shop.id,
-          shop.name,
-          shop.email,
-          shop.phoneNumber ?? "",
-          shop.userId,
-          getStatusLabel(shop.status, tx),
-          formatDate(shop.createdAt, locale, tx),
-        ]),
-      ]
-        .map((row) => row.map(csvCell).join(","))
-        .join("\r\n");
-      const url = URL.createObjectURL(
-        new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = locale === "en" ? "shops.csv" : "gian-hang.csv";
-      link.click();
-      URL.revokeObjectURL(url);
-      toast.success(
-        tx(
-          "Đã xuất danh sách gian hàng (CSV).",
-          "Exported shops list (CSV).",
-        ),
-      );
-    } catch (cause) {
-      toast.error(
-        cause instanceof Error
-          ? cause.message
-          : tx(
-              "Không thể tải danh sách để xuất báo cáo.",
-              "Unable to load list for export.",
-            ),
-      );
-    }
-  };
-
   return (
     <main className="admin-data-page">
       <header className="admin-page-header">
         <div>
           <h1>{tx("Quản lý gian hàng", "Shop Management")}</h1>
         </div>
-        <button
-          className="admin-button secondary"
-          onClick={() => void handleExport()}
-          type="button"
-        >
-          {tx("Xuất CSV", "Export CSV")}
-        </button>
       </header>
 
       {error && (
@@ -378,6 +288,39 @@ export default function AdminShopsPage() {
           </div>
         </footer>
       </section>
+
+      {confirmShop && (() => {
+        const actionVi =
+          confirmShop.status === "PENDING"
+            ? "Duyệt"
+            : confirmShop.status === "ACTIVE"
+              ? "Tạm dừng"
+              : "Khôi phục";
+        const actionEn =
+          confirmShop.status === "PENDING"
+            ? "Approve"
+            : confirmShop.status === "ACTIVE"
+              ? "Suspend"
+              : "Restore";
+        return (
+          <AdminConfirmModal
+            busy={savingId === confirmShop.id}
+            busyLabel={tx("Đang xử lý...", "Processing...")}
+            cancelLabel={tx("Hủy", "Cancel")}
+            closeLabel={tx("Đóng", "Close")}
+            confirmLabel={tx(`Xác nhận ${actionVi.toLowerCase()}`, `Confirm ${actionEn}`)}
+            description={tx(
+              `Bạn có chắc chắn muốn ${actionVi.toLowerCase()} gian hàng "${confirmShop.name}"?`,
+              `Are you sure you want to ${actionEn.toLowerCase()} shop "${confirmShop.name}"?`,
+            )}
+            onCancel={() => setConfirmShop(null)}
+            onConfirm={() => void handleConfirmStatusAction()}
+            open={Boolean(confirmShop)}
+            title={tx(`${actionVi} gian hàng`, `${actionEn} Shop`)}
+            tone={confirmShop.status === "ACTIVE" ? "danger" : "primary"}
+          />
+        );
+      })()}
     </main>
   );
 }

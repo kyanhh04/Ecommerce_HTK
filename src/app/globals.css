@@ -3826,20 +3826,30 @@ body:has(.seller-reg-page) .site-full-footer {
   animation: htk-toast-enter 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.htk-toast-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.htk-toast-item.is-neutral::before {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .htk-toast-item::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
+  height: 4px;
   background: #0f766e;
   transform-origin: left center;
   animation: htk-toast-progress var(--toast-duration, 3000ms) linear forwards;
-}
-
-.htk-toast-item:hover::after {
-  animation-play-state: paused;
 }
 
 .htk-toast-item.is-success {

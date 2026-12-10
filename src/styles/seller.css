@@ -658,6 +658,34 @@
   background: #fafcfc;
 }
 
+.sc-table.sc-variant-table {
+  table-layout: fixed;
+  min-width: 640px;
+}
+
+.sc-table.sc-variant-table th,
+.sc-table.sc-variant-table td {
+  padding: 10px 6px;
+}
+
+.sc-table.sc-variant-table th:first-child,
+.sc-table.sc-variant-table td:first-child {
+  padding-left: 0;
+}
+
+.sc-table.sc-variant-table th:last-child,
+.sc-table.sc-variant-table td:last-child {
+  padding-right: 0;
+}
+
+.sc-table.sc-variant-table .sc-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+
 .sc-prod-cell {
   display: flex;
   align-items: center;

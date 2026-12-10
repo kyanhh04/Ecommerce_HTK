@@ -48,6 +48,7 @@ export interface AdminUser {
   isEmailVerified?: boolean;
   phoneVerifiedAt?: string | null;
   lastLoginAt?: string | null;
+  deletionRequestedAt?: string | null;
   deletedAt?: string | null;
   banReason?: string | null;
   bannedAt?: string | null;

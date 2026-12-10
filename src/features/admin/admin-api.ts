@@ -194,6 +194,27 @@ export async function adminUnbanUser(
   return { id: response.userId, status: response.status };
 }
 
+export async function adminApproveUserDeletion(
+  userId: string,
+): Promise<{ deleted: boolean; userId: string }> {
+  return adminRequest<{ deleted: boolean; userId: string }>(
+    `/v1/admin/users/${encodeURIComponent(userId)}/approve-deletion`,
+    { method: "POST" },
+  );
+}
+
+export async function adminRejectUserDeletion(
+  userId: string,
+): Promise<{ restored: boolean; userId: string; status: AdminUser["status"] }> {
+  return adminRequest<{
+    restored: boolean;
+    userId: string;
+    status: AdminUser["status"];
+  }>(`/v1/admin/users/${encodeURIComponent(userId)}/reject-deletion`, {
+    method: "POST",
+  });
+}
+
 export async function adminUpdateUserRole(
   userId: string,
   dto: UpdateUserRoleDto,

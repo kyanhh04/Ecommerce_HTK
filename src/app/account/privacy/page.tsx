@@ -14,16 +14,15 @@
  * limitations under the License.
  */
 
-import { AccountPrivacyView } from "@/features/user/account-privacy-view";
-import "@/styles/account-profile.css";
-import "@/styles/account-payment.css";
+import { AccountDashboardView } from "@/features/account/account-dashboard-view";
+import "@/styles/account-dashboard.css";
 
 export const metadata = {
-  title: "Những Thiết Lập Riêng Tư - HTK E-Commerce",
-  description: "Quản lý quyền riêng tư và dữ liệu cá nhân tại HTK.",
+  title: "Quyền riêng tư & Cá nhân hóa - HTK E-Commerce",
+  description: "Quản lý quyền riêng tư và gợi ý cá nhân hóa tại HTK.",
 };
 
 export default function AccountPrivacyPage() {
-  return <AccountPrivacyView />;
+  return <AccountDashboardView initialSidebarTab="privacy" />;
 }
 

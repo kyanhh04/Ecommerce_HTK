@@ -726,6 +726,57 @@ export function SellerDashboardView({
   // Overview states & computed KPIs
   const [overviewPeriod, setOverviewPeriod] = useState<"TODAY" | "7D" | "30D">("7D");
 
+  const overviewOrders = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    ).getTime();
+    const daysBack =
+      overviewPeriod === "TODAY" ? 0 : overviewPeriod === "7D" ? 6 : 29;
+    const cutoff = startOfToday - daysBack * 24 * 60 * 60 * 1000;
+    return orders.filter((o) => {
+      if (!o.createdAt) return false;
+      const ts = new Date(o.createdAt).getTime();
+      return !Number.isNaN(ts) && ts >= cutoff;
+    });
+  }, [orders, overviewPeriod]);
+
+  const overviewValidOrders = useMemo(
+    () =>
+      overviewOrders.filter(
+        (o) => o.status !== "CANCELLED" && o.status !== "EXPIRED",
+      ),
+    [overviewOrders],
+  );
+  const overviewTotalRevenueVnd = useMemo(
+    () =>
+      overviewValidOrders.reduce((sum, o) => sum + (o.shopTotalVnd || 0), 0),
+    [overviewValidOrders],
+  );
+  const overviewDeliveredRevenueVnd = useMemo(
+    () =>
+      overviewOrders
+        .filter((o) => o.status === "DELIVERED")
+        .reduce((sum, o) => sum + (o.shopTotalVnd || 0), 0),
+    [overviewOrders],
+  );
+  const overviewShippingOrders = useMemo(
+    () => overviewOrders.filter((o) => o.status === "SHIPPING"),
+    [overviewOrders],
+  );
+  const overviewActionNeededOrders = useMemo(
+    () =>
+      overviewOrders.filter(
+        (o) =>
+          o.status === "PENDING" ||
+          o.status === "CONFIRMED" ||
+          o.status === "PACKING",
+      ),
+    [overviewOrders],
+  );
+
   const validOrders = useMemo(
     () => orders.filter((o) => o.status !== "CANCELLED" && o.status !== "EXPIRED"),
     [orders],
@@ -741,10 +792,6 @@ export function SellerDashboardView({
   const deliveredRevenueVnd = useMemo(
     () => deliveredOrders.reduce((sum, o) => sum + (o.shopTotalVnd || 0), 0),
     [deliveredOrders],
-  );
-  const shippingOrders = useMemo(
-    () => orders.filter((o) => o.status === "SHIPPING"),
-    [orders],
   );
   const actionNeededOrders = useMemo(
     () =>
@@ -1152,6 +1199,95 @@ export function SellerDashboardView({
     { id: "v-init-1", name: "", price: "", stock: "", imageUrl: "" },
   ]);
   const [submittingProduct, setSubmittingProduct] = useState(false);
+  const [uploadingProductImage, setUploadingProductImage] = useState(false);
+  const [uploadingVariantId, setUploadingVariantId] = useState<string | null>(
+    null,
+  );
+
+  const handleUploadProductImageFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast(
+        tx(
+          "Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WebP).",
+          "Please select a valid image file (JPG, PNG, WebP).",
+        ),
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(
+        tx(
+          "Ảnh sản phẩm tối đa 5 MB.",
+          "Product image must be 5 MB or smaller.",
+        ),
+      );
+      return;
+    }
+    setUploadingProductImage(true);
+    try {
+      const uploaded = await uploadMedia(file, "products");
+      setProdImageUrl(uploaded.url);
+      showToast(tx("Đã tải ảnh sản phẩm lên.", "Product image uploaded."));
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : tx("Tải ảnh sản phẩm thất bại.", "Failed to upload product image."),
+      );
+    } finally {
+      setUploadingProductImage(false);
+    }
+  };
+
+  const handleUploadVariantImageFile = async (
+    variantId: string,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast(
+        tx(
+          "Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WebP).",
+          "Please select a valid image file (JPG, PNG, WebP).",
+        ),
+      );
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(
+        tx(
+          "Ảnh phân loại tối đa 5 MB.",
+          "Variant image must be 5 MB or smaller.",
+        ),
+      );
+      return;
+    }
+    setUploadingVariantId(variantId);
+    try {
+      const uploaded = await uploadMedia(file, "products");
+      setVariants((prev) =>
+        prev.map((item) =>
+          item.id === variantId ? { ...item, imageUrl: uploaded.url } : item,
+        ),
+      );
+      showToast(tx("Đã tải ảnh phân loại lên.", "Variant image uploaded."));
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : tx("Tải ảnh phân loại thất bại.", "Failed to upload variant image."),
+      );
+    } finally {
+      setUploadingVariantId(null);
+    }
+  };
 
   const handleGenerateSkuMatrix = () => {
     const parsedGroups = optionGroups
@@ -1192,8 +1328,8 @@ export function SellerDashboardView({
     if (combos.length > 60) {
       showToast(
         tx(
-          "Tổ hợp ma trận tối đa 60 SKU để dễ quản lý.",
-          "SKU matrix is capped at 60 combinations.",
+          "Tối đa 60 phân loại hàng cho mỗi sản phẩm để dễ quản lý.",
+          "Up to 60 product variants are supported for easier management.",
         ),
       );
       return;
@@ -1213,7 +1349,7 @@ export function SellerDashboardView({
     );
     showToast(
       tx(
-        `Đã sinh ${combos.length} phân loại SKU theo ma trận!`,
+        `Đã tạo ${combos.length} phân loại hàng!`,
         `Generated ${combos.length} SKU combinations!`,
       ),
     );
@@ -2191,12 +2327,6 @@ export function SellerDashboardView({
                     <h1 className="sc-h1">
                       {tx(`Tổng quan gian hàng ${shopName}`, `${shopName} Overview`)}
                     </h1>
-                    <p className="sc-subtitle">
-                      {tx(
-                        "Số liệu thực tế đồng bộ từ hệ thống đơn hàng và kho hàng",
-                        "Live metrics synced from order and inventory services",
-                      )}
-                    </p>
                   </div>
                   <div className="sc-segmented">
                     <button
@@ -2235,12 +2365,12 @@ export function SellerDashboardView({
                       className="sc-kpi-value"
                       style={{ fontVariantNumeric: "tabular-nums" }}
                     >
-                      {formatVND(totalRevenueVnd)}
+                      {formatVND(overviewTotalRevenueVnd)}
                     </div>
                     <div className="sc-kpi-foot">
                       <span>
                         {tx("Đã giao thành công:", "Delivered:")}{" "}
-                        <strong>{formatVND(deliveredRevenueVnd)}</strong>
+                        <strong>{formatVND(overviewDeliveredRevenueVnd)}</strong>
                       </span>
                     </div>
                   </div>
@@ -2255,13 +2385,13 @@ export function SellerDashboardView({
                       className="sc-kpi-value"
                       style={{ fontVariantNumeric: "tabular-nums" }}
                     >
-                      {orders.length}
+                      {overviewOrders.length}
                     </div>
                     <div className="sc-kpi-foot">
                       <span>
                         {tx("Hợp lệ:", "Valid:")}{" "}
                         <strong>
-                          {validOrders.length} {tx("đơn", "orders")}
+                          {overviewValidOrders.length} {tx("đơn", "orders")}
                         </strong>
                       </span>
                     </div>
@@ -2277,7 +2407,7 @@ export function SellerDashboardView({
                       className="sc-kpi-value"
                       style={{ fontVariantNumeric: "tabular-nums" }}
                     >
-                      {shippingOrders.length}
+                      {overviewShippingOrders.length}
                     </div>
                     <div className="sc-kpi-foot">
                       <span>{tx("Đang trên lộ trình giao", "Out for delivery")}</span>
@@ -2289,7 +2419,7 @@ export function SellerDashboardView({
                       <span className="sc-kpi-title">
                         {tx("Đơn cần xử lý", "Orders to process")}
                       </span>
-                      {actionNeededOrders.length > 0 && (
+                      {overviewActionNeededOrders.length > 0 && (
                         <span className="sc-pill-badge is-orange">
                           {tx("Ưu tiên", "Priority")}
                         </span>
@@ -2310,7 +2440,7 @@ export function SellerDashboardView({
                           fontVariantNumeric: "tabular-nums",
                         }}
                       >
-                        {actionNeededOrders.length}
+                        {overviewActionNeededOrders.length}
                       </span>
                       <button
                         onClick={() => setActiveTab("orders")}
@@ -3697,12 +3827,6 @@ export function SellerDashboardView({
                         ))}
                       </div>
                     </div>
-                    <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 10 }}>
-                      {tx(
-                        "Dữ liệu lấy trực tiếp từ danh mục hệ thống",
-                        "Live data from system catalog categories",
-                      )}
-                    </div>
                   </div>
                 </div>
 
@@ -3961,27 +4085,6 @@ export function SellerDashboardView({
                     </div>
                     <h1 className="sc-h1">{tx("Thêm sản phẩm mới", "Add new product")}</h1>
                   </div>
-
-                  <div className="sc-header-actions">
-                    <button
-                      className="sc-btn-outline"
-                      disabled={submittingProduct || !isShopApproved}
-                      onClick={() => void handleCreateNewProduct("HIDDEN")}
-                      type="button"
-                    >
-                      {tx("Lưu ẩn tạm thời", "Save as hidden")}
-                    </button>
-                    <button
-                      className="sc-btn-primary"
-                      disabled={submittingProduct || !isShopApproved}
-                      onClick={() => void handleCreateNewProduct("NOW")}
-                      type="button"
-                    >
-                      {submittingProduct
-                        ? tx("Đang đăng bán...", "Publishing...")
-                        : tx("Đăng bán ngay", "Publish now")}
-                    </button>
-                  </div>
                 </div>
 
                 {!isShopApproved ? (
@@ -4126,17 +4229,72 @@ export function SellerDashboardView({
                           </div>
 
                           <div>
-                            <label className="sc-field-label" htmlFor="prod-img-input">
-                              <span>{tx("URL ảnh sản phẩm (https://)", "Product image URL (https://)")}</span>
+                            <label className="sc-field-label" htmlFor="prod-img-upload">
+                              <span>{tx("Ảnh đại diện sản phẩm", "Product thumbnail image")}</span>
                             </label>
-                            <input
-                              className="sc-input"
-                              id="prod-img-input"
-                              onChange={(e) => setProdImageUrl(e.target.value)}
-                              placeholder="https://images.unsplash.com/photo-..."
-                              type="url"
-                              value={prodImageUrl}
-                            />
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 12,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              {prodImageUrl ? (
+                                <img
+                                  alt={prodTitle || tx("Ảnh sản phẩm", "Product image")}
+                                  src={prodImageUrl}
+                                  style={{
+                                    width: 64,
+                                    height: 64,
+                                    objectFit: "cover",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              ) : null}
+                              <label
+                                className="sc-btn-outline"
+                                htmlFor="prod-img-upload"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  cursor: uploadingProductImage ? "wait" : "pointer",
+                                  margin: 0,
+                                  opacity: uploadingProductImage ? 0.65 : 1,
+                                }}
+                              >
+                                <input
+                                  accept="image/*"
+                                  disabled={uploadingProductImage}
+                                  id="prod-img-upload"
+                                  onChange={(e) => void handleUploadProductImageFile(e)}
+                                  style={{ display: "none" }}
+                                  type="file"
+                                />
+                                {uploadingProductImage
+                                  ? tx("Đang tải ảnh...", "Uploading...")
+                                  : prodImageUrl
+                                    ? tx("Đổi ảnh", "Change image")
+                                    : tx("Tải ảnh lên", "Upload image")}
+                              </label>
+                              {prodImageUrl && (
+                                <button
+                                  className="sc-btn-outline"
+                                  disabled={uploadingProductImage}
+                                  onClick={() => setProdImageUrl("")}
+                                  style={{ padding: "6px 10px", fontSize: 12 }}
+                                  type="button"
+                                >
+                                  {tx("Xóa ảnh", "Remove")}
+                                </button>
+                              )}
+                              <span style={{ fontSize: 12, color: "#71717a" }}>
+                                {tx("JPG, PNG, WebP · Tối đa 5 MB", "JPG, PNG, WebP · Max 5 MB")}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -4157,8 +4315,8 @@ export function SellerDashboardView({
                             </div>
                             <div style={{ fontSize: 12, color: "#71717a" }}>
                               {tx(
-                                "Tạo phân loại thủ công hoặc dùng Ma trận SKU động theo nhiều thuộc tính",
-                                "Add variants manually or generate a multi-attribute SKU Matrix",
+                                "Nhập phân loại đơn giản hoặc tạo nhanh theo nhiều thuộc tính (Màu sắc, Kích cỡ...)",
+                                "Add variants manually or generate by multiple attributes (Color, Size...)",
                               )}
                             </div>
                           </div>
@@ -4170,7 +4328,7 @@ export function SellerDashboardView({
                           >
                             {useMatrixMode
                               ? tx("Chuyển về nhập đơn giản", "Switch to simple list")
-                              : tx("Dùng ma trận SKU động", "Use dynamic SKU matrix")}
+                              : tx("Phân loại nhiều thuộc tính", "Multi-attribute variants")}
                           </button>
                         </div>
 
@@ -4215,7 +4373,13 @@ export function SellerDashboardView({
                                       ),
                                     )
                                   }
-                                  placeholder={tx("VD: Màu sắc", "e.g. Color")}
+                                  placeholder={
+                                    gIdx === 0
+                                      ? tx("VD: Màu sắc", "e.g. Color")
+                                      : gIdx === 1
+                                        ? tx("VD: Kích cỡ", "e.g. Size")
+                                        : tx("VD: Dung lượng", "e.g. Capacity")
+                                  }
                                   type="text"
                                   value={grp.name}
                                 />
@@ -4231,7 +4395,13 @@ export function SellerDashboardView({
                                       ),
                                     )
                                   }
-                                  placeholder={tx("VD: Đen, Trắng, Xám", "e.g. Black, White, Gray")}
+                                  placeholder={
+                                    gIdx === 0
+                                      ? tx("VD: Đen, Trắng, Xám", "e.g. Black, White, Gray")
+                                      : gIdx === 1
+                                        ? tx("VD: S, M, L, XL", "e.g. S, M, L, XL")
+                                        : tx("VD: 128GB, 256GB", "e.g. 128GB, 256GB")
+                                  }
                                   type="text"
                                   value={grp.rawValues}
                                 />
@@ -4277,117 +4447,180 @@ export function SellerDashboardView({
                                 style={{ padding: "6px 14px", fontSize: 12 }}
                                 type="button"
                               >
-                                {tx("Sinh ma trận SKU", "Generate SKU matrix")}
+                                {tx("Tạo danh sách phân loại", "Generate variants")}
                               </button>
                             </div>
                           </div>
                         )}
 
-                        <table className="sc-table">
-                          <thead>
-                            <tr>
-                              <th>{tx("Tên phân loại", "Variant name")}</th>
-                              <th>{tx("Giá bán (VND)", "Price (VND)")}</th>
-                              <th>{tx("Tồn kho ban đầu", "Initial stock")}</th>
-                              <th>{tx("Ảnh riêng (tùy chọn)", "Variant image URL")}</th>
-                              <th />
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {variants.map((v, idx) => (
-                              <tr key={v.id}>
-                                <td>
-                                  <input
-                                    aria-label={tx(`Tên phân loại ${idx + 1}`, `Variant name ${idx + 1}`)}
-                                    className="sc-input"
-                                    onChange={(e) =>
-                                      setVariants((prev) =>
-                                        prev.map((item) =>
-                                          item.id === v.id
-                                            ? { ...item, name: e.target.value }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                    placeholder={tx("Ví dụ: Size 40 / Trắng", "e.g. Size 40 / White")}
-                                    type="text"
-                                    value={v.name}
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label={tx(`Giá bán phân loại ${idx + 1}`, `Variant price ${idx + 1}`)}
-                                    className="sc-input"
-                                    onChange={(e) =>
-                                      setVariants((prev) =>
-                                        prev.map((item) =>
-                                          item.id === v.id
-                                            ? { ...item, price: e.target.value }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                    placeholder={tx("Ví dụ: 450000", "e.g. 450000")}
-                                    type="number"
-                                    value={v.price}
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label={tx(`Tồn kho phân loại ${idx + 1}`, `Variant stock ${idx + 1}`)}
-                                    className="sc-input"
-                                    onChange={(e) =>
-                                      setVariants((prev) =>
-                                        prev.map((item) =>
-                                          item.id === v.id
-                                            ? { ...item, stock: e.target.value }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                    placeholder={tx("Ví dụ: 50", "e.g. 50")}
-                                    type="number"
-                                    value={v.stock}
-                                  />
-                                </td>
-                                <td>
-                                  <input
-                                    aria-label={tx(`Ảnh phân loại ${idx + 1}`, `Variant image ${idx + 1}`)}
-                                    className="sc-input"
-                                    onChange={(e) =>
-                                      setVariants((prev) =>
-                                        prev.map((item) =>
-                                          item.id === v.id
-                                            ? { ...item, imageUrl: e.target.value }
-                                            : item,
-                                        ),
-                                      )
-                                    }
-                                    placeholder="https://..."
-                                    type="url"
-                                    value={v.imageUrl ?? ""}
-                                  />
-                                </td>
-                                <td style={{ textAlign: "right" }}>
-                                  {variants.length > 1 && (
-                                    <button
-                                      className="sc-btn-outline"
-                                      onClick={() =>
+                        <div className="sc-table-wrap">
+                          <table className="sc-table sc-variant-table">
+                            <colgroup>
+                              <col style={{ width: "30%" }} />
+                              <col style={{ width: "21%" }} />
+                              <col style={{ width: "16%" }} />
+                              <col style={{ width: "24%" }} />
+                              <col style={{ width: "64px" }} />
+                            </colgroup>
+                            <thead>
+                              <tr>
+                                <th>{tx("Tên phân loại", "Variant name")}</th>
+                                <th>{tx("Giá bán (VND)", "Price (VND)")}</th>
+                                <th>{tx("Tồn kho ban đầu", "Initial stock")}</th>
+                                <th>{tx("Ảnh riêng (tùy chọn)", "Variant image (optional)")}</th>
+                                <th />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {variants.map((v, idx) => (
+                                <tr key={v.id}>
+                                  <td>
+                                    <input
+                                      aria-label={tx(`Tên phân loại ${idx + 1}`, `Variant name ${idx + 1}`)}
+                                      className="sc-input"
+                                      onChange={(e) =>
                                         setVariants((prev) =>
-                                          prev.filter((item) => item.id !== v.id),
+                                          prev.map((item) =>
+                                            item.id === v.id
+                                              ? { ...item, name: e.target.value }
+                                              : item,
+                                          ),
                                         )
                                       }
-                                      style={{ padding: "6px 10px", fontSize: 12 }}
-                                      type="button"
+                                      placeholder={tx("Ví dụ: Size 40 / Trắng", "e.g. Size 40 / White")}
+                                      type="text"
+                                      value={v.name}
+                                    />
+                                  </td>
+                                  <td>
+                                    <input
+                                      aria-label={tx(`Giá bán phân loại ${idx + 1}`, `Variant price ${idx + 1}`)}
+                                      className="sc-input"
+                                      onChange={(e) =>
+                                        setVariants((prev) =>
+                                          prev.map((item) =>
+                                            item.id === v.id
+                                              ? { ...item, price: e.target.value }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                      placeholder={tx("Ví dụ: 450000", "e.g. 450000")}
+                                      type="number"
+                                      value={v.price}
+                                    />
+                                  </td>
+                                  <td>
+                                    <input
+                                      aria-label={tx(`Tồn kho phân loại ${idx + 1}`, `Variant stock ${idx + 1}`)}
+                                      className="sc-input"
+                                      onChange={(e) =>
+                                        setVariants((prev) =>
+                                          prev.map((item) =>
+                                            item.id === v.id
+                                              ? { ...item, stock: e.target.value }
+                                              : item,
+                                          ),
+                                        )
+                                      }
+                                      placeholder={tx("Ví dụ: 50", "e.g. 50")}
+                                      type="number"
+                                      value={v.stock}
+                                    />
+                                  </td>
+                                  <td>
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 8,
+                                        flexWrap: "nowrap",
+                                      }}
                                     >
-                                      {tx("Xóa", "Remove")}
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                                      {v.imageUrl ? (
+                                        <img
+                                          alt={v.name || tx(`Ảnh phân loại ${idx + 1}`, `Variant ${idx + 1}`)}
+                                          src={v.imageUrl}
+                                          style={{
+                                            width: 36,
+                                            height: 36,
+                                            objectFit: "cover",
+                                            borderRadius: 4,
+                                            border: "1px solid #e4e4e7",
+                                            flexShrink: 0,
+                                          }}
+                                        />
+                                      ) : null}
+                                      <label
+                                        className="sc-btn-outline"
+                                        style={{
+                                          display: "inline-flex",
+                                          alignItems: "center",
+                                          padding: "6px 10px",
+                                          fontSize: 12,
+                                          margin: 0,
+                                          whiteSpace: "nowrap",
+                                          cursor: uploadingVariantId === v.id ? "wait" : "pointer",
+                                          opacity: uploadingVariantId === v.id ? 0.65 : 1,
+                                        }}
+                                      >
+                                        <input
+                                          accept="image/*"
+                                          aria-label={tx(`Tải ảnh phân loại ${idx + 1}`, `Upload variant image ${idx + 1}`)}
+                                          disabled={uploadingVariantId === v.id}
+                                          onChange={(e) => void handleUploadVariantImageFile(v.id, e)}
+                                          style={{ display: "none" }}
+                                          type="file"
+                                        />
+                                        {uploadingVariantId === v.id
+                                          ? tx("Đang tải...", "Uploading...")
+                                          : v.imageUrl
+                                            ? tx("Đổi ảnh", "Change")
+                                            : tx("Tải ảnh", "Upload")}
+                                      </label>
+                                      {v.imageUrl && (
+                                        <button
+                                          aria-label={tx("Xóa ảnh phân loại", "Remove variant image")}
+                                          className="sc-btn-outline"
+                                          disabled={uploadingVariantId === v.id}
+                                          onClick={() =>
+                                            setVariants((prev) =>
+                                              prev.map((item) =>
+                                                item.id === v.id
+                                                  ? { ...item, imageUrl: "" }
+                                                  : item,
+                                              ),
+                                            )
+                                          }
+                                          style={{ padding: "5px 8px", fontSize: 12 }}
+                                          type="button"
+                                        >
+                                          ✕
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td style={{ textAlign: "right" }}>
+                                    {variants.length > 1 && (
+                                      <button
+                                        className="sc-btn-outline"
+                                        onClick={() =>
+                                          setVariants((prev) =>
+                                            prev.filter((item) => item.id !== v.id),
+                                          )
+                                        }
+                                        style={{ padding: "6px 10px", fontSize: 12 }}
+                                        type="button"
+                                      >
+                                        {tx("Xóa", "Remove")}
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
 
                         <button
                           onClick={() =>
@@ -4478,7 +4711,7 @@ export function SellerDashboardView({
                             />
                             <div>
                               <div style={{ fontSize: 13, fontWeight: 600 }}>
-                                {tx("Đang bán ngay", "Publish immediately")}
+                                {tx("Đăng bán ngay", "Publish immediately")}
                               </div>
                               <div style={{ fontSize: 11.5, color: "#71717a" }}>
                                 {tx(
@@ -4519,6 +4752,22 @@ export function SellerDashboardView({
                             </div>
                           </label>
                         </div>
+                        <button
+                          className="sc-btn-primary"
+                          disabled={
+                            submittingProduct ||
+                            !isShopApproved ||
+                            uploadingProductImage ||
+                            Boolean(uploadingVariantId)
+                          }
+                          onClick={() => void handleCreateNewProduct(publishMode)}
+                          style={{ width: "100%", marginTop: 14 }}
+                          type="button"
+                        >
+                          {submittingProduct
+                            ? tx("Đang lưu sản phẩm...", "Saving product...")
+                            : tx("Lưu sản phẩm", "Save product")}
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -6110,8 +6359,8 @@ export function SellerDashboardView({
                               background: "#ffffff",
                               color:
                                 shopRecord.status === "SUSPENDED" ||
-                                shopRecord.status === "DELETION_BLOCKED" ||
-                                shopRecord.status === "DELETED"
+                                  shopRecord.status === "DELETION_BLOCKED" ||
+                                  shopRecord.status === "DELETED"
                                   ? "#e5482d"
                                   : "#18181b",
                             }}

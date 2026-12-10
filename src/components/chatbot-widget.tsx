@@ -45,22 +45,40 @@ function renderFormattedText(text: string): React.ReactNode {
 }
 import "@/styles/chatbot-widget.css";
 
-const SUGGESTIONS_VI = [
-  "Cách theo dõi hành trình đơn hàng",
-  "Cộng dồn voucher và Freeship thế nào?",
+const BUYER_SUGGESTIONS_VI = [
+  "Tìm giày sneaker dưới 1 triệu",
   "Tư vấn quà tặng tầm 500k",
-  "Tìm loa Bluetooth chống nước",
+  "Cộng dồn voucher và Freeship thế nào?",
+  "Cách theo dõi hành trình đơn hàng",
   "Đổi trả 7 ngày và đồng kiểm COD",
-  "Hướng dẫn Seller tạo vận đơn & đối soát COD",
+  "Tìm loa Bluetooth chống nước",
 ];
 
-const SUGGESTIONS_EN = [
-  "How to track live order delivery",
-  "How to stack discount & Freeship vouchers",
+const BUYER_SUGGESTIONS_EN = [
+  "Find sneakers under 1 million VND",
   "Gift ideas around 500k VND",
-  "Find waterproof Bluetooth speakers",
+  "How to stack discount & Freeship vouchers",
+  "How to track live order delivery",
   "7-day returns & COD inspection",
-  "Seller shipment booking & COD settlement",
+  "Find waterproof Bluetooth speakers",
+];
+
+const SELLER_SUGGESTIONS_VI = [
+  "Hướng dẫn tạo vận đơn và in phiếu giao hàng",
+  "Quy trình đối soát COD và nhận tiền về shop",
+  "Cách xử lý khi đơn hàng giao thất bại hoặc hoàn về",
+  "Quy định đăng sản phẩm và đề xuất danh mục mới",
+  "Cách tạo mã giảm giá và chương trình khuyến mãi cho shop",
+  "Điều kiện và quy trình duyệt hồ sơ mở gian hàng",
+];
+
+const SELLER_SUGGESTIONS_EN = [
+  "How to book shipments and print shipping labels",
+  "COD reconciliation and shop payout process",
+  "How to handle failed delivery or returning parcels",
+  "Product listing rules and proposing new categories",
+  "How to create shop vouchers and promotions",
+  "Shop registration requirements and approval process",
 ];
 
 const FAB_POS_STORAGE_KEY = "htk_ai_chat_fab_pos";
@@ -542,6 +560,7 @@ export function ChatbotWidget() {
         mode: "auto",
         conversationId,
         pathname: pathname ?? undefined,
+        locale,
       });
 
       if (answer.conversationId) {
@@ -595,7 +614,14 @@ export function ChatbotWidget() {
     setView("chat");
   };
 
-  const suggestions = locale === "en" ? SUGGESTIONS_EN : SUGGESTIONS_VI;
+  const isSellerPage = Boolean(pathname?.startsWith("/seller"));
+  const suggestions = isSellerPage
+    ? locale === "en"
+      ? SELLER_SUGGESTIONS_EN
+      : SELLER_SUGGESTIONS_VI
+    : locale === "en"
+      ? BUYER_SUGGESTIONS_EN
+      : BUYER_SUGGESTIONS_VI;
   const isLoggedIn = hasChatbotAuthSession();
 
   return (
@@ -829,20 +855,6 @@ export function ChatbotWidget() {
                                   {formatVnd(product.minPriceVnd)}
                                 </span>
                               </Link>
-                            ))}
-                          </div>
-                        )}
-
-                      {turn.answer?.sources &&
-                        turn.answer.sources.length > 0 && (
-                          <div className="ai-chat-sources">
-                            {turn.answer.sources.map((source) => (
-                              <span
-                                className="ai-chat-source-chip"
-                                key={source.key}
-                              >
-                                {source.title}
-                              </span>
                             ))}
                           </div>
                         )}

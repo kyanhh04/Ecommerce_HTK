@@ -27,6 +27,7 @@ import type {
   AdminI18nHistoryEntry,
   AdminI18nMessage,
 } from "@/features/admin/types";
+import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -45,6 +46,11 @@ export default function AdminI18nPage() {
   // History Modal
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [historyEntries, setHistoryEntries] = useState<AdminI18nHistoryEntry[]>([]);
+  const [resetTarget, setResetTarget] = useState<{
+    msg: AdminI18nMessage;
+    targetLocale: string;
+  } | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
 
   const loadMessages = React.useCallback(async () => {
     try {
@@ -106,16 +112,14 @@ export default function AdminI18nPage() {
     }
   };
 
-  const handleReset = async (msg: AdminI18nMessage, targetLocale: string) => {
-    if (
-      !confirm(
-        tx(
-          `Khôi phục bản dịch [${targetLocale}] của "${msg.key}" về mặc định catalog?`,
-          `Reset [${targetLocale}] translation for "${msg.key}" to catalog default?`,
-        ),
-      )
-    )
-      return;
+  const handleReset = (msg: AdminI18nMessage, targetLocale: string) => {
+    setResetTarget({ msg, targetLocale });
+  };
+
+  const handleConfirmReset = async () => {
+    if (!resetTarget) return;
+    const { msg, targetLocale } = resetTarget;
+    setIsResetting(true);
     try {
       await adminResetI18nMessage(msg.key, targetLocale);
       toast.success(
@@ -124,6 +128,7 @@ export default function AdminI18nPage() {
           `Reset [${targetLocale}] translation.`,
         ),
       );
+      setResetTarget(null);
       await loadMessages();
     } catch (err) {
       toast.error(
@@ -131,6 +136,8 @@ export default function AdminI18nPage() {
           ? err.message
           : tx("Khôi phục thất bại.", "Reset failed."),
       );
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -424,6 +431,26 @@ export default function AdminI18nPage() {
           </div>
         </div>
       )}
+
+      <AdminConfirmModal
+        busy={isResetting}
+        busyLabel={tx("Đang khôi phục...", "Resetting...")}
+        cancelLabel={tx("Hủy", "Cancel")}
+        closeLabel={tx("Đóng", "Close")}
+        confirmLabel={tx("Xác nhận khôi phục", "Confirm Reset")}
+        description={
+          resetTarget
+            ? tx(
+                `Khôi phục bản dịch [${resetTarget.targetLocale}] của "${resetTarget.msg.key}" về mặc định catalog?`,
+                `Reset [${resetTarget.targetLocale}] translation for "${resetTarget.msg.key}" to catalog default?`,
+              )
+            : ""
+        }
+        onCancel={() => setResetTarget(null)}
+        onConfirm={() => void handleConfirmReset()}
+        open={Boolean(resetTarget)}
+        title={tx("Khôi phục bản dịch", "Reset Translation")}
+      />
     </div>
   );
 }

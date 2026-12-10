@@ -18,11 +18,21 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { subscribeToToasts, type ToastItem } from "@/lib/toast";
 
 const MAX_VISIBLE_TOASTS = 3;
+const ADMIN_TOAST_DURATION_MS = 3000;
 
 export function ToastHost() {
+  const pathname = usePathname();
+  const isAdminRoute = Boolean(pathname?.startsWith("/admin"));
+  const isAdminRouteRef = useRef(isAdminRoute);
+
+  useEffect(() => {
+    isAdminRouteRef.current = isAdminRoute;
+  }, [isAdminRoute]);
+
   const [items, setItems] = useState<ToastItem[]>([]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
@@ -69,7 +79,9 @@ export function ToastHost() {
         return;
       }
 
-      const next = event.item;
+      const next: ToastItem = isAdminRouteRef.current
+        ? { ...event.item, durationMs: ADMIN_TOAST_DURATION_MS }
+        : event.item;
       setItems((prev) => {
         // Deduplicate rapid identical toast messages
         const deduped = prev.filter(
@@ -127,8 +139,6 @@ export function ToastHost() {
             aria-live={isError ? "assertive" : "polite"}
             className={`htk-toast-item ${toneClass}`}
             key={item.id}
-            onMouseEnter={() => clearTimer(item.id)}
-            onMouseLeave={() => scheduleDismiss(item)}
             role={isError ? "alert" : "status"}
             style={
               {

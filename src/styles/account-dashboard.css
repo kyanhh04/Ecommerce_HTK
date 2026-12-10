@@ -1205,9 +1205,53 @@
   white-space: nowrap;
 }
 
-.profile-link-btn:hover {
+.profile-link-btn:hover:not(:disabled) {
   text-decoration: underline;
   color: #00453e;
+}
+
+.profile-link-btn:disabled {
+  color: #71717a;
+  cursor: not-allowed;
+  opacity: 0.7;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.otp-six-group {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.otp-six-input {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #18181b;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.otp-six-input:focus {
+  border-color: #005b52;
+  box-shadow: 0 0 0 2px rgba(0, 91, 82, 0.14);
+}
+
+.otp-six-input:disabled {
+  background: #f6f6f7;
+  color: #71717a;
+  cursor: not-allowed;
 }
 
 .profile-radio-group {

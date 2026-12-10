@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   adminApproveShop,
+  adminApproveUserDeletion,
   adminBanUser,
   adminGetShops,
   adminGetUsers,
+  adminRejectUserDeletion,
   adminRestoreShop,
   adminSuspendShop,
   adminUnbanUser,
@@ -66,12 +68,12 @@ function formatDateTime(
   return Number.isNaN(date.getTime())
     ? tx("Chưa ghi nhận", "Never")
     : date.toLocaleString(locale === "en" ? "en-US" : "vi-VN", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
 }
 
 function getRoleLabel(role: Role, tx: (vi: string, en: string) => string): string {
@@ -93,7 +95,7 @@ function getUserStatus(
     case "ACTIVE":
       return { label: tx("Đang hoạt động", "Active"), tone: "active" };
     case "INACTIVE":
-      return { label: tx("Chưa kích hoạt", "Inactive"), tone: "neutral" };
+      return { label: tx("Ngừng hoạt động", "Inactive"), tone: "neutral" };
     case "BANNED":
       return { label: tx("Đã khóa", "Banned"), tone: "danger" };
   }
@@ -126,10 +128,6 @@ function getInitials(user: AdminUser): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-function csvCell(value: string) {
-  return `"${value.replace(/"/g, '""')}"`;
-}
-
 export default function AdminUsersPage() {
   const { locale, tx } = useI18n();
   const [tab, setTab] = useState<Tab>("USERS");
@@ -146,13 +144,19 @@ export default function AdminUsersPage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
 
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Ban modal state
+  // Ban & confirmation modal states
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
-  const [banReason, setBanReason] = useState("");
+  const [unbanTarget, setUnbanTarget] = useState<AdminUser | null>(null);
+  const [deletionActionTarget, setDeletionActionTarget] = useState<{
+    user: AdminUser;
+    mode: "approve" | "reject";
+  } | null>(null);
+  const [shopActionTarget, setShopActionTarget] = useState<AdminShop | null>(
+    null,
+  );
 
   const loadSummaryStats = useCallback(async () => {
     try {
@@ -290,42 +294,76 @@ export default function AdminUsersPage() {
     setMeta(EMPTY_META);
   };
 
-  const handleOpenBanOrUnban = async (user: AdminUser) => {
+  const handleOpenBanOrUnban = (user: AdminUser) => {
     if (user.role === "ADMIN") return;
     if (user.status === "BANNED") {
-      if (
-        !window.confirm(
-          tx(
-            `Mở khóa tài khoản ${user.email}?`,
-            `Unban account ${user.email}?`,
-          ),
-        )
-      )
-        return;
-      setSavingId(user.id);
-      try {
-        await adminUnbanUser(user.id);
-        toast.success(
-          tx(
-            `Đã mở khóa tài khoản ${user.email}.`,
-            `Unbanned account ${user.email}.`,
-          ),
-        );
-        await Promise.all([loadPage(), loadSummaryStats()]);
-      } catch (cause) {
-        toast.error(
-          cause instanceof Error
-            ? cause.message
-            : tx("Không thể mở khóa tài khoản.", "Unable to unban account."),
-        );
-      } finally {
-        setSavingId(null);
-      }
+      setUnbanTarget(user);
       return;
     }
 
     setBanTarget(user);
-    setBanReason("");
+  };
+
+  const handleConfirmUnban = async () => {
+    if (!unbanTarget) return;
+    setSavingId(unbanTarget.id);
+    try {
+      await adminUnbanUser(unbanTarget.id);
+      toast.success(
+        tx(
+          `Đã mở khóa tài khoản ${unbanTarget.email}.`,
+          `Unbanned account ${unbanTarget.email}.`,
+        ),
+      );
+      setUnbanTarget(null);
+      await Promise.all([loadPage(), loadSummaryStats()]);
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : tx("Không thể mở khóa tài khoản.", "Unable to unban account."),
+      );
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleConfirmDeletionAction = async () => {
+    if (!deletionActionTarget) return;
+    const { user, mode } = deletionActionTarget;
+    setSavingId(user.id);
+    try {
+      if (mode === "approve") {
+        await adminApproveUserDeletion(user.id);
+        toast.success(
+          tx(
+            `Đã duyệt xóa và chuyển tài khoản ${user.email} sang Ngừng hoạt động.`,
+            `Approved deletion and deactivated account ${user.email}.`,
+          ),
+        );
+      } else {
+        await adminRejectUserDeletion(user.id);
+        toast.success(
+          tx(
+            `Đã từ chối yêu cầu xóa và giữ hoạt động cho tài khoản ${user.email}.`,
+            `Rejected deletion and restored account ${user.email}.`,
+          ),
+        );
+      }
+      setDeletionActionTarget(null);
+      await Promise.all([loadPage(), loadSummaryStats()]);
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : tx(
+              "Không thể xử lý yêu cầu xóa tài khoản.",
+              "Unable to process account deletion request.",
+            ),
+      );
+    } finally {
+      setSavingId(null);
+    }
   };
 
   const handleConfirmBan = async (event: FormEvent) => {
@@ -334,9 +372,7 @@ export default function AdminUsersPage() {
     setSavingId(banTarget.id);
     try {
       await adminBanUser(banTarget.id, {
-        reason:
-          banReason.trim() ||
-          tx("Vi phạm chính sách sàn", "Platform policy violation"),
+        reason: tx("Vi phạm chính sách sàn", "Platform policy violation"),
       });
       toast.success(
         tx(
@@ -345,7 +381,6 @@ export default function AdminUsersPage() {
         ),
       );
       setBanTarget(null);
-      setBanReason("");
       await Promise.all([loadPage(), loadSummaryStats()]);
     } catch (cause) {
       toast.error(
@@ -358,7 +393,13 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleShopStatus = async (shop: AdminShop) => {
+  const handleShopStatus = (shop: AdminShop) => {
+    setShopActionTarget(shop);
+  };
+
+  const handleConfirmShopStatus = async () => {
+    if (!shopActionTarget) return;
+    const shop = shopActionTarget;
     const actionVi =
       shop.status === "PENDING"
         ? "Duyệt"
@@ -371,15 +412,6 @@ export default function AdminUsersPage() {
         : shop.status === "ACTIVE"
           ? "Suspend"
           : "Restore";
-    if (
-      !window.confirm(
-        tx(
-          `${actionVi} gian hàng "${shop.name}"?`,
-          `${actionEn} shop "${shop.name}"?`,
-        ),
-      )
-    )
-      return;
     setSavingId(shop.id);
     try {
       if (shop.status === "PENDING") {
@@ -395,6 +427,7 @@ export default function AdminUsersPage() {
           `Updated shop "${shop.name}" (${actionEn.toLowerCase()}).`,
         ),
       );
+      setShopActionTarget(null);
       await Promise.all([loadPage(), loadSummaryStats()]);
     } catch (cause) {
       toast.error(
@@ -407,98 +440,21 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleExportUsersCsv = async () => {
-    setExporting(true);
-    try {
-      const allRows: AdminUser[] = [];
-      let page = 1;
-      let totalPages = 1;
-      do {
-        const res = await adminGetUsers({
-          page,
-          limit: 100,
-          search: search || undefined,
-          role: roleFilter === "ALL" ? undefined : roleFilter,
-          status:
-            status === "ALL"
-              ? undefined
-              : (status as AdminUser["status"]),
-          sortOrder,
-        });
-        allRows.push(...res.items);
-        totalPages = Math.max(1, res.meta.totalPages);
-        page += 1;
-      } while (page <= totalPages && page <= 10);
-
-      const csv = [
-        [
-          tx("Mã người dùng", "User ID"),
-          tx("Họ tên", "Full Name"),
-          "Email",
-          tx("Số điện thoại", "Phone"),
-          tx("Vai trò", "Role"),
-          tx("Trạng thái", "Status"),
-          tx("Xác thực email", "Email Verified"),
-          tx("Đăng nhập gần nhất", "Last Login"),
-          tx("Ngày tạo", "Created At"),
-        ],
-        ...allRows.map((u) => [
-          u.id,
-          u.fullName ?? "",
-          u.email,
-          u.phoneNumber ?? "",
-          getRoleLabel(u.role, tx),
-          getUserStatus(u.status, tx).label,
-          u.isEmailVerified
-            ? tx("Đã xác thực", "Verified")
-            : tx("Chưa xác thực", "Unverified"),
-          formatDateTime(u.lastLoginAt, locale, tx),
-          formatDate(u.createdAt, locale),
-        ]),
-      ]
-        .map((row) => row.map(csvCell).join(","))
-        .join("\r\n");
-
-      const url = URL.createObjectURL(
-        new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = locale === "en" ? "users.csv" : "nguoi-dung.csv";
-      link.click();
-      URL.revokeObjectURL(url);
-      toast.success(
-        tx(
-          `Đã xuất ${allRows.length} người dùng ra file CSV.`,
-          `Exported ${allRows.length} users to CSV.`,
-        ),
-      );
-    } catch (cause) {
-      toast.error(
-        cause instanceof Error
-          ? cause.message
-          : tx("Xuất CSV thất bại.", "CSV export failed."),
-      );
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const statuses =
     tab === "USERS"
       ? [
-          ["ALL", tx("Tất cả trạng thái", "All statuses")],
-          ["ACTIVE", tx("Đang hoạt động", "Active")],
-          ["INACTIVE", tx("Chưa kích hoạt", "Inactive")],
-          ["BANNED", tx("Đã khóa", "Banned")],
-        ]
+        ["ALL", tx("Tất cả trạng thái", "All statuses")],
+        ["ACTIVE", tx("Đang hoạt động", "Active")],
+        ["INACTIVE", tx("Ngừng hoạt động", "Inactive")],
+        ["BANNED", tx("Đã khóa", "Banned")],
+      ]
       : [
-          ["ALL", tx("Tất cả trạng thái", "All statuses")],
-          ["PENDING", tx("Chờ duyệt", "Pending")],
-          ["ACTIVE", tx("Đang hoạt động", "Active")],
-          ["SUSPENDED", tx("Tạm dừng", "Suspended")],
-          ["DELETED", tx("Đã xóa", "Deleted")],
-        ];
+        ["ALL", tx("Tất cả trạng thái", "All statuses")],
+        ["PENDING", tx("Chờ duyệt", "Pending")],
+        ["ACTIVE", tx("Đang hoạt động", "Active")],
+        ["SUSPENDED", tx("Tạm dừng", "Suspended")],
+        ["DELETED", tx("Đã xóa", "Deleted")],
+      ];
 
   const hasActiveFilter =
     Boolean(search) || roleFilter !== "ALL" || status !== "ALL" || sortOrder !== "desc";
@@ -514,28 +470,6 @@ export default function AdminUsersPage() {
               "Manage accounts, roles, verification status, activity, and shop moderation.",
             )}
           </p>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            className="admin-button secondary"
-            disabled={loading}
-            onClick={() => void Promise.all([loadPage(), loadSummaryStats()])}
-            type="button"
-          >
-            {tx("Làm mới", "Refresh")}
-          </button>
-          {tab === "USERS" && (
-            <button
-              className="admin-button secondary"
-              disabled={exporting || loading}
-              onClick={() => void handleExportUsersCsv()}
-              type="button"
-            >
-              {exporting
-                ? tx("Đang xuất...", "Exporting...")
-                : tx("Xuất CSV", "Export CSV")}
-            </button>
-          )}
         </div>
       </header>
 
@@ -791,7 +725,14 @@ export default function AdminUsersPage() {
                     </tr>
                   ) : (
                     users.map((user) => {
-                      const statusMeta = getUserStatus(user.status, tx);
+                      const isPendingDeletion =
+                        user.status === "ACTIVE" && Boolean(user.deletionRequestedAt);
+                      const statusMeta = isPendingDeletion
+                        ? {
+                            label: tx("Chờ duyệt xóa", "Pending deletion"),
+                            tone: "warn",
+                          }
+                        : getUserStatus(user.status, tx);
                       return (
                         <tr key={user.id}>
                           <td>
@@ -822,9 +763,8 @@ export default function AdminUsersPage() {
                               <span>{user.email}</span>
                               <div className="admin-inline-tags">
                                 <span
-                                  className={`admin-mini-badge ${
-                                    user.isEmailVerified ? "tone-ok" : "tone-muted"
-                                  }`}
+                                  className={`admin-mini-badge ${user.isEmailVerified ? "tone-ok" : "tone-muted"
+                                    }`}
                                 >
                                   {user.isEmailVerified
                                     ? tx("Email đã xác thực", "Email verified")
@@ -868,19 +808,63 @@ export default function AdminUsersPage() {
                               >
                                 {tx("Chi tiết", "Details")}
                               </Link>
-                              {user.role !== "ADMIN" && (
-                                <button
-                                  disabled={savingId === user.id}
-                                  onClick={() => void handleOpenBanOrUnban(user)}
-                                  type="button"
-                                >
-                                  {savingId === user.id
-                                    ? "..."
-                                    : user.status === "BANNED"
-                                      ? tx("Mở khóa", "Unban")
-                                      : tx("Khóa", "Ban")}
-                                </button>
-                              )}
+                              {user.role !== "ADMIN" &&
+                                (isPendingDeletion ? (
+                                  <>
+                                    <button
+                                      disabled={savingId === user.id}
+                                      onClick={() =>
+                                        setDeletionActionTarget({
+                                          user,
+                                          mode: "approve",
+                                        })
+                                      }
+                                      style={{ color: "#e5482d" }}
+                                      type="button"
+                                    >
+                                      {savingId === user.id
+                                        ? "..."
+                                        : tx("Duyệt xóa", "Approve delete")}
+                                    </button>
+                                    <button
+                                      disabled={savingId === user.id}
+                                      onClick={() =>
+                                        setDeletionActionTarget({
+                                          user,
+                                          mode: "reject",
+                                        })
+                                      }
+                                      type="button"
+                                    >
+                                      {tx("Từ chối", "Reject")}
+                                    </button>
+                                  </>
+                                ) : user.status === "INACTIVE" ? (
+                                  <button
+                                    disabled={savingId === user.id}
+                                    onClick={() =>
+                                      setDeletionActionTarget({
+                                        user,
+                                        mode: "reject",
+                                      })
+                                    }
+                                    type="button"
+                                  >
+                                    {tx("Khôi phục", "Restore")}
+                                  </button>
+                                ) : (
+                                  <button
+                                    disabled={savingId === user.id}
+                                    onClick={() => void handleOpenBanOrUnban(user)}
+                                    type="button"
+                                  >
+                                    {savingId === user.id
+                                      ? "..."
+                                      : user.status === "BANNED"
+                                        ? tx("Mở khóa", "Unban")
+                                        : tx("Khóa", "Ban")}
+                                  </button>
+                                ))}
                             </div>
                           </td>
                         </tr>
@@ -1034,19 +1018,6 @@ export default function AdminUsersPage() {
               )}
             </p>
             <form className="admin-modal-form" onSubmit={handleConfirmBan}>
-              <label>
-                <span>{tx("Lý do khóa tài khoản", "Ban reason")}</span>
-                <textarea
-                  maxLength={300}
-                  onChange={(e) => setBanReason(e.target.value)}
-                  placeholder={tx(
-                    "Ví dụ: Vi phạm chính sách giao dịch, spam đơn hàng...",
-                    "e.g. Policy violation, order abuse...",
-                  )}
-                  rows={3}
-                  value={banReason}
-                />
-              </label>
               <div className="admin-modal-actions">
                 <button
                   className="admin-button secondary"
@@ -1069,6 +1040,194 @@ export default function AdminUsersPage() {
           </div>
         </div>
       )}
+
+      {deletionActionTarget && (
+        <div
+          aria-modal="true"
+          className="admin-modal-backdrop"
+          onClick={() => setDeletionActionTarget(null)}
+          role="dialog"
+        >
+          <div
+            className="admin-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="admin-modal-head">
+              <h2>
+                {deletionActionTarget.mode === "approve"
+                  ? tx("Duyệt xóa vĩnh viễn tài khoản", "Approve permanent deletion")
+                  : tx("Từ chối xóa & Khôi phục tài khoản", "Reject deletion & Restore")}
+              </h2>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                className="admin-button secondary"
+                onClick={() => setDeletionActionTarget(null)}
+                type="button"
+              >
+                {tx("Đóng", "Close")}
+              </button>
+            </header>
+            <p className="admin-modal-desc">
+              {deletionActionTarget.mode === "approve"
+                ? tx(
+                    `Xác nhận duyệt xóa tài khoản ${deletionActionTarget.user.email}? Tài khoản sẽ chuyển sang trạng thái Ngừng hoạt động (INACTIVE) và bị thu hồi toàn bộ phiên đăng nhập.`,
+                    `Approve deletion of ${deletionActionTarget.user.email}? The account will become INACTIVE and all sessions will be revoked.`,
+                  )
+                : tx(
+                    `Từ chối yêu cầu xóa và kích hoạt lại tài khoản ${deletionActionTarget.user.email}?`,
+                    `Reject deletion request and keep ${deletionActionTarget.user.email} active?`,
+                  )}
+            </p>
+            <div className="admin-modal-actions">
+              <button
+                className="admin-button secondary"
+                disabled={savingId === deletionActionTarget.user.id}
+                onClick={() => setDeletionActionTarget(null)}
+                type="button"
+              >
+                {tx("Hủy", "Cancel")}
+              </button>
+              <button
+                className={`admin-button ${deletionActionTarget.mode === "approve" ? "danger" : "primary"}`}
+                disabled={savingId === deletionActionTarget.user.id}
+                onClick={() => void handleConfirmDeletionAction()}
+                type="button"
+              >
+                {savingId === deletionActionTarget.user.id
+                  ? tx("Đang xử lý...", "Processing...")
+                  : deletionActionTarget.mode === "approve"
+                    ? tx("Xác nhận xóa", "Confirm delete")
+                    : tx("Xác nhận khôi phục", "Confirm restore")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {unbanTarget && (
+        <div
+          aria-modal="true"
+          className="admin-modal-backdrop"
+          onClick={() => setUnbanTarget(null)}
+          role="dialog"
+        >
+          <div
+            className="admin-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="admin-modal-head">
+              <h2>{tx("Mở khóa tài khoản", "Unban User Account")}</h2>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                className="admin-button secondary"
+                onClick={() => setUnbanTarget(null)}
+                type="button"
+              >
+                {tx("Đóng", "Close")}
+              </button>
+            </header>
+            <p className="admin-modal-desc">
+              {tx("Bạn có chắc chắn muốn mở khóa tài khoản", "Are you sure you want to unban")}{" "}
+              <strong>{unbanTarget.fullName || unbanTarget.email}</strong> (
+              {unbanTarget.email})?{" "}
+              {tx(
+                "Người dùng sẽ có thể đăng nhập và sử dụng lại tài khoản ngay sau khi mở khóa.",
+                "The user will be able to sign in and use their account again immediately.",
+              )}
+            </p>
+            <div className="admin-modal-actions">
+              <button
+                className="admin-button secondary"
+                disabled={savingId === unbanTarget.id}
+                onClick={() => setUnbanTarget(null)}
+                type="button"
+              >
+                {tx("Hủy", "Cancel")}
+              </button>
+              <button
+                className="admin-button primary"
+                disabled={savingId === unbanTarget.id}
+                onClick={() => void handleConfirmUnban()}
+                type="button"
+              >
+                {savingId === unbanTarget.id
+                  ? tx("Đang mở khóa...", "Unbanning...")
+                  : tx("Xác nhận mở khóa", "Confirm Unban")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shopActionTarget && (() => {
+        const actionVi =
+          shopActionTarget.status === "PENDING"
+            ? "Duyệt"
+            : shopActionTarget.status === "ACTIVE"
+              ? "Tạm dừng"
+              : "Khôi phục";
+        const actionEn =
+          shopActionTarget.status === "PENDING"
+            ? "Approve"
+            : shopActionTarget.status === "ACTIVE"
+              ? "Suspend"
+              : "Restore";
+        const isDanger = shopActionTarget.status === "ACTIVE";
+        return (
+          <div
+            aria-modal="true"
+            className="admin-modal-backdrop"
+            onClick={() => setShopActionTarget(null)}
+            role="dialog"
+          >
+            <div
+              className="admin-modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <header className="admin-modal-head">
+                <h2>
+                  {tx(`${actionVi} gian hàng`, `${actionEn} Shop`)}
+                </h2>
+                <button
+                  aria-label={tx("Đóng", "Close")}
+                  className="admin-button secondary"
+                  onClick={() => setShopActionTarget(null)}
+                  type="button"
+                >
+                  {tx("Đóng", "Close")}
+                </button>
+              </header>
+              <p className="admin-modal-desc">
+                {tx(
+                  `Bạn có chắc chắn muốn ${actionVi.toLowerCase()} gian hàng`,
+                  `Are you sure you want to ${actionEn.toLowerCase()} shop`,
+                )}{" "}
+                <strong>{shopActionTarget.name}</strong>?
+              </p>
+              <div className="admin-modal-actions">
+                <button
+                  className="admin-button secondary"
+                  disabled={savingId === shopActionTarget.id}
+                  onClick={() => setShopActionTarget(null)}
+                  type="button"
+                >
+                  {tx("Hủy", "Cancel")}
+                </button>
+                <button
+                  className={isDanger ? "admin-button danger" : "admin-button primary"}
+                  disabled={savingId === shopActionTarget.id}
+                  onClick={() => void handleConfirmShopStatus()}
+                  type="button"
+                >
+                  {savingId === shopActionTarget.id
+                    ? tx("Đang xử lý...", "Processing...")
+                    : tx(`Xác nhận ${actionVi.toLowerCase()}`, `Confirm ${actionEn}`)}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 }

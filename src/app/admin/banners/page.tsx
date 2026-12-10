@@ -25,6 +25,7 @@ import {
   adminUploadMedia,
 } from "@/features/admin/admin-api";
 import type { AdminBannerInput, Banner } from "@/features/admin/types";
+import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { toast } from "@/lib/toast";
 
 export default function AdminBannersPage() {
@@ -37,6 +38,8 @@ export default function AdminBannersPage() {
   const [editingBanner, setEditingBanner] = useState<Banner | null>(null);
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [isPending, startTransition] = useTransition();
+  const [deleteBannerId, setDeleteBannerId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   // Form inputs
   const [title, setTitle] = useState<string>("");
@@ -206,15 +209,22 @@ export default function AdminBannersPage() {
     }
   };
 
-  const handleDelete = async (bannerId: string) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa banner này không?")) return;
+  const handleDelete = (bannerId: string) => {
+    setDeleteBannerId(bannerId);
+  };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteBannerId) return;
+    setIsDeleting(true);
     try {
-      await adminDeleteBanner(bannerId);
-      setBanners((prev) => prev.filter((b) => b.id !== bannerId));
+      await adminDeleteBanner(deleteBannerId);
+      setBanners((prev) => prev.filter((b) => b.id !== deleteBannerId));
+      setDeleteBannerId(null);
       toast.success("Đã xóa banner.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Xóa banner thất bại.");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -804,6 +814,18 @@ export default function AdminBannersPage() {
           </div>
         </div>
       )}
+
+      <AdminConfirmModal
+        busy={isDeleting}
+        busyLabel="Đang xóa..."
+        confirmLabel="Xác nhận xóa"
+        description="Bạn có chắc chắn muốn xóa banner này không? Hành động này không thể hoàn tác."
+        onCancel={() => setDeleteBannerId(null)}
+        onConfirm={() => void handleConfirmDelete()}
+        open={Boolean(deleteBannerId)}
+        title="Xóa banner"
+        tone="danger"
+      />
     </div>
   );
 }

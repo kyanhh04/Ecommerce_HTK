@@ -75,16 +75,6 @@ function formatRefundRate(
   return `${formatted}%`;
 }
 
-function formatTime(iso: string, locale: "vi" | "en"): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString(locale === "en" ? "en-US" : "vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
 function getDisputeStatusMeta(
   status: OrderDisputeSummary["status"],
   tx: (vi: string, en: string) => string,
@@ -379,21 +369,7 @@ export default function AdminDashboardPage() {
       <header className="admin-page-header">
         <div>
           <h1>{tx("Tổng quan quản trị", "Admin Overview")}</h1>
-          {overview?.updatedAt && !loading && (
-            <p className="admin-dashboard-updated">
-              {tx("Cập nhật lúc", "Last updated at")}{" "}
-              {formatTime(overview.updatedAt, locale)}
-            </p>
-          )}
         </div>
-        <button
-          className="admin-button secondary"
-          disabled={loading}
-          onClick={() => void loadOverview()}
-          type="button"
-        >
-          {loading ? tx("Đang tải...", "Loading...") : tx("Làm mới", "Refresh")}
-        </button>
       </header>
 
       {error && (

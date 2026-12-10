@@ -32,6 +32,7 @@ import {
   THEME_PREVIEW_MESSAGE_TYPE,
 } from "@/features/user/theme";
 import type { ThemeColors } from "@/features/user/types";
+import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -50,6 +51,7 @@ export default function AdminThemePage() {
   const [history, setHistory] = useState<AdminThemeRevision[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [previewPath, setPreviewPath] = useState<PreviewPagePath>("/");
   const [previewViewport, setPreviewViewport] = useState<PreviewViewport>("desktop");
@@ -181,24 +183,20 @@ export default function AdminThemePage() {
     }
   };
 
-  const handleReset = async () => {
+  const handleReset = () => {
     if (!theme) return;
-    if (
-      !confirm(
-        tx(
-          "Bạn có chắc muốn khôi phục bảng màu về cấu hình gốc mặc định của sàn?",
-          "Are you sure you want to reset colors back to platform defaults?",
-        ),
-      )
-    ) {
-      return;
-    }
+    setShowResetModal(true);
+  };
+
+  const handleConfirmReset = async () => {
+    if (!theme) return;
     setSaving(true);
     try {
       const resetRes = await adminResetTheme(theme.version);
       setTheme(resetRes);
       setColors({ ...DEFAULT_THEME_COLORS, ...resetRes.colors });
       applyThemeToDom(resetRes.colors);
+      setShowResetModal(false);
       toast.success(
         tx("Đã khôi phục bảng màu gốc mặc định.", "Theme reset to default palette."),
       );
@@ -671,6 +669,23 @@ export default function AdminThemePage() {
           </table>
         </div>
       </div>
+
+      <AdminConfirmModal
+        busy={saving}
+        busyLabel={tx("Đang khôi phục...", "Resetting...")}
+        cancelLabel={tx("Hủy", "Cancel")}
+        closeLabel={tx("Đóng", "Close")}
+        confirmLabel={tx("Xác nhận khôi phục", "Confirm Reset")}
+        description={tx(
+          "Bạn có chắc muốn khôi phục bảng màu về cấu hình gốc mặc định của sàn?",
+          "Are you sure you want to reset colors back to platform defaults?",
+        )}
+        onCancel={() => setShowResetModal(false)}
+        onConfirm={() => void handleConfirmReset()}
+        open={showResetModal}
+        title={tx("Khôi phục bảng màu mặc định", "Reset Default Theme")}
+        tone="danger"
+      />
     </div>
   );
 }

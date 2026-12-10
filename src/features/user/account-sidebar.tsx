@@ -188,13 +188,7 @@ export function AccountSidebar({ activeTab }: AccountSidebarProps) {
           </ul>
         </div>
 
-        {isAdmin ? (
-          <div className="sidebar-nav-group">
-            <Link className="sidebar-nav-item-root" href="/admin">
-              <span>{tx("Về trang quản trị", "Admin Portal")}</span>
-            </Link>
-          </div>
-        ) : (
+        {!isAdmin && (
           <>
             {/* Group 3: Orders */}
             <div className="sidebar-nav-group">

@@ -376,9 +376,8 @@ export default function AdminLayout({
 
   return (
     <div
-      className={`admin-layout-root ${
-        pathname.startsWith("/admin/users/") ? "admin-layout-user-detail" : ""
-      }`}
+      className={`admin-layout-root ${pathname.startsWith("/admin/users/") ? "admin-layout-user-detail" : ""
+        }`}
     >
       {/* --------------------------------------------------------------------
           1. Sidebar Navigation
@@ -445,10 +444,35 @@ export default function AdminLayout({
         {/* Top Header Bar */}
         <header className="admin-top-header">
           <div className="admin-top-brand">
-            <Link href="/" style={{ textDecoration: "none" }}>
-              <span className="admin-brand-title-v2">
-                {tx("Trang chủ", "Home")}
-              </span>
+            <Link
+              aria-label={tx("Trang chủ", "Home")}
+              href="/"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#0f766e",
+                textDecoration: "none",
+                width: 34,
+                height: 34,
+                borderRadius: 6,
+              }}
+              title={tx("Trang chủ", "Home")}
+            >
+              <svg
+                aria-hidden="true"
+                fill="none"
+                height="20"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.8"
+                viewBox="0 0 24 24"
+                width="20"
+              >
+                <path d="M3 10.5 12 3l9 7.5" />
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+              </svg>
             </Link>
           </div>
 

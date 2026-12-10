@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
@@ -28,6 +28,12 @@ import {
   removeFavorite as removeFavoriteApi,
   type FavoriteProductItem,
 } from "@/features/user/favorites-client";
+import {
+  getPersonalizationServerSnapshot,
+  getPersonalizationSnapshot,
+  setPersonalizationEnabled,
+  subscribePersonalizationPreference,
+} from "@/features/catalog/recommendation-client";
 import { authFetch } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import { formatVnd } from "@/lib/format";
@@ -158,6 +164,7 @@ export type AccountSidebarTab =
   | "profile"
   | "address"
   | "password"
+  | "privacy"
   | "orders"
   | "notifications"
   | "vouchers"
@@ -295,6 +302,7 @@ const VALID_TABS: AccountSidebarTab[] = [
   "profile",
   "address",
   "password",
+  "privacy",
   "orders",
   "notifications",
   "vouchers",
@@ -306,6 +314,7 @@ const TAB_ROUTE_MAP: Record<AccountSidebarTab, string> = {
   profile: "/account",
   address: "/account/address",
   password: "/account/password",
+  privacy: "/account/privacy",
   orders: "/account/orders",
   notifications: "/account/notifications",
   vouchers: "/account/vouchers",
@@ -330,6 +339,8 @@ function resolveTabFromLocation(
       return "address";
     case "/account/password":
       return "password";
+    case "/account/privacy":
+      return "privacy";
     case "/account/orders":
       return "orders";
     case "/account/notifications":
@@ -355,6 +366,8 @@ function getSidebarLabel(
       return isEn ? "Addresses" : "Địa chỉ";
     case "password":
       return isEn ? "Change Password" : "Đổi mật khẩu";
+    case "privacy":
+      return isEn ? "Privacy" : "Quyền riêng tư";
     case "orders":
       return isEn ? "My Orders" : "Đơn mua";
     case "notifications":
@@ -368,6 +381,155 @@ function getSidebarLabel(
   }
 }
 
+const HIDE_REVIEW_NAME_STORAGE_KEY = "app_hide_review_name";
+const HIDE_REVIEW_NAME_EVENT = "app:hide-review-name-change";
+
+function getHideReviewNameSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(HIDE_REVIEW_NAME_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function getHideReviewNameServerSnapshot(): boolean {
+  return false;
+}
+
+function setHideReviewNamePreference(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      HIDE_REVIEW_NAME_STORAGE_KEY,
+      enabled ? "true" : "false",
+    );
+    window.dispatchEvent(new Event(HIDE_REVIEW_NAME_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function subscribeHideReviewName(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === HIDE_REVIEW_NAME_STORAGE_KEY) {
+      onStoreChange();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(HIDE_REVIEW_NAME_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(HIDE_REVIEW_NAME_EVENT, onStoreChange);
+  };
+}
+
+function maskReviewerName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) return "N***g";
+  const chars = Array.from(trimmed);
+  if (chars.length <= 2) return `${chars[0]}***`;
+  return `${chars[0]}***${chars[chars.length - 1]}`;
+}
+
+function OtpSixInput({
+  value,
+  onChange,
+  onComplete,
+  disabled = false,
+  ariaLabelPrefix,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onComplete: (code: string) => void;
+  disabled?: boolean;
+  ariaLabelPrefix: string;
+}) {
+  const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? "");
+
+  const applyDigits = (nextDigits: string[], focusIndex?: number) => {
+    const nextValue = nextDigits.join("").slice(0, 6);
+    onChange(nextValue);
+    if (typeof focusIndex === "number" && focusIndex >= 0 && focusIndex < 6) {
+      inputsRef.current[focusIndex]?.focus();
+    }
+    if (nextValue.length === 6 && !disabled) {
+      onComplete(nextValue);
+    }
+  };
+
+  return (
+    <div className="otp-six-group">
+      {digits.map((digit, index) => (
+        <input
+          aria-label={`${ariaLabelPrefix} ${index + 1}`}
+          autoComplete={index === 0 ? "one-time-code" : "off"}
+          autoFocus={index === 0}
+          className="otp-six-input"
+          disabled={disabled}
+          inputMode="numeric"
+          key={index}
+          maxLength={6}
+          onChange={(e) => {
+            const cleaned = e.target.value.replace(/\D/g, "");
+            if (!cleaned) {
+              const next = [...digits];
+              next[index] = "";
+              applyDigits(next);
+              return;
+            }
+            const next = [...digits];
+            if (cleaned.length > 1) {
+              for (let offset = 0; offset < cleaned.length && index + offset < 6; offset += 1) {
+                next[index + offset] = cleaned[offset];
+              }
+              const nextFocus = Math.min(index + cleaned.length, 5);
+              applyDigits(next, nextFocus);
+            } else {
+              next[index] = cleaned;
+              applyDigits(next, index < 5 ? index + 1 : index);
+            }
+          }}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => {
+            if (e.key === "Backspace") {
+              e.preventDefault();
+              const next = [...digits];
+              if (next[index]) {
+                next[index] = "";
+                applyDigits(next, index);
+              } else if (index > 0) {
+                next[index - 1] = "";
+                applyDigits(next, index - 1);
+              }
+            } else if (e.key === "ArrowLeft" && index > 0) {
+              e.preventDefault();
+              inputsRef.current[index - 1]?.focus();
+            } else if (e.key === "ArrowRight" && index < 5) {
+              e.preventDefault();
+              inputsRef.current[index + 1]?.focus();
+            }
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+            if (!pasted) return;
+            const next = Array.from({ length: 6 }, (_, i) => pasted[i] ?? "");
+            applyDigits(next, Math.min(pasted.length, 5));
+          }}
+          ref={(el) => {
+            inputsRef.current[index] = el;
+          }}
+          type="text"
+          value={digit}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function AccountDashboardView({
   initialSidebarTab = "profile",
 }: AccountDashboardViewProps) {
@@ -375,6 +537,18 @@ export function AccountDashboardView({
   const router = useRouter();
   const pathname = usePathname();
   const isAdmin = useIsAdminSession();
+  const personalizedRecs = useSyncExternalStore(
+    subscribePersonalizationPreference,
+    getPersonalizationSnapshot,
+    getPersonalizationServerSnapshot,
+  );
+  const hideNameOnReview = useSyncExternalStore(
+    subscribeHideReviewName,
+    getHideReviewNameSnapshot,
+    getHideReviewNameServerSnapshot,
+  );
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
   const [activeSidebarTab, setActiveSidebarTab] =
     useState<AccountSidebarTab>(initialSidebarTab);
@@ -602,6 +776,7 @@ export function AccountDashboardView({
   const [formDay, setFormDay] = useState(() => parseDob(sessionUser?.dateOfBirth).day);
   const [formMonth, setFormMonth] = useState(() => parseDob(sessionUser?.dateOfBirth).month);
   const [formYear, setFormYear] = useState(() => parseDob(sessionUser?.dateOfBirth).year);
+  const [dobError, setDobError] = useState<string | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Address state
@@ -772,9 +947,40 @@ export function AccountDashboardView({
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const hasAnyDob = Boolean(formYear || formMonth || formDay);
+    const hasFullDob = Boolean(formYear && formMonth && formDay);
+    if (hasAnyDob && !hasFullDob) {
+      setDobError(
+        tx(
+          "Vui lòng chọn đầy đủ ngày, tháng và năm sinh.",
+          "Please select day, month, and year of birth.",
+        ),
+      );
+      return;
+    }
+    if (hasFullDob) {
+      const y = Number(formYear);
+      const m = Number(formMonth);
+      const d = Number(formDay);
+      const checkDate = new Date(y, m - 1, d);
+      if (
+        checkDate.getFullYear() !== y ||
+        checkDate.getMonth() !== m - 1 ||
+        checkDate.getDate() !== d
+      ) {
+        setDobError(
+          tx(
+            "Ngày sinh không hợp lệ, vui lòng kiểm tra lại.",
+            "Invalid date of birth, please check again.",
+          ),
+        );
+        return;
+      }
+    }
+    setDobError(null);
+
     try {
       setIsSavingProfile(true);
-      const hasFullDob = Boolean(formYear && formMonth && formDay);
       const dob = hasFullDob ? `${formYear}-${formMonth}-${formDay}` : undefined;
       const payload: { fullName: string; gender: string; dateOfBirth?: string } = {
         fullName: formFullName.trim(),
@@ -918,6 +1124,10 @@ export function AccountDashboardView({
   };
 
   const handleOpenEmailModal = () => {
+    if (emailStep === 2 || emailStep === 3) {
+      setShowEmailModal(true);
+      return;
+    }
     setEmailOtp("");
     setNewEmailOtp("");
     setNewEmailInput("");
@@ -929,6 +1139,14 @@ export function AccountDashboardView({
     setEmailStep(1);
     setShowEmailModal(true);
     void sendEmailOtp(userEmail);
+  };
+
+  const handleCancelEmailModal = () => {
+    setShowEmailModal(false);
+    setEmailStep(1);
+    setEmailOtp("");
+    setNewEmailOtp("");
+    setNewEmailInput("");
   };
 
   const handleResendEmailOtp = () => {
@@ -943,9 +1161,9 @@ export function AccountDashboardView({
     }
   };
 
-  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanOtp = emailOtp.trim();
+  const verifyEmailOtpCode = async (codeOverride?: string) => {
+    if (isVerifyingEmailOtp) return;
+    const cleanOtp = (codeOverride ?? emailOtp).trim();
     if (cleanOtp.length < 6) {
       showToast(tx("Nhập đủ 6 số OTP", "Enter all 6 OTP digits"));
       return;
@@ -971,6 +1189,11 @@ export function AccountDashboardView({
     }
   };
 
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyEmailOtpCode();
+  };
+
   const handleSendOtpToNewEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = newEmailInput.trim().toLowerCase();
@@ -994,10 +1217,10 @@ export function AccountDashboardView({
     }
   };
 
-  const handleVerifyNewEmailAndSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const verifyNewEmailAndSaveCode = async (codeOverride?: string) => {
+    if (isSubmittingNewEmail) return;
     const cleanEmail = newEmailInput.trim().toLowerCase();
-    const cleanOtp = newEmailOtp.trim();
+    const cleanOtp = (codeOverride ?? newEmailOtp).trim();
     if (cleanOtp.length < 6) {
       showToast(tx("Nhập đủ 6 số OTP", "Enter all 6 OTP digits"));
       return;
@@ -1050,7 +1273,7 @@ export function AccountDashboardView({
         }
         window.dispatchEvent(new Event("auth-changed"));
         showToast(tx("Đã cập nhật email", "Email updated"));
-        setShowEmailModal(false);
+        handleCancelEmailModal();
       } else {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
         showToast(
@@ -1062,6 +1285,11 @@ export function AccountDashboardView({
     } finally {
       setIsSubmittingNewEmail(false);
     }
+  };
+
+  const handleVerifyNewEmailAndSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await verifyNewEmailAndSaveCode();
   };
 
   const fetchAddresses = useCallback(async () => {
@@ -1241,7 +1469,7 @@ export function AccountDashboardView({
   const fetchOrders = useCallback(async () => {
     const session = getStoredSession();
     const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!token || isAdminSession(session)) return;
     try {
       setIsLoadingOrders(true);
       setOrdersError(null);
@@ -1408,8 +1636,9 @@ export function AccountDashboardView({
   }, [tx]);
 
   const fetchVouchers = useCallback(async () => {
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) return;
+    const session = getStoredSession();
+    const token = session?.tokens?.accessToken;
+    if (!token || isAdminSession(session)) return;
     try {
       const [page, wallet] = await Promise.all([
         getMyVoucherWallet({ page: 1, pageSize: 100 }, token),
@@ -1623,6 +1852,43 @@ export function AccountDashboardView({
     setShowLogoutConfirm(true);
   };
 
+  const handleDeleteAccount = async () => {
+    if (isDeletingAccount) return;
+    setIsDeletingAccount(true);
+    try {
+      const res = await authFetch("/v1/users/me", { method: "DELETE" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as {
+          message?: string;
+        };
+        showToast(
+          body.message ||
+            tx(
+              "Không thể xóa tài khoản lúc này. Vui lòng thử lại.",
+              "Unable to delete account right now. Please try again.",
+            ),
+        );
+        return;
+      }
+      setShowDeleteAccountModal(false);
+      showToast(
+        tx(
+          "Đã gửi yêu cầu xóa tài khoản. Tài khoản vẫn hoạt động cho đến khi quản trị viên duyệt.",
+          "Account deletion request submitted. Your account remains active until approved by an admin.",
+        ),
+      );
+    } catch {
+      showToast(
+        tx(
+          "Không thể kết nối máy chủ để xóa tài khoản.",
+          "Could not connect to server to delete account.",
+        ),
+      );
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
   const confirmLogout = async () => {
     setIsLoggingOut(true);
     try {
@@ -1677,7 +1943,9 @@ export function AccountDashboardView({
                   rating: reviewRating,
                   comment: combinedComment,
                   variantName: item.variantName || "Tiêu chuẩn",
-                  reviewerName: userName,
+                  reviewerName: hideNameOnReview
+                    ? maskReviewerName(userName)
+                    : userName,
                 }),
               },
             );
@@ -1885,6 +2153,21 @@ export function AccountDashboardView({
               </div>
             </button>
 
+            {!isAdmin && (
+              <button
+                className={`account-menu-item ${activeSidebarTab === "privacy" ? "is-active" : ""}`}
+                onClick={() => handleSelectSidebarTab("privacy")}
+                type="button"
+              >
+                <div className="account-menu-left">
+                  <svg fill="none" height="16" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24" width="16">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  </svg>
+                  <span>{tx("Quyền riêng tư", "Privacy")}</span>
+                </div>
+              </button>
+            )}
+
             <div className="account-menu-divider" />
 
             {!isAdmin && (
@@ -1923,13 +2206,7 @@ export function AccountDashboardView({
               {effectiveUnreadNotifs > 0 && <span className="account-menu-dot-red" />}
             </button>
 
-            {isAdmin ? (
-              <Link className="account-menu-item" href="/admin" style={{ textDecoration: "none" }}>
-                <div className="account-menu-left">
-                  <span>{tx("Về trang quản trị", "Admin Portal")}</span>
-                </div>
-              </Link>
-            ) : (
+            {!isAdmin && (
               <>
                 <button
                   className={`account-menu-item ${activeSidebarTab === "vouchers" ? "is-active" : ""}`}
@@ -2434,7 +2711,15 @@ export function AccountDashboardView({
                           <select
                             aria-label={tx("Ngày sinh", "Birth day")}
                             className="profile-select"
-                            onChange={(e) => setFormDay(e.target.value)}
+                            onChange={(e) => {
+                              setFormDay(e.target.value);
+                              if (dobError) setDobError(null);
+                            }}
+                            style={
+                              dobError && (!formDay || Boolean(formDay && formMonth && formYear))
+                                ? { borderColor: "#e5482d" }
+                                : undefined
+                            }
                             value={formDay}
                           >
                             <option value="">{tx("Ngày", "Day")}</option>
@@ -2451,7 +2736,15 @@ export function AccountDashboardView({
                           <select
                             aria-label={tx("Tháng sinh", "Birth month")}
                             className="profile-select"
-                            onChange={(e) => setFormMonth(e.target.value)}
+                            onChange={(e) => {
+                              setFormMonth(e.target.value);
+                              if (dobError) setDobError(null);
+                            }}
+                            style={
+                              dobError && (!formMonth || Boolean(formDay && formMonth && formYear))
+                                ? { borderColor: "#e5482d" }
+                                : undefined
+                            }
                             value={formMonth}
                           >
                             <option value="">{tx("Tháng", "Month")}</option>
@@ -2468,7 +2761,15 @@ export function AccountDashboardView({
                           <select
                             aria-label={tx("Năm sinh", "Birth year")}
                             className="profile-select"
-                            onChange={(e) => setFormYear(e.target.value)}
+                            onChange={(e) => {
+                              setFormYear(e.target.value);
+                              if (dobError) setDobError(null);
+                            }}
+                            style={
+                              dobError && (!formYear || Boolean(formDay && formMonth && formYear))
+                                ? { borderColor: "#e5482d" }
+                                : undefined
+                            }
                             value={formYear}
                           >
                             <option value="">{tx("Năm", "Year")}</option>
@@ -2479,6 +2780,11 @@ export function AccountDashboardView({
                             ))}
                           </select>
                         </div>
+                        {dobError && (
+                          <span style={{ fontSize: 12, color: "#e5482d" }}>
+                            {dobError}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -2850,6 +3156,233 @@ export function AccountDashboardView({
                   </div>
                 </form>
               </div>
+            </div>
+          ) : activeSidebarTab === "privacy" ? (
+            <div className="profile-view-wrap">
+              <div className="profile-section-card">
+                <div className="profile-card-header">
+                  <h1 className="profile-card-title">
+                    {tx("Quyền riêng tư & Cá nhân hóa", "Privacy & Personalization")}
+                  </h1>
+                  <p className="profile-card-subtitle">
+                    {tx(
+                      "Kiểm soát quyền riêng tư và dữ liệu cá nhân của bạn trên sàn thương mại.",
+                      "Control your privacy preferences and personal data across the marketplace.",
+                    )}
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column" }}>
+                  {/* 1. Ẩn tên khi đánh giá */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 16,
+                      padding: "16px 0",
+                      borderBottom: "1px solid #e4e4e7",
+                    }}
+                  >
+                    <div style={{ maxWidth: 560 }}>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: "#18181b" }}>
+                        {tx(
+                          "Ẩn tên người dùng khi đánh giá sản phẩm",
+                          "Hide username on product reviews",
+                        )}
+                      </div>
+                      <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#71717a" }}>
+                        {tx(
+                          "Tên của bạn sẽ hiển thị dạng viết tắt (ví dụ: t***m) trên trang sản phẩm công khai.",
+                          "Your name will appear masked (e.g. t***m) on public product pages.",
+                        )}
+                      </p>
+                    </div>
+                    <label className="switch-toggle-wrap" style={{ flexShrink: 0 }}>
+                      <input
+                        aria-label={tx(
+                          "Ẩn tên người dùng khi đánh giá sản phẩm",
+                          "Hide username on product reviews",
+                        )}
+                        checked={hideNameOnReview}
+                        onChange={(e) => {
+                          setHideReviewNamePreference(e.target.checked);
+                          showToast(
+                            e.target.checked
+                              ? tx("Đã bật ẩn danh đánh giá", "Anonymous reviews enabled")
+                              : tx("Đã tắt ẩn danh đánh giá", "Anonymous reviews disabled"),
+                          );
+                        }}
+                        type="checkbox"
+                      />
+                      <span className="switch-toggle-slider" />
+                    </label>
+                  </div>
+
+                  {/* 2. Cá nhân hóa gợi ý sản phẩm */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 16,
+                      padding: "16px 0",
+                      borderBottom: "1px solid #e4e4e7",
+                    }}
+                  >
+                    <div style={{ maxWidth: 560 }}>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: "#18181b" }}>
+                        {tx(
+                          "Cá nhân hóa gợi ý sản phẩm",
+                          "Personalized product recommendations",
+                        )}
+                      </div>
+                      <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "#71717a" }}>
+                        {personalizedRecs
+                          ? tx(
+                              "Đang bật: Trang chủ ưu tiên gợi ý sản phẩm phù hợp với lịch sử xem, click và thêm vào giỏ của bạn.",
+                              "Enabled: The homepage prioritizes products tailored to your viewed, clicked, and cart items.",
+                            )
+                          : tx(
+                              "Đang tắt: Trang chủ chỉ hiển thị gợi ý phổ biến chung của toàn sàn, không dùng lịch sử hành vi cá nhân.",
+                              "Disabled: The homepage only shows general popular recommendations without using personal browsing history.",
+                            )}
+                      </p>
+                    </div>
+                    <label className="switch-toggle-wrap" style={{ flexShrink: 0 }}>
+                      <input
+                        aria-label={tx(
+                          "Cá nhân hóa gợi ý sản phẩm",
+                          "Personalized product recommendations",
+                        )}
+                        checked={personalizedRecs}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setPersonalizationEnabled(next);
+                          showToast(
+                            next
+                              ? tx(
+                                  "Đã bật gợi ý cá nhân hóa",
+                                  "Personalized recommendations enabled",
+                                )
+                              : tx(
+                                  "Đã tắt gợi ý cá nhân hóa",
+                                  "Personalized recommendations disabled",
+                                ),
+                          );
+                        }}
+                        type="checkbox"
+                      />
+                      <span className="switch-toggle-slider" />
+                    </label>
+                  </div>
+
+                  {/* 3. Yêu cầu xóa tài khoản */}
+                  <div
+                    style={{
+                      marginTop: 20,
+                      padding: 20,
+                      border: "1px solid #fecaca",
+                      borderRadius: 4,
+                      background: "#fff5f5",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 16,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ maxWidth: 520 }}>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: "#991b1b" }}>
+                        {tx("Yêu cầu xóa tài khoản", "Request account deletion")}
+                      </div>
+                      <p style={{ margin: "6px 0 0", fontSize: 13, lineHeight: 1.5, color: "#b91c1c" }}>
+                        {tx(
+                          "Sau khi tài khoản bị xóa, toàn bộ lịch sử đơn hàng, điểm thưởng và voucher sẽ bị hủy vĩnh viễn.",
+                          "Once deleted, all order history, reward points, and vouchers will be permanently lost.",
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setShowDeleteAccountModal(true)}
+                      style={{
+                        background: "#ffffff",
+                        border: "1px solid #e5482d",
+                        color: "#e5482d",
+                        minHeight: 44,
+                        padding: "0 16px",
+                        borderRadius: 4,
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                      type="button"
+                    >
+                      {tx("Yêu cầu xóa", "Request deletion")}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {showDeleteAccountModal && (
+                <div
+                  className="account-modal-backdrop"
+                  onClick={() => setShowDeleteAccountModal(false)}
+                >
+                  <div
+                    className="account-modal-box"
+                    onClick={(e) => e.stopPropagation()}
+                    style={{ maxWidth: 460 }}
+                  >
+                    <div className="account-modal-header">
+                      <h3 className="account-modal-title" style={{ color: "#e5482d" }}>
+                        {tx(
+                          "Xác nhận yêu cầu xóa tài khoản",
+                          "Confirm account deletion request",
+                        )}
+                      </h3>
+                      <button
+                        aria-label={tx("Đóng", "Close")}
+                        className="account-modal-close-btn"
+                        onClick={() => setShowDeleteAccountModal(false)}
+                        type="button"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="account-modal-body">
+                      <p style={{ fontSize: 14, color: "#52525b", lineHeight: 1.5, margin: 0 }}>
+                        {tx(
+                          "Bạn có chắc chắn muốn xóa tài khoản này không? Tất cả dữ liệu gồm các đơn hàng COD đang xử lý và lịch sử giao dịch sẽ không thể khôi phục.",
+                          "Are you sure you want to delete this account? All data including pending COD orders and transaction history cannot be recovered.",
+                        )}
+                      </p>
+                    </div>
+                    <div className="account-modal-footer">
+                      <button
+                        className="address-action-btn"
+                        disabled={isDeletingAccount}
+                        onClick={() => setShowDeleteAccountModal(false)}
+                        type="button"
+                      >
+                        {tx("Hủy bỏ", "Cancel")}
+                      </button>
+                      <button
+                        className="profile-btn-save"
+                        disabled={isDeletingAccount}
+                        onClick={() => void handleDeleteAccount()}
+                        style={{ background: "#e5482d" }}
+                        type="button"
+                      >
+                        {isDeletingAccount
+                          ? tx("Đang xóa...", "Deleting...")
+                          : tx("Đồng ý xóa", "Confirm delete")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : activeSidebarTab === "favorites" ? (
             <div className="favorites-view-wrap">
@@ -3596,10 +4129,9 @@ export function AccountDashboardView({
 
       {/* Modal: Thay đổi Email */}
       {showEmailModal && (
-        <div className="account-modal-backdrop" onClick={() => setShowEmailModal(false)}>
+        <div className="account-modal-backdrop">
           <div
             className="account-modal-box"
-            onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: 420 }}
           >
             <div className="account-modal-header">
@@ -3630,15 +4162,12 @@ export function AccountDashboardView({
                     )}{" "}
                     <strong>{userEmail}</strong>
                   </p>
-                  <input
-                    autoFocus
-                    className="profile-text-input"
-                    maxLength={6}
-                    onChange={(e) => setEmailOtp(e.target.value.replace(/\D/g, ""))}
-                    placeholder={tx("Nhập 6 số OTP", "Enter 6-digit OTP")}
-                    required
-                    style={{ maxWidth: "100%", letterSpacing: 4, fontWeight: 600 }}
-                    type="text"
+                  <OtpSixInput
+                    ariaLabelPrefix={tx("Số OTP thứ", "OTP digit")}
+                    disabled={isVerifyingEmailOtp}
+                    key="otp-step-1"
+                    onChange={setEmailOtp}
+                    onComplete={(code) => void verifyEmailOtpCode(code)}
                     value={emailOtp}
                   />
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -3662,7 +4191,7 @@ export function AccountDashboardView({
                 <div className="account-modal-footer">
                   <button
                     className="address-action-btn"
-                    onClick={() => setShowEmailModal(false)}
+                    onClick={handleCancelEmailModal}
                     type="button"
                   >
                     {tx("Hủy", "Cancel")}
@@ -3704,7 +4233,7 @@ export function AccountDashboardView({
                 <div className="account-modal-footer">
                   <button
                     className="address-action-btn"
-                    onClick={() => setShowEmailModal(false)}
+                    onClick={handleCancelEmailModal}
                     type="button"
                   >
                     {tx("Hủy", "Cancel")}
@@ -3730,15 +4259,12 @@ export function AccountDashboardView({
                     )}{" "}
                     <strong>{newEmailInput.trim().toLowerCase()}</strong>
                   </p>
-                  <input
-                    autoFocus
-                    className="profile-text-input"
-                    maxLength={6}
-                    onChange={(e) => setNewEmailOtp(e.target.value.replace(/\D/g, ""))}
-                    placeholder={tx("Nhập 6 số OTP", "Enter 6-digit OTP")}
-                    required
-                    style={{ maxWidth: "100%", letterSpacing: 4, fontWeight: 600 }}
-                    type="text"
+                  <OtpSixInput
+                    ariaLabelPrefix={tx("Số OTP thứ", "OTP digit")}
+                    disabled={isSubmittingNewEmail}
+                    key="otp-step-3"
+                    onChange={setNewEmailOtp}
+                    onComplete={(code) => void verifyNewEmailAndSaveCode(code)}
                     value={newEmailOtp}
                   />
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  adminApproveUserDeletion,
   adminBanUser,
   adminGetShops,
   adminGetUserById,
+  adminRejectUserDeletion,
   adminUnbanUser,
-  adminUpdateUserRole,
 } from "@/features/admin/admin-api";
 import type { AdminShop, AdminUserDetail } from "@/features/admin/types";
-import type { Role } from "@/features/user/types";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -42,7 +42,10 @@ function formatDateOnly(
     : date.toLocaleDateString(locale === "en" ? "en-US" : "vi-VN");
 }
 
-function getRoleLabel(role: Role, tx: (vi: string, en: string) => string): string {
+function getRoleLabel(
+  role: AdminUserDetail["role"],
+  tx: (vi: string, en: string) => string,
+): string {
   switch (role) {
     case "ADMIN":
       return tx("Quản trị viên", "Admin");
@@ -114,12 +117,10 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
   const { locale, tx } = useI18n();
   const [user, setUser] = useState<AdminUserDetail | null>(null);
   const [ownedShop, setOwnedShop] = useState<AdminShop | null>(null);
-  const [selectedRole, setSelectedRole] = useState<Role>("BUYER");
-  const [banReason, setBanReason] = useState("");
   const [showBanForm, setShowBanForm] = useState(false);
+  const [showUnbanModal, setShowUnbanModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingStatus, setSavingStatus] = useState(false);
-  const [savingRole, setSavingRole] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadUser = useCallback(async () => {
@@ -127,7 +128,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
       const data = await adminGetUserById(userId);
       setError(null);
       setUser(data);
-      setSelectedRole(data.role);
 
       // Look up shop owned by this user (if any)
       if (data.role === "SELLER" || data.email) {
@@ -180,27 +180,15 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
     }
   };
 
-  const handleUpdateRole = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!user || selectedRole === user.role) return;
-    if (
-      !window.confirm(
-        tx(
-          `Đổi vai trò của ${user.email} từ ${getRoleLabel(user.role, tx)} sang ${getRoleLabel(selectedRole, tx)}? Toàn bộ phiên đăng nhập hiện tại của người dùng sẽ bị thu hồi.`,
-          `Change role for ${user.email} from ${getRoleLabel(user.role, tx)} to ${getRoleLabel(selectedRole, tx)}? All active sessions will be revoked.`,
-        ),
-      )
-    ) {
-      return;
-    }
-
-    setSavingRole(true);
+  const handleApproveDeletion = async () => {
+    if (!user) return;
+    setSavingStatus(true);
     try {
-      await adminUpdateUserRole(user.id, { role: selectedRole });
+      await adminApproveUserDeletion(user.id);
       toast.success(
         tx(
-          `Đã chuyển vai trò sang ${getRoleLabel(selectedRole, tx)}. Người dùng cần đăng nhập lại.`,
-          `Role updated to ${getRoleLabel(selectedRole, tx)}. The user must sign in again.`,
+          `Đã duyệt xóa và chuyển tài khoản ${user.email} sang Ngừng hoạt động.`,
+          `Approved deletion and deactivated account ${user.email}.`,
         ),
       );
       await loadUser();
@@ -208,23 +196,48 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
       toast.error(
         cause instanceof Error
           ? cause.message
-          : tx(
-              "Không thể cập nhật vai trò người dùng.",
-              "Failed to update user role.",
-            ),
+          : tx("Không thể duyệt xóa tài khoản.", "Failed to approve deletion."),
       );
     } finally {
-      setSavingRole(false);
+      setSavingStatus(false);
     }
   };
 
-  const handleUnban = async () => {
+  const handleRejectDeletion = async () => {
     if (!user) return;
-    if (!window.confirm(tx(`Mở khóa tài khoản ${user.email}?`, `Unban ${user.email}?`))) return;
+    setSavingStatus(true);
+    try {
+      await adminRejectUserDeletion(user.id);
+      toast.success(
+        tx(
+          `Đã khôi phục tài khoản ${user.email}.`,
+          `Restored account ${user.email}.`,
+        ),
+      );
+      await loadUser();
+    } catch (cause) {
+      toast.error(
+        cause instanceof Error
+          ? cause.message
+          : tx("Không thể khôi phục tài khoản.", "Failed to restore account."),
+      );
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  const handleUnban = () => {
+    if (!user) return;
+    setShowUnbanModal(true);
+  };
+
+  const handleConfirmUnban = async () => {
+    if (!user) return;
     setSavingStatus(true);
     try {
       await adminUnbanUser(user.id);
       toast.success(tx(`Đã mở khóa tài khoản ${user.email}.`, `Unbanned ${user.email}.`));
+      setShowUnbanModal(false);
       await loadUser();
     } catch (cause) {
       toast.error(
@@ -243,7 +256,7 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
     setSavingStatus(true);
     try {
       await adminBanUser(user.id, {
-        reason: banReason.trim() || tx("Vi phạm chính sách sàn", "Policy violation"),
+        reason: tx("Vi phạm chính sách sàn", "Policy violation"),
       });
       toast.success(
         tx(
@@ -251,7 +264,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
           `Banned ${user.email} and revoked all active sessions.`,
         ),
       );
-      setBanReason("");
       setShowBanForm(false);
       await loadUser();
     } catch (cause) {
@@ -273,14 +285,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
         <Link className="admin-back-link" href="/admin/users">
           {tx("← Quay lại danh sách người dùng", "← Back to Users")}
         </Link>
-        <button
-          className="admin-button secondary"
-          disabled={loading}
-          onClick={() => void loadUser()}
-          type="button"
-        >
-          {tx("Làm mới", "Refresh")}
-        </button>
       </div>
 
       {error && (
@@ -338,10 +342,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
                       ? tx("Email đã xác thực", "Email verified")
                       : tx("Email chưa xác thực", "Email unverified")}
                   </span>
-                  <span className="admin-mini-badge tone-muted">
-                    {user.activeSessionsCount ?? 0}{" "}
-                    {tx("phiên đang hoạt động", "active sessions")}
-                  </span>
                 </div>
               </div>
             </div>
@@ -355,7 +355,39 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
                 {tx("Sao chép ID", "Copy ID")}
               </button>
               {user.role !== "ADMIN" &&
-                (user.status === "BANNED" ? (
+                (user.status === "ACTIVE" && user.deletionRequestedAt ? (
+                  <>
+                    <button
+                      className="admin-button danger"
+                      disabled={savingStatus}
+                      onClick={() => void handleApproveDeletion()}
+                      type="button"
+                    >
+                      {savingStatus
+                        ? tx("Đang xử lý...", "Processing...")
+                        : tx("Duyệt xóa (Ngừng hoạt động)", "Approve deletion")}
+                    </button>
+                    <button
+                      className="admin-button primary"
+                      disabled={savingStatus}
+                      onClick={() => void handleRejectDeletion()}
+                      type="button"
+                    >
+                      {tx("Từ chối xóa", "Reject deletion")}
+                    </button>
+                  </>
+                ) : user.status === "INACTIVE" ? (
+                  <button
+                    className="admin-button primary"
+                    disabled={savingStatus}
+                    onClick={() => void handleRejectDeletion()}
+                    type="button"
+                  >
+                    {savingStatus
+                      ? tx("Đang xử lý...", "Processing...")
+                      : tx("Khôi phục tài khoản", "Restore account")}
+                  </button>
+                ) : user.status === "BANNED" ? (
                   <button
                     className="admin-button primary"
                     disabled={savingStatus}
@@ -394,19 +426,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
                 )}
               </p>
               <form className="admin-modal-form" onSubmit={handleConfirmBan}>
-                <label>
-                  <span>{tx("Lý do khóa", "Ban reason")}</span>
-                  <textarea
-                    maxLength={300}
-                    onChange={(e) => setBanReason(e.target.value)}
-                    placeholder={tx(
-                      "Nhập lý do khóa tài khoản...",
-                      "Enter ban reason...",
-                    )}
-                    rows={2}
-                    value={banReason}
-                  />
-                </label>
                 <div className="admin-modal-actions">
                   <button
                     className="admin-button secondary"
@@ -474,12 +493,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
                   <dd>{formatDateTime(user.lastLoginAt, locale, tx)}</dd>
                 </div>
                 <div>
-                  <dt>{tx("Phiên đang hoạt động", "Active Sessions")}</dt>
-                  <dd>
-                    {user.activeSessionsCount ?? 0} {tx("phiên", "sessions")}
-                  </dd>
-                </div>
-                <div>
                   <dt>{tx("Ngày tạo tài khoản", "Created At")}</dt>
                   <dd>{formatDateTime(user.createdAt, locale, tx)}</dd>
                 </div>
@@ -491,49 +504,6 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
             </section>
 
             <div style={{ display: "grid", gap: 16, alignContent: "start" }}>
-              <section
-                aria-label={tx("Phân quyền vai trò", "Role Management")}
-                className="admin-data-card"
-              >
-                <h2 style={{ marginBottom: 10 }}>
-                  {tx("Phân quyền vai trò", "Role Management")}
-                </h2>
-                <p className="admin-modal-desc" style={{ marginBottom: 12 }}>
-                  {tx(
-                    "Thay đổi vai trò sẽ tự động đăng xuất tài khoản khỏi mọi thiết bị đang mở.",
-                    "Changing the role will sign this user out of all active devices.",
-                  )}
-                </p>
-                <form
-                  onSubmit={handleUpdateRole}
-                  style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}
-                >
-                  <label style={{ display: "grid", gap: 6, flex: "1 1 180px" }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: "#475569" }}>
-                      {tx("Vai trò tài khoản", "Account Role")}
-                    </span>
-                    <select
-                      className="admin-data-input"
-                      onChange={(e) => setSelectedRole(e.target.value as Role)}
-                      value={selectedRole}
-                    >
-                      <option value="BUYER">{tx("Người mua (BUYER)", "Buyer (BUYER)")}</option>
-                      <option value="SELLER">{tx("Người bán (SELLER)", "Seller (SELLER)")}</option>
-                      <option value="ADMIN">{tx("Quản trị viên (ADMIN)", "Admin (ADMIN)")}</option>
-                    </select>
-                  </label>
-                  <button
-                    className="admin-button primary"
-                    disabled={savingRole || selectedRole === user.role}
-                    type="submit"
-                  >
-                    {savingRole
-                      ? tx("Đang lưu...", "Saving...")
-                      : tx("Lưu vai trò", "Save Role")}
-                  </button>
-                </form>
-              </section>
-
               <section
                 aria-label={tx("Gian hàng sở hữu", "Owned Shop")}
                 className="admin-data-card"
@@ -650,6 +620,60 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
           </div>
         </>
       ) : null}
+
+      {showUnbanModal && user && (
+        <div
+          aria-modal="true"
+          className="admin-modal-backdrop"
+          onClick={() => setShowUnbanModal(false)}
+          role="dialog"
+        >
+          <div
+            className="admin-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="admin-modal-head">
+              <h2>{tx("Mở khóa tài khoản", "Unban User Account")}</h2>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                className="admin-button secondary"
+                onClick={() => setShowUnbanModal(false)}
+                type="button"
+              >
+                {tx("Đóng", "Close")}
+              </button>
+            </header>
+            <p className="admin-modal-desc">
+              {tx("Bạn có chắc chắn muốn mở khóa tài khoản", "Are you sure you want to unban")}{" "}
+              <strong>{user.fullName || user.email}</strong> ({user.email})?{" "}
+              {tx(
+                "Người dùng sẽ có thể đăng nhập và sử dụng lại tài khoản ngay sau khi mở khóa.",
+                "The user will be able to sign in and use their account again immediately.",
+              )}
+            </p>
+            <div className="admin-modal-actions">
+              <button
+                className="admin-button secondary"
+                disabled={savingStatus}
+                onClick={() => setShowUnbanModal(false)}
+                type="button"
+              >
+                {tx("Hủy", "Cancel")}
+              </button>
+              <button
+                className="admin-button primary"
+                disabled={savingStatus}
+                onClick={() => void handleConfirmUnban()}
+                type="button"
+              >
+                {savingStatus
+                  ? tx("Đang mở khóa...", "Unbanning...")
+                  : tx("Xác nhận mở khóa", "Confirm Unban")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

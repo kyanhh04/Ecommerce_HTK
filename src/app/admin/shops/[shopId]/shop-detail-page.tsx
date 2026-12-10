@@ -13,6 +13,7 @@ import type {
   AdminShopAuditLog,
   AdminShopDetail,
 } from "@/features/admin/types";
+import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -66,6 +67,25 @@ function formatRating(
   return `${avgStr}/5 (${countStr} ${tx("đánh giá", "reviews")})`;
 }
 
+function formatAuditReason(reason: string | null | undefined, tx: TxFn) {
+  if (!reason) return tx("Không có ghi chú", "No notes");
+  switch (reason) {
+    case "Admin approved shop":
+      return tx("Quản trị viên đã duyệt gian hàng", "Admin approved shop");
+    case "Admin suspended shop":
+      return tx("Quản trị viên đã tạm dừng gian hàng", "Admin suspended shop");
+    case "Admin restored suspended shop":
+      return tx(
+        "Quản trị viên đã khôi phục gian hàng tạm dừng",
+        "Admin restored suspended shop",
+      );
+    case "Admin restored shop":
+      return tx("Quản trị viên đã khôi phục gian hàng", "Admin restored shop");
+    default:
+      return reason;
+  }
+}
+
 export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
   const { locale, tx } = useI18n();
   const [shop, setShop] = useState<AdminShopDetail | null>(null);
@@ -75,6 +95,7 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [logoLoadError, setLogoLoadError] = useState(false);
   const [bannerLoadError, setBannerLoadError] = useState(false);
+  const [showStatusConfirm, setShowStatusConfirm] = useState(false);
 
   const loadShop = useCallback(async () => {
     try {
@@ -111,30 +132,13 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
     };
   }, [loadShop]);
 
-  const handleStatusAction = async () => {
+  const handleStatusAction = () => {
     if (!shop) return;
-    const actionVi =
-      shop.status === "PENDING"
-        ? "Duyệt"
-        : shop.status === "ACTIVE"
-          ? "Tạm dừng"
-          : "Khôi phục";
-    const actionEn =
-      shop.status === "PENDING"
-        ? "Approve"
-        : shop.status === "ACTIVE"
-          ? "Suspend"
-          : "Restore";
-    if (
-      !window.confirm(
-        tx(
-          `${actionVi} gian hàng "${shop.name}"?`,
-          `${actionEn} shop "${shop.name}"?`,
-        ),
-      )
-    )
-      return;
+    setShowStatusConfirm(true);
+  };
 
+  const handleConfirmStatusAction = async () => {
+    if (!shop) return;
     setSaving(true);
     try {
       let updated: AdminShop;
@@ -146,6 +150,8 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
         updated = await adminRestoreShop(shop.id);
       }
       setShop((current) => (current ? { ...current, ...updated } : current));
+      setShowStatusConfirm(false);
+      await loadShop();
       toast.success(
         tx("Đã cập nhật trạng thái gian hàng.", "Shop status updated."),
       );
@@ -250,7 +256,6 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
                 </div>
                 <div style={{ fontSize: 13, color: "#71717a", marginTop: 4 }}>
                   {getStatusLabel(shop.status, tx)}
-                  {shop.slug ? ` · /shops/${shop.slug}` : ""}
                 </div>
                 {shop.slug && shop.status === "ACTIVE" && (
                   <Link
@@ -303,10 +308,6 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
               <div>
                 <dt>{tx("Tên gian hàng", "Shop name")}</dt>
                 <dd>{shop.name}</dd>
-              </div>
-              <div>
-                <dt>Slug</dt>
-                <dd>{shop.slug || "—"}</dd>
               </div>
               <div>
                 <dt>{tx("Trạng thái", "Status")}</dt>
@@ -417,12 +418,7 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
                       {getStatusLabel(entry.oldStatus, tx)} →{" "}
                       {getStatusLabel(entry.newStatus, tx)}
                     </strong>
-                    <span>{entry.reason || tx("Không có ghi chú", "No notes")}</span>
-                    {entry.operatorId && (
-                      <span>
-                        {tx("Người thực hiện:", "Operator:")} {entry.operatorId}
-                      </span>
-                    )}
+                    <span>{formatAuditReason(entry.reason, tx)}</span>
                     <span>{formatDate(entry.createdAt, locale, tx)}</span>
                   </li>
                 ))}
@@ -431,6 +427,39 @@ export default function ShopDetailPage({ shopId }: ShopDetailPageProps) {
           </section>
         </>
       ) : null}
+
+      {shop && (() => {
+        const actionVi =
+          shop.status === "PENDING"
+            ? "Duyệt"
+            : shop.status === "ACTIVE"
+              ? "Tạm dừng"
+              : "Khôi phục";
+        const actionEn =
+          shop.status === "PENDING"
+            ? "Approve"
+            : shop.status === "ACTIVE"
+              ? "Suspend"
+              : "Restore";
+        return (
+          <AdminConfirmModal
+            busy={saving}
+            busyLabel={tx("Đang xử lý...", "Processing...")}
+            cancelLabel={tx("Hủy", "Cancel")}
+            closeLabel={tx("Đóng", "Close")}
+            confirmLabel={tx(`Xác nhận ${actionVi.toLowerCase()}`, `Confirm ${actionEn}`)}
+            description={tx(
+              `Bạn có chắc chắn muốn ${actionVi.toLowerCase()} gian hàng "${shop.name}"?`,
+              `Are you sure you want to ${actionEn.toLowerCase()} shop "${shop.name}"?`,
+            )}
+            onCancel={() => setShowStatusConfirm(false)}
+            onConfirm={() => void handleConfirmStatusAction()}
+            open={showStatusConfirm}
+            title={tx(`${actionVi} gian hàng`, `${actionEn} Shop`)}
+            tone={shop.status === "ACTIVE" ? "danger" : "primary"}
+          />
+        );
+      })()}
     </main>
   );
 }

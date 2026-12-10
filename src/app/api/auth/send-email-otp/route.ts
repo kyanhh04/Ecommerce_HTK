@@ -34,11 +34,13 @@ export async function POST(req: Request) {
       expiresAt: Date.now() + 5 * 60 * 1000, // 5 mins
     });
 
-    const smtpUser = process.env.SMTP_USER;
-    const smtpPass = process.env.SMTP_PASS;
+    const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+    const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD;
 
     if (!smtpUser || !smtpPass) {
-      console.error("Missing SMTP_USER or SMTP_PASS environment variables");
+      console.error(
+        "Missing SMTP_USER/GMAIL_USER or SMTP_PASS/GMAIL_APP_PASSWORD environment variables",
+      );
       return NextResponse.json(
           { error: "Lỗi cấu hình máy chủ gửi email." },
           { status: 500 },
@@ -56,20 +58,35 @@ export async function POST(req: Request) {
     });
 
     await transporter.sendMail({
-      from: `"HTK E-Commerce" <${smtpUser}>`,
+      from: `"HTK Shop" <${smtpUser}>`,
+      replyTo: smtpUser,
       to: cleanEmail,
-      subject: `[HTK] Mã xác thực OTP cập nhật email: ${otp}`,
+      subject: "Mã xác nhận thay đổi địa chỉ email - HTK",
+      text: [
+        "Xin chào,",
+        "",
+        "Bạn vừa yêu cầu thay đổi địa chỉ email cho tài khoản tại HTK.",
+        `Mã xác nhận của bạn là: ${otp}`,
+        "",
+        "Mã có hiệu lực trong 5 phút. Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.",
+        "",
+        "Trân trọng,",
+        "Đội ngũ HTK",
+      ].join("\n"),
       html: `
-        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
-          <h2 style="color: #0f766e; margin-top: 0;">Xác thực thay đổi Email tại HTK</h2>
-          <p style="color: #334155; font-size: 14px; line-height: 1.6;">
-            Bạn vừa yêu cầu thay đổi địa chỉ email trên hệ thống sàn thương mại điện tử HTK. Vui lòng nhập mã xác thực OTP dưới đây:
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; color: #334155;">
+          <h2 style="color: #0f766e; margin-top: 0;">Xác nhận thay đổi email</h2>
+          <p style="font-size: 14px; line-height: 1.6;">
+            Xin chào, bạn vừa yêu cầu thay đổi địa chỉ email cho tài khoản tại HTK. Vui lòng nhập mã xác nhận bên dưới để tiếp tục:
           </p>
-          <div style="background: #f1f5f9; padding: 16px; text-align: center; border-radius: 6px; margin: 24px 0;">
-            <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #0f766e;">${otp}</span>
+          <div style="background: #f1f5f9; padding: 16px; text-align: center; border-radius: 6px; margin: 20px 0;">
+            <span style="font-size: 30px; font-weight: bold; letter-spacing: 6px; color: #0f766e;">${otp}</span>
           </div>
-          <p style="color: #64748b; font-size: 13px;">
-            Mã này có hiệu lực trong vòng <strong>5 phút</strong>. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.
+          <p style="color: #64748b; font-size: 13px; line-height: 1.5;">
+            Mã có hiệu lực trong <strong>5 phút</strong>. Nếu bạn không thực hiện yêu cầu này, bạn có thể bỏ qua email này.
+          </p>
+          <p style="color: #94a3b8; font-size: 12px; margin-bottom: 0;">
+            Trân trọng,<br />Đội ngũ HTK
           </p>
         </div>
       `,

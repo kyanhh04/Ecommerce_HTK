@@ -119,11 +119,18 @@ const POLICY_KEYWORDS_ASCII = [
   "return",
   "refund",
   "shipping",
+  "delivery",
+  "track",
   "tracking",
+  "how to",
+  "order status",
+  "cancel order",
   "policy",
   "warranty",
   "payment",
   "coupon",
+  "loyalty",
+  "points",
   "account",
   "seller",
   "open a shop",
@@ -217,6 +224,7 @@ export async function sendChatbotMessage(params: {
   mode?: "auto" | "search" | "policy";
   conversationId?: string | null;
   pathname?: string;
+  locale?: "vi" | "en";
 }): Promise<ChatAnswer> {
   const session = getStoredSession();
   const accessToken = session?.tokens?.accessToken;
@@ -239,6 +247,7 @@ export async function sendChatbotMessage(params: {
   return gatewayRequest<ChatAnswer>("/v1/chatbot-requests", {
     method: "POST",
     accessToken,
+    headers: params.locale ? { "Accept-Language": params.locale } : undefined,
     body: JSON.stringify(payload),
   });
 }

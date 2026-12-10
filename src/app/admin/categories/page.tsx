@@ -213,12 +213,17 @@ export default function AdminCategoriesPage() {
   const visibleCategories = categories.filter(
     (category) => filter === "ALL" || category.status === filter,
   );
-  const pendingRequestsCount = requests.filter(
-    (item) => item.status === "PENDING",
-  ).length;
   const visibleRequests = requests.filter(
     (item) => requestFilter === "ALL" || item.status === requestFilter,
   );
+  const requestBadgeLabel =
+    requestFilter === "ALL"
+      ? tx("yêu cầu", "proposals")
+      : requestFilter === "APPROVED"
+        ? tx("đã duyệt", "approved")
+        : requestFilter === "REJECTED"
+          ? tx("đã từ chối", "rejected")
+          : tx("chờ duyệt", "pending");
 
   return (
     <main className="admin-data-page">
@@ -278,9 +283,9 @@ export default function AdminCategoriesPage() {
               {tx("Đề xuất từ gian hàng", "Shop Proposals")}
             </h2>
             <span
-              className={`admin-queue-count ${pendingRequestsCount > 0 ? "is-alert" : ""}`}
+              className={`admin-queue-count ${requestFilter === "PENDING" && visibleRequests.length > 0 ? "is-alert" : ""}`}
             >
-              {pendingRequestsCount} {tx("chờ duyệt", "pending")}
+              {visibleRequests.length} {requestBadgeLabel}
             </span>
           </div>
           <label>

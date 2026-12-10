@@ -1182,46 +1182,6 @@ export function SiteHeader() {
           </div>
         </div>
       </div>
-      {isAdmin && (
-        <div
-          role="status"
-          style={{
-            background: "#f6f6f7",
-            borderBottom: "1px solid #e4e4e7",
-            padding: "8px 16px",
-            fontSize: 13,
-            color: "#18181b",
-          }}
-        >
-          <div
-            style={{
-              maxWidth: 1200,
-              margin: "0 auto",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <span>
-              {currentLocale === "en"
-                ? "Viewing storefront as Administrator (read-only mode, shopping disabled)."
-                : "Đang xem giao diện sàn bằng tài khoản quản trị (chế độ chỉ xem, không hỗ trợ mua sắm)."}
-            </span>
-            <Link
-              href="/admin"
-              style={{
-                color: "var(--brand, #E5482D)",
-                fontWeight: 600,
-                textDecoration: "underline",
-              }}
-            >
-              {currentLocale === "en" ? "Back to Admin Portal" : "Về trang quản trị"}
-            </Link>
-          </div>
-        </div>
-      )}
       <LogoutConfirmModal
         loading={isLoggingOut}
         onCancel={() => setShowLogoutConfirm(false)}
