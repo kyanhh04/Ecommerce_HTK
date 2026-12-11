@@ -15,6 +15,9 @@ export interface SellerShop {
   updatedAt: string;
 }
 
-export function getMyShop(accessToken: string): Promise<SellerShop> {
-  return gatewayRequest<SellerShop>("/v1/shops/me", { accessToken });
+export function getMyShop(accessToken?: string): Promise<SellerShop> {
+  return gatewayRequest<SellerShop>(
+    "/v1/shops/me",
+    accessToken ? { accessToken } : {},
+  );
 }

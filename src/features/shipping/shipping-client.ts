@@ -431,10 +431,12 @@ export async function listBuyerShipments(
   accessToken?: string,
 ): Promise<ShipmentListPage> {
   const token = resolveToken(accessToken);
-  if (!token) return { items: [], page, pageSize };
+  const session = getStoredSession();
+  const hasCookieSession = Boolean(session?.user && session.sessionMode === "cookie");
+  if (!token && !hasCookieSession) return { items: [], page, pageSize };
   return gatewayRequest<ShipmentListPage>(
     `/v1/shipping/shipments?page=${page}&pageSize=${pageSize}`,
-    { accessToken: token },
+    token ? { accessToken: token } : {},
   );
 }
 
@@ -488,10 +490,12 @@ export async function listSellerShipments(
   accessToken?: string,
 ): Promise<ShipmentListPage> {
   const token = resolveToken(accessToken);
-  if (!token) return { items: [], page, pageSize };
+  const session = getStoredSession();
+  const hasCookieSession = Boolean(session?.user && session.sessionMode === "cookie");
+  if (!token && !hasCookieSession) return { items: [], page, pageSize };
   return gatewayRequest<ShipmentListPage>(
     `/v1/seller/shipping/shipments?page=${page}&pageSize=${pageSize}`,
-    { accessToken: token },
+    token ? { accessToken: token } : {},
   );
 }
 

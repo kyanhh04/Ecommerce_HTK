@@ -48,7 +48,7 @@
 }
 
 .orders-breadcrumb a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .orders-breadcrumb .crumb-sep {
@@ -164,7 +164,7 @@
 }
 
 .orders-tab-btn.is-active .orders-tab-count {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -206,7 +206,7 @@
 }
 
 .orders-search-input:focus {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.1);
 }
 
@@ -230,7 +230,7 @@
 }
 
 .orders-date-select:focus {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
 }
 
 /* ==========================================================================
@@ -334,7 +334,7 @@
 
 .badge-countdown {
   background: #ffedd5;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
   border: 1px solid #fed7aa;
   font-size: 11px;
   font-weight: 700;
@@ -358,7 +358,7 @@
 }
 
 .order-dispatch-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   flex-shrink: 0;
 }
 
@@ -373,7 +373,7 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 12.5px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   flex-wrap: wrap;
 }
 
@@ -442,7 +442,7 @@
 
 .order-shop-tag.green {
   background: #e6f4ea;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border: 1px solid #bbf7d0;
 }
 
@@ -645,8 +645,8 @@
 
 .order-btn-teal {
   background: #ffffff;
-  border: 1px solid #0f766e;
-  color: #0f766e;
+  border: 1px solid var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
   padding: 7px 14px;
   border-radius: 6px;
   font-size: 13px;
@@ -690,7 +690,7 @@
   height: 40px;
   border-radius: 50%;
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -700,13 +700,13 @@
 .orders-support-title {
   font-size: 15px;
   font-weight: 700;
-  color: #115e59;
+  color: var(--brand-hover, #115e59);
   margin-bottom: 2px;
 }
 
 .orders-support-desc {
   font-size: 13px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   line-height: 1.4;
 }
 
@@ -732,12 +732,12 @@
 }
 
 .orders-support-hotline-btn:hover {
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
 }
 
 .orders-support-help-btn {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   border: none;
   color: #ffffff;
   padding: 8px 16px;
@@ -752,7 +752,7 @@
 }
 
 .orders-support-help-btn:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 /* ==========================================================================
@@ -853,8 +853,8 @@
 }
 
 .tracking-timeline-step.is-current .tracking-step-dot {
-  background: #0f766e;
-  box-shadow: 0 0 0 2px #0f766e;
+  background: var(--brand, #0f766e);
+  box-shadow: 0 0 0 2px var(--brand, #0f766e);
 }
 
 .tracking-step-time {

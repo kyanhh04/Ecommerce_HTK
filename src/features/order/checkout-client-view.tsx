@@ -31,7 +31,11 @@ import {
   type CheckoutPaymentOptionId,
 } from "@/features/payment/methods";
 import { savePendingOrderSnapshot } from "@/features/payment/payment-client";
-import type { AuthSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  hasAuthSession,
+  type AuthSession,
+} from "@/features/user/auth-client";
 import { authFetch, GatewayError } from "@/lib/api/client";
 import { formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
@@ -40,6 +44,8 @@ import {
   clearCart,
   getCartServerSnapshot,
   getCartSnapshot,
+  getCheckoutSelectedItems,
+  hasActiveCheckoutSelection,
   resolveCartDetails,
   subscribeToCart,
   syncCartFromBackend,
@@ -279,6 +285,7 @@ export function CheckoutClientView() {
 
   // Cart & Order Placement State
   const [resolvedItems, setResolvedItems] = useState<RichCartItem[]>([]);
+  const [isCartReady, setIsCartReady] = useState(false);
   const [isLoadingItems, setIsLoadingItems] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isMountedRef = useRef(true);
@@ -328,15 +335,21 @@ export function CheckoutClientView() {
     }
   }, [rawSession]);
 
-  const isLoggedIn = Boolean(
-    activeSession?.tokens?.accessToken && activeSession?.user,
-  );
+  const isLoggedIn = hasAuthSession(activeSession);
 
-  // Sync backend cart once signed in
+  // Sync backend cart once signed in unless a partial cart selection is active
   useEffect(() => {
-    if (isLoggedIn) {
-      void syncCartFromBackend();
-    }
+    let active = true;
+    const initCart = async () => {
+      if (isLoggedIn && !hasActiveCheckoutSelection()) {
+        await syncCartFromBackend();
+      }
+      if (active) setIsCartReady(true);
+    };
+    void initCart();
+    return () => {
+      active = false;
+    };
   }, [isLoggedIn]);
 
   // Cart snapshot
@@ -347,14 +360,17 @@ export function CheckoutClientView() {
   );
 
   useEffect(() => {
+    if (!isCartReady) return;
     let active = true;
-    const items = (() => {
-      try {
-        return JSON.parse(rawCart) as CartItem[];
-      } catch {
-        return [];
-      }
-    })();
+    const items = hasActiveCheckoutSelection()
+      ? getCheckoutSelectedItems()
+      : (() => {
+          try {
+            return JSON.parse(rawCart) as CartItem[];
+          } catch {
+            return [];
+          }
+        })();
 
     if (items.length === 0) {
       Promise.resolve().then(() => {
@@ -378,18 +394,18 @@ export function CheckoutClientView() {
     return () => {
       active = false;
     };
-  }, [rawCart]);
+  }, [isCartReady, rawCart]);
 
   // Fetch saved addresses from user-service when signed in
   useEffect(() => {
     let active = true;
-    const token = activeSession?.tokens?.accessToken;
-    if (!token) {
+    if (!hasAuthSession(activeSession)) {
       return;
     }
+    const token = getSessionAccessToken(activeSession);
 
     void authFetch("/v1/users/me/addresses", {
-      headers: { Authorization: `Bearer ${token}` },
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       cache: "no-store",
     })
       .then(async (res) => {
@@ -490,11 +506,12 @@ export function CheckoutClientView() {
   const shopIdsKey = shopGroups.map((g) => g.shopId).join(",");
   useEffect(() => {
     let active = true;
-    const token = activeSession?.tokens?.accessToken;
+    const isSignedIn = hasAuthSession(activeSession);
+    const token = getSessionAccessToken(activeSession);
     const shopIds = shopIdsKey ? shopIdsKey.split(",") : [];
     const empty = { items: [] as VoucherRecord[], total: 0, page: 1, pageSize: 0 };
     void Promise.all([
-      token
+      isSignedIn
         ? getMyVoucherWallet({ page: 1, pageSize: 100 }, token).catch(() => empty)
         : Promise.resolve(empty),
       listPublicPlatformVouchers(1, 50, token).catch(() => empty),
@@ -826,6 +843,48 @@ export function CheckoutClientView() {
     }
   };
 
+  const createCheckoutFromResolved = async (
+    payload: Parameters<typeof createCheckout>[0],
+  ): Promise<CheckoutReview> => {
+    try {
+      return await createCheckout(payload);
+    } catch (err) {
+      if (
+        err instanceof GatewayError &&
+        err.code === "ACTIVE_CHECKOUT_EXISTS" &&
+        err.details &&
+        typeof err.details === "object" &&
+        "checkoutId" in err.details &&
+        typeof (err.details as { checkoutId?: unknown }).checkoutId === "string"
+      ) {
+        const priorId = (err.details as { checkoutId: string }).checkoutId;
+        const prior = await getCheckout(priorId).catch(() => null);
+        if (
+          prior &&
+          prior.paymentStatus !== "SUCCEEDED" &&
+          (prior.orderStatus === "READY_TO_CONFIRM" ||
+            prior.orderStatus === "AWAITING_PAYMENT")
+        ) {
+          await cancelCheckout(priorId);
+          return createCheckout(payload);
+        }
+      }
+      throw err;
+    }
+  };
+
+  const buildCheckoutPayload = (addressId: string) => ({
+    addressId,
+    paymentMethod: selectedMethodInfo.method,
+    ...(selectedMethodInfo.provider === "MOMO" ||
+    selectedMethodInfo.provider === "VNPAY"
+      ? { paymentProvider: selectedMethodInfo.provider }
+      : {}),
+    ...(resolvedItems.length > 0
+      ? { selectedSkuIds: Array.from(new Set(resolvedItems.map((i) => i.skuId))) }
+      : {}),
+  });
+
   const handleRefreshLiveShippingQuote = async (targetAddressId?: string) => {
     const addrId = targetAddressId || selectedAddress?.id;
     if (!isLoggedIn || !addrId || resolvedItems.length === 0) return;
@@ -837,45 +896,14 @@ export function CheckoutClientView() {
       if (liveQuoteReview?.checkoutId) {
         await cancelCheckout(liveQuoteReview.checkoutId).catch(() => { });
       }
-      const payload = {
-        addressId: addrId,
-        paymentMethod: selectedMethodInfo.method,
-        ...(selectedMethodInfo.provider === "MOMO" ||
-          selectedMethodInfo.provider === "VNPAY"
-          ? { paymentProvider: selectedMethodInfo.provider }
-          : {}),
-      };
-      let preview: CheckoutReview;
-      try {
-        preview = await createCheckout(payload);
-      } catch (err) {
-        if (
-          err instanceof GatewayError &&
-          err.code === "ACTIVE_CHECKOUT_EXISTS" &&
-          err.details &&
-          typeof err.details === "object" &&
-          "checkoutId" in err.details &&
-          typeof (err.details as { checkoutId?: unknown }).checkoutId === "string"
-        ) {
-          const priorId = (err.details as { checkoutId: string }).checkoutId;
-          const prior = await getCheckout(priorId).catch(() => null);
-          if (
-            prior &&
-            prior.paymentStatus !== "SUCCEEDED" &&
-            (prior.orderStatus === "READY_TO_CONFIRM" ||
-              prior.orderStatus === "AWAITING_PAYMENT")
-          ) {
-            await cancelCheckout(priorId);
-            preview = await createCheckout(payload);
-          } else {
-            return;
-          }
-        } else {
-          return;
-        }
-      }
+      const preview = await createCheckoutFromResolved(
+        buildCheckoutPayload(addrId),
+      );
       setLiveQuoteReview(preview);
-    } catch {
+    } catch (err) {
+      if (err instanceof GatewayError && err.code === "CART_CHANGED") {
+        void syncCartFromBackend();
+      }
       // Keep estimated fallback shipping fee on transient network error
     } finally {
       setIsQuotingShipping(false);
@@ -887,13 +915,21 @@ export function CheckoutClientView() {
     .join(",");
 
   useEffect(() => {
-    if (!isLoggedIn || !selectedAddress?.id || !resolvedCartSignature) return;
+    if (
+      !isCartReady ||
+      isLoadingItems ||
+      !isLoggedIn ||
+      !selectedAddress?.id ||
+      !resolvedCartSignature
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       void handleRefreshLiveShippingQuote(selectedAddress.id);
     }, 80);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLoggedIn, selectedAddress?.id, resolvedCartSignature]);
+  }, [isCartReady, isLoadingItems, isLoggedIn, selectedAddress?.id, resolvedCartSignature]);
 
   const handlePlaceOrder = async () => {
     if (!isLoggedIn) {
@@ -922,14 +958,7 @@ export function CheckoutClientView() {
         resolvedItems.map((i) => ({ skuId: i.skuId, quantity: i.quantity })),
       );
 
-      const checkoutPayload = {
-        addressId: selectedAddress.id,
-        paymentMethod: selectedMethodInfo.method,
-        ...(selectedMethodInfo.provider === "MOMO" ||
-          selectedMethodInfo.provider === "VNPAY"
-          ? { paymentProvider: selectedMethodInfo.provider }
-          : {}),
-      };
+      const checkoutPayload = buildCheckoutPayload(selectedAddress.id);
 
       let review: CheckoutReview;
       if (
@@ -948,32 +977,20 @@ export function CheckoutClientView() {
           await cancelCheckout(liveQuoteReview.checkoutId).catch(() => { });
         }
         try {
-          review = await createCheckout(checkoutPayload);
+          review = await createCheckoutFromResolved(checkoutPayload);
         } catch (err) {
-          if (
-            err instanceof GatewayError &&
-            err.code === "ACTIVE_CHECKOUT_EXISTS" &&
-            err.details &&
-            typeof err.details === "object" &&
-            "checkoutId" in err.details &&
-            typeof (err.details as { checkoutId?: unknown }).checkoutId === "string"
-          ) {
-            const priorId = (err.details as { checkoutId: string }).checkoutId;
-            const prior = await getCheckout(priorId).catch(() => null);
-            if (
-              prior &&
-              prior.paymentStatus !== "SUCCEEDED" &&
-              (prior.orderStatus === "READY_TO_CONFIRM" ||
-                prior.orderStatus === "AWAITING_PAYMENT")
-            ) {
-              await cancelCheckout(priorId);
-              review = await createCheckout(checkoutPayload);
-            } else {
-              throw err;
-            }
-          } else {
-            throw err;
+          if (err instanceof GatewayError && err.code === "CART_CHANGED") {
+            await syncCartFromBackend();
+            setLiveQuoteReview(null);
+            setCheckoutError(
+              tx(
+                "Sản phẩm đã chọn trong giỏ hàng vừa thay đổi. Vui lòng quay lại giỏ hàng để kiểm tra lại.",
+                "Selected items in your cart just changed. Please return to your cart to review them.",
+              ),
+            );
+            return;
           }
+          throw err;
         }
       }
 

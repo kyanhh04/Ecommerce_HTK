@@ -18,11 +18,11 @@ export interface InventoryPage {
 
 export function getShopInventory(
   shopId: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<InventoryPage> {
   const query = new URLSearchParams({ page: "1", pageSize: "100" });
   return gatewayRequest<InventoryPage>(
     `/v1/shops/${encodeURIComponent(shopId)}/inventory?${query}`,
-    { accessToken },
+    accessToken ? { accessToken } : {},
   );
 }

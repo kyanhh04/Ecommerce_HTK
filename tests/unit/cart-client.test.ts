@@ -19,9 +19,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addToCart,
   CART_STORAGE_KEY,
+  clearCart,
+  getCheckoutSelectedItems,
   getStoredCart,
+  hasActiveCheckoutSelection,
   pickDefaultSku,
+  prepareCheckoutSelection,
   removeCartItem,
+  restoreDeferredCartItems,
   subscribeToCart,
   updateCartItemQuantity,
 } from "../../src/features/order/cart-client";
@@ -68,6 +73,34 @@ describe("cart-client unit logic", () => {
     expect(onChange).toHaveBeenCalled();
 
     unsub();
+  });
+
+  it("preserves unselected cart items across partial checkout completion and cancellation", async () => {
+    const sku1 = "11111111-1111-1111-1111-111111111111";
+    const sku2 = "22222222-2222-2222-2222-222222222222";
+    const initial = [
+      { skuId: sku1, quantity: 2 },
+      { skuId: sku2, quantity: 1 },
+    ];
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(initial));
+
+    // Partial checkout for sku1 only keeps full cart intact while tracking selection
+    await prepareCheckoutSelection([{ skuId: sku1, quantity: 2 }], initial);
+    expect(hasActiveCheckoutSelection()).toBe(true);
+    expect(getCheckoutSelectedItems()).toEqual([{ skuId: sku1, quantity: 2 }]);
+    expect(getStoredCart()).toEqual(initial);
+
+    // Completing checkout removes only selected sku1 and keeps unselected sku2
+    await clearCart({ localOnly: true });
+    expect(hasActiveCheckoutSelection()).toBe(false);
+    expect(getStoredCart()).toEqual([{ skuId: sku2, quantity: 1 }]);
+
+    // Returning to /cart before checkout completion clears active selection cleanly
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(initial));
+    await prepareCheckoutSelection([{ skuId: sku1, quantity: 2 }], initial);
+    await restoreDeferredCartItems();
+    expect(hasActiveCheckoutSelection()).toBe(false);
+    expect(getStoredCart()).toEqual(initial);
   });
 });
 

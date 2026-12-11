@@ -66,16 +66,24 @@ export async function createCheckout(
     addressId: string;
     paymentMethod: PaymentMethod;
     paymentProvider?: "MOMO" | "VNPAY";
+    selectedSkuIds?: string[];
   },
   idempotencyKey = createIdempotencyKey(),
   accessToken?: string,
 ): Promise<CheckoutReview> {
   if (useMockData) return mockCheckout;
+  const selectedSkuIds = input.selectedSkuIds?.filter(Boolean);
+  const body = {
+    addressId: input.addressId,
+    paymentMethod: input.paymentMethod,
+    ...(input.paymentProvider ? { paymentProvider: input.paymentProvider } : {}),
+    ...(selectedSkuIds && selectedSkuIds.length > 0 ? { selectedSkuIds } : {}),
+  };
   return gatewayRequest<CheckoutReview>("/v1/checkouts", {
     method: "POST",
     accessToken: resolveAccessToken(accessToken),
     idempotencyKey,
-    body: JSON.stringify(input),
+    body: JSON.stringify(body),
   });
 }
 

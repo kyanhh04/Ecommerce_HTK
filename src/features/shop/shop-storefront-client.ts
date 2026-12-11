@@ -15,6 +15,7 @@
  */
 
 import { gatewayRequest } from "@/lib/api/client";
+import { hasAuthSession } from "@/features/user/auth-client";
 import type { Category, ProductPage } from "@/features/catalog/types";
 
 export interface PublicShopRecord {
@@ -122,25 +123,25 @@ export async function fetchCatalogCategories(): Promise<Category[]> {
 
 export async function getShopFollowStatus(
   shopId: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<{ shopId: string; following: boolean; followerCount: number }> {
   return gatewayRequest<{
     shopId: string;
     following: boolean;
     followerCount: number;
   }>(`/v1/shops/${encodeURIComponent(shopId)}/follow`, {
-    accessToken,
+    ...(accessToken ? { accessToken } : {}),
   });
 }
 
 export async function fetchFollowedShopIds(
   accessToken?: string,
 ): Promise<string[]> {
-  if (!accessToken) return [];
+  if (!accessToken && !hasAuthSession()) return [];
   try {
     const res = await gatewayRequest<{ shopIds?: string[] }>(
       "/v1/shops/following",
-      { accessToken },
+      accessToken ? { accessToken } : {},
     );
     return Array.isArray(res?.shopIds) ? res.shopIds : [];
   } catch {
@@ -150,13 +151,13 @@ export async function fetchFollowedShopIds(
 
 export async function followShop(
   shopId: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<{ following: boolean; followerCount: number }> {
   return gatewayRequest<{ following: boolean; followerCount: number }>(
     `/v1/shops/${encodeURIComponent(shopId)}/follow`,
     {
       method: "POST",
-      accessToken,
+      ...(accessToken ? { accessToken } : {}),
       body: "{}",
     },
   );
@@ -164,13 +165,13 @@ export async function followShop(
 
 export async function unfollowShop(
   shopId: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<{ following: boolean; followerCount: number }> {
   return gatewayRequest<{ following: boolean; followerCount: number }>(
     `/v1/shops/${encodeURIComponent(shopId)}/follow`,
     {
       method: "DELETE",
-      accessToken,
+      ...(accessToken ? { accessToken } : {}),
     },
   );
 }

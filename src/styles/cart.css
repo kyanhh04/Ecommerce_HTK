@@ -157,7 +157,7 @@
 }
 
 .empty-action-btn:hover {
-  background: #0b5751;
+  background: var(--brand-hover, #115e59);
   transform: translateY(-1px);
 }
 
@@ -780,7 +780,7 @@
 }
 
 .preview-btn:hover {
-  background: #0b5751;
+  background: var(--brand-hover, #115e59);
 }
 
 /* ==========================================================================

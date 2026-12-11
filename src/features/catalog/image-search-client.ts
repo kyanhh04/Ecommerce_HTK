@@ -74,23 +74,30 @@ export function validateImageSearchFile(file: File): string | null {
   return null;
 }
 
-function getClientAccessToken(): string | null {
-  if (typeof window === "undefined") return null;
+function hasClientAuthSession(): boolean {
+  if (typeof window === "undefined") return false;
   try {
     const raw = localStorage.getItem("app_auth_session");
-    if (!raw) return null;
+    if (!raw) return false;
     const parsed = JSON.parse(raw) as {
+      user?: unknown;
+      sessionMode?: string;
       tokens?: { accessToken?: string };
       accessToken?: string;
     };
-    return parsed?.tokens?.accessToken || parsed?.accessToken || null;
+    return Boolean(
+      parsed?.user &&
+        (parsed?.sessionMode === "cookie" ||
+          parsed?.tokens?.accessToken ||
+          parsed?.accessToken),
+    );
   } catch {
-    return null;
+    return false;
   }
 }
 
 export function hasImageSearchSession(): boolean {
-  return Boolean(getClientAccessToken());
+  return hasClientAuthSession();
 }
 
 async function parseErrorResponse(response: Response): Promise<ImageSearchApiError> {
@@ -181,7 +188,7 @@ export async function uploadImageSearch(
     };
   }
 
-  if (!getClientAccessToken()) {
+  if (!hasImageSearchSession()) {
     throw new ImageSearchApiError(
       getStoredLocale() === "en"
         ? "Please sign in to use search by image."
@@ -259,7 +266,7 @@ export async function getImageSearchPage(
     };
   }
 
-  if (!getClientAccessToken()) {
+  if (!hasImageSearchSession()) {
     throw new ImageSearchApiError(
       getStoredLocale() === "en"
         ? "Please sign in to view image search results."
@@ -311,7 +318,7 @@ export async function getImageSearchPage(
 export async function deleteImageSearchSession(queryId: string): Promise<void> {
   removeCachedImageSearchData(queryId);
   if (useMockData || !isValidImageSearchQueryId(queryId)) return;
-  if (!getClientAccessToken()) return;
+  if (!hasImageSearchSession()) return;
 
   try {
     const response = await authFetch(

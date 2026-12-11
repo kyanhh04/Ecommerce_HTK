@@ -1,7 +1,33 @@
+import { useMockData } from "./data-source";
 import type { ApiErrorBody } from "./types";
 
 const STORAGE_KEY_AUTH = "app_auth_session";
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshSessionInFlight: Promise<boolean> | null = null;
+
+interface StoredAuthRecord {
+  user?: unknown;
+  sessionMode?: "cookie" | "token";
+  tokens?: {
+    accessToken?: string;
+    refreshToken?: string;
+  };
+}
+
+function readStoredAuth(): StoredAuthRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_AUTH);
+    if (!raw) return null;
+    return JSON.parse(raw) as StoredAuthRecord;
+  } catch {
+    return null;
+  }
+}
+
+function hasActiveClientSession(parsed: StoredAuthRecord | null): boolean {
+  if (!parsed?.user) return false;
+  return parsed.sessionMode === "cookie" || Boolean(parsed.tokens?.accessToken);
+}
 
 function resolveRequestLocale(): "vi" | "en" {
   if (typeof window === "undefined") return "vi";
@@ -30,73 +56,104 @@ function clearClientAuthSession(): void {
 }
 
 /**
- * Refreshes the access token using the stored refresh token.
+ * Refreshes the active session via `/v1/auth/refresh-token` (cookie rotation in
+ * API mode, or JSON token rotation when a legacy/token session is present).
  * Deduplicates concurrent calls so refresh token rotation only runs once.
  */
-export async function refreshAccessToken(): Promise<string | null> {
-  if (typeof window === "undefined") return null;
-  if (refreshInFlight) return refreshInFlight;
+export async function refreshAuthSession(force = false): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (refreshSessionInFlight) return refreshSessionInFlight;
 
-  refreshInFlight = (async () => {
+  refreshSessionInFlight = (async () => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY_AUTH);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as {
-        user?: unknown;
-        tokens?: { accessToken?: string; refreshToken?: string };
-      };
+      const parsed = readStoredAuth();
       const currentRefreshToken = parsed?.tokens?.refreshToken;
-      if (!currentRefreshToken || currentRefreshToken.startsWith("mock_")) {
-        return null;
+      if (currentRefreshToken?.startsWith("mock_") || useMockData) {
+        return false;
+      }
+      if (!force && !hasActiveClientSession(parsed) && !currentRefreshToken) {
+        return false;
       }
 
+      const useCookieOnly = !currentRefreshToken || parsed?.sessionMode === "cookie";
       const res = await fetch("/v1/auth/refresh-token", {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           "Accept-Language": resolveRequestLocale(),
+          "X-Auth-Session": "cookie",
         },
-        body: JSON.stringify({ refreshToken: currentRefreshToken }),
+        body: JSON.stringify(
+          useCookieOnly ? {} : { refreshToken: currentRefreshToken },
+        ),
         cache: "no-store",
       });
 
       if (!res.ok) {
         clearClientAuthSession();
-        return null;
+        return false;
       }
 
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         accessToken?: string;
         refreshToken?: string;
       };
-      if (!data.accessToken || !data.refreshToken) {
-        clearClientAuthSession();
-        return null;
+
+      if (data.accessToken && data.refreshToken) {
+        localStorage.setItem(
+          STORAGE_KEY_AUTH,
+          JSON.stringify({
+            ...(parsed ?? {}),
+            sessionMode: "token",
+            tokens: {
+              accessToken: data.accessToken,
+              refreshToken: data.refreshToken,
+            },
+          }),
+        );
+        document.cookie = `accessToken=${encodeURIComponent(
+          data.accessToken,
+        )}; path=/; max-age=604800; SameSite=Lax`;
+        window.dispatchEvent(new Event("auth-changed"));
+        return true;
       }
 
-      parsed.tokens = {
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-      };
-      localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(parsed));
-      document.cookie = `accessToken=${encodeURIComponent(
-        data.accessToken,
-      )}; path=/; max-age=604800; SameSite=Lax`;
-      window.dispatchEvent(new Event("auth-changed"));
-      return data.accessToken;
+      if (parsed?.user) {
+        localStorage.setItem(
+          STORAGE_KEY_AUTH,
+          JSON.stringify({
+            user: parsed.user,
+            sessionMode: "cookie",
+          }),
+        );
+        document.cookie = "accessToken=; path=/; max-age=0; SameSite=Lax";
+        window.dispatchEvent(new Event("auth-changed"));
+      }
+      return true;
     } catch {
-      return null;
+      return false;
     } finally {
-      refreshInFlight = null;
+      refreshSessionInFlight = null;
     }
   })();
 
-  return refreshInFlight;
+  return refreshSessionInFlight;
 }
 
 /**
- * Wrapper around fetch() that automatically refreshes the access token on 401
- * and retries the request once.
+ * Legacy helper preserved for callers expecting an access token string on refresh.
+ * Returns `null` in HttpOnly cookie mode (use `refreshAuthSession()` instead).
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  const refreshed = await refreshAuthSession();
+  if (!refreshed) return null;
+  return readStoredAuth()?.tokens?.accessToken ?? null;
+}
+
+/**
+ * Wrapper around fetch() that includes HttpOnly session cookies, attaches a
+ * bearer token only in mock/legacy token sessions, and refreshes once on 401.
  */
 export async function authFetch(
   input: RequestInfo | URL,
@@ -106,25 +163,26 @@ export async function authFetch(
   if (!headers.has("Accept-Language")) {
     headers.set("Accept-Language", resolveRequestLocale());
   }
-  if (typeof window !== "undefined" && !headers.has("Authorization")) {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_AUTH);
-      const token = raw
-        ? (JSON.parse(raw) as { tokens?: { accessToken?: string } })?.tokens
-          ?.accessToken
-        : undefined;
-      if (token) headers.set("Authorization", `Bearer ${token}`);
-    } catch {
-      // Ignore storage errors
-    }
+  const hasExplicitAuth = headers.has("Authorization");
+  if (typeof window !== "undefined" && !hasExplicitAuth) {
+    const token = readStoredAuth()?.tokens?.accessToken;
+    if (token) headers.set("Authorization", `Bearer ${token}`);
   }
 
-  let response = await fetch(input, { ...init, headers });
+  const credentials: RequestCredentials | undefined =
+    typeof window !== "undefined" ? (init.credentials ?? "include") : init.credentials;
+
+  let response = await fetch(input, { ...init, headers, credentials });
   if (response.status === 401 && typeof window !== "undefined") {
-    const newToken = await refreshAccessToken();
-    if (newToken) {
-      headers.set("Authorization", `Bearer ${newToken}`);
-      response = await fetch(input, { ...init, headers });
+    const refreshed = await refreshAuthSession(headers.has("Authorization"));
+    if (refreshed) {
+      const nextToken = readStoredAuth()?.tokens?.accessToken;
+      if (nextToken) {
+        headers.set("Authorization", `Bearer ${nextToken}`);
+      } else {
+        headers.delete("Authorization");
+      }
+      response = await fetch(input, { ...init, headers, credentials });
     }
   }
   return response;
@@ -160,10 +218,10 @@ export async function gatewayRequest<T>(
     headers: customHeaders,
     ...requestOptions
   } = options;
-  const base =
-    typeof window === "undefined"
-      ? (process.env.GATEWAY_URL ?? "http://localhost:3000")
-      : "";
+  const isBrowser = typeof window !== "undefined";
+  const base = isBrowser
+    ? ""
+    : (process.env.GATEWAY_URL ?? "http://localhost:3000");
   const headers = new Headers(customHeaders);
 
   if (requestOptions.body && !headers.has("Content-Type")) {
@@ -176,16 +234,21 @@ export async function gatewayRequest<T>(
   }
 
   const serverCacheInit: RequestInit & { next?: { revalidate: number } } =
-    typeof window === "undefined" &&
+    !isBrowser &&
     typeof revalidateSeconds === "number" &&
     revalidateSeconds > 0
       ? { next: { revalidate: revalidateSeconds } }
       : { cache: "no-store" };
 
+  const credentialsInit: RequestInit = isBrowser
+    ? { credentials: requestOptions.credentials ?? "include" }
+    : {};
+
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
       ...requestOptions,
+      ...credentialsInit,
       headers,
       ...serverCacheInit,
     });
@@ -199,17 +262,23 @@ export async function gatewayRequest<T>(
 
   if (
     response.status === 401 &&
-    typeof window !== "undefined" &&
-    accessToken &&
+    isBrowser &&
     !path.startsWith("/v1/auth/refresh-token") &&
-    !path.startsWith("/v1/auth/login")
+    !path.startsWith("/v1/auth/login") &&
+    (Boolean(accessToken) || hasActiveClientSession(readStoredAuth()))
   ) {
-    const newToken = await refreshAccessToken();
-    if (newToken) {
-      headers.set("Authorization", `Bearer ${newToken}`);
+    const refreshed = await refreshAuthSession(Boolean(accessToken));
+    if (refreshed) {
+      const nextToken = readStoredAuth()?.tokens?.accessToken;
+      if (nextToken) {
+        headers.set("Authorization", `Bearer ${nextToken}`);
+      } else {
+        headers.delete("Authorization");
+      }
       try {
         response = await fetch(`${base}${path}`, {
           ...requestOptions,
+          ...credentialsInit,
           headers,
           cache: "no-store",
         });

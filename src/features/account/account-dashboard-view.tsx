@@ -20,7 +20,13 @@ import React, { useState, useMemo, useEffect, useRef, useCallback, useSyncExtern
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
-import { getStoredSession, logoutUser } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+  logoutUser,
+  updateStoredSessionUser,
+} from "@/features/user/auth-client";
 import { isAdminSession } from "@/features/user/role-policy";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import {
@@ -38,7 +44,7 @@ import { authFetch } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
-import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
+import { useI18n } from "@/lib/i18n/client";
 import {
   PHONE_COUNTRIES,
   getPhoneCountryByCode,
@@ -64,6 +70,36 @@ import {
   markExpiryNotificationRead,
 } from "@/features/order/loyalty-extras";
 import { LoyaltyWalletView } from "./loyalty-wallet-view";
+import {
+  formatDateTime,
+  formatOrderStatusLabel,
+  formatPaymentStatusLabel,
+  getHideReviewNameServerSnapshot,
+  getHideReviewNameSnapshot,
+  getRatingLabel,
+  getReviewQuickTags,
+  getSidebarLabel,
+  mapOrderStatusCategory,
+  maskReviewerName,
+  parseDob,
+  parseGender,
+  resolveTabFromLocation,
+  setHideReviewNamePreference,
+  STORAGE_KEY_ORDER_REVIEWS,
+  subscribeHideReviewName,
+  TAB_ROUTE_MAP,
+  toApiGender,
+  VALID_ACCOUNT_TABS as VALID_TABS,
+  type AccountSidebarTab,
+  type NotificationItem,
+  type OrderFilterTab,
+  type OrderReviewItem,
+  type RealAddressItem,
+  type VoucherItem,
+} from "./account-dashboard-helpers";
+import { OtpSixInput } from "./otp-six-input";
+import { AccountFavoritesTab } from "./account-favorites-tab";
+import { AccountNotificationsTab } from "./account-notifications-tab";
 import {
   getProviderDisplayName,
   getShipmentStatusLabel,
@@ -98,436 +134,17 @@ import {
 } from "@/features/notification/notification-client";
 import "@/styles/account-dashboard.css";
 
-export interface RealAddressItem {
-  id: string;
-  receiverName: string;
-  phone: string;
-  province: string;
-  district: string;
-  ward: string;
-  streetAddress: string;
-  isDefault: boolean;
-}
-
-export interface NotificationItem {
-  id: string;
-  title: string;
-  message: string;
-  category: "ORDERS" | "PROMO" | "SYSTEM";
-  createdAt: string;
-  isRead: boolean;
-  href?: string;
-}
-
-export interface VoucherItem {
-  code: string;
-  title: string;
-  category: "FREESHIP" | "DISCOUNT" | "EXPIRED";
-  expiresAt?: string;
-}
-
-function parseGender(gender?: string | null): "Nam" | "Nữ" | "Khác" {
-  if (gender === "FEMALE" || (gender as string) === "Nữ") return "Nữ";
-  if (gender === "OTHER" || (gender as string) === "Khác") return "Khác";
-  return "Nam";
-}
-
-function toApiGender(gender: "Nam" | "Nữ" | "Khác"): "MALE" | "FEMALE" | "OTHER" {
-  if (gender === "Nữ") return "FEMALE";
-  if (gender === "Khác") return "OTHER";
-  return "MALE";
-}
-
-function parseDob(dob?: string | null): { day: string; month: string; year: string } {
-  if (dob) {
-    const parts = dob.split("T")[0].split("-");
-    if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
-      return {
-        year: parts[0],
-        month: parts[1].padStart(2, "0"),
-        day: parts[2].padStart(2, "0"),
-      };
-    }
-    const d = new Date(dob);
-    if (!isNaN(d.getTime())) {
-      return {
-        day: String(d.getDate()).padStart(2, "0"),
-        month: String(d.getMonth() + 1).padStart(2, "0"),
-        year: String(d.getFullYear()),
-      };
-    }
-  }
-  return { day: "", month: "", year: "" };
-}
-
-export type AccountSidebarTab =
-  | "profile"
-  | "address"
-  | "password"
-  | "privacy"
-  | "orders"
-  | "notifications"
-  | "vouchers"
-  | "loyalty"
-  | "favorites";
-
-export type OrderFilterTab =
-  | "ALL"
-  | "WAITING_PAYMENT"
-  | "WAITING_CONFIRM"
-  | "SHIPPING"
-  | "COMPLETED"
-  | "RATING"
-  | "CANCELLED";
-
-export interface OrderReviewItem {
-  rating: number;
-  comment: string;
-  tags: string[];
-  createdAt: string;
-}
-
-const STORAGE_KEY_ORDER_REVIEWS = "app_order_reviews";
-
-function getReviewQuickTags(locale: SupportedLocale): string[] {
-  if (locale === "en") {
-    return [
-      "Excellent product quality",
-      "Carefully packaged",
-      "Fast delivery",
-      "Matches description",
-      "Great shop service",
-    ];
-  }
-  return [
-    "Chất lượng sản phẩm tuyệt vời",
-    "Đóng gói cẩn thận",
-    "Giao hàng nhanh",
-    "Đúng mô tả",
-    "Shop phục vụ tốt",
-  ];
-}
-
-function getRatingLabel(rating: number, locale: SupportedLocale): string {
-  const isEn = locale === "en";
-  switch (rating) {
-    case 1:
-      return isEn ? "Terrible" : "Rất tệ";
-    case 2:
-      return isEn ? "Unsatisfied" : "Không hài lòng";
-    case 3:
-      return isEn ? "Average" : "Bình thường";
-    case 4:
-      return isEn ? "Satisfied" : "Hài lòng";
-    case 5:
-      return isEn ? "Excellent" : "Tuyệt vời";
-    default:
-      return `${rating}/5`;
-  }
-}
-
-function mapOrderStatusCategory(status: string, paymentStatus: string): OrderFilterTab {
-  const s = status.toUpperCase();
-  const p = paymentStatus.toUpperCase();
-  if (s.includes("CANCEL")) return "CANCELLED";
-  if (s.includes("COMPLETE") || s.includes("DELIVER")) return "COMPLETED";
-  if (s.includes("SHIP")) return "SHIPPING";
-  if (
-    s === "PENDING" &&
-    (p === "PENDING" ||
-      p === "NOT_STARTED" ||
-      p.includes("WAIT") ||
-      p.includes("UNPAID") ||
-      p === "FAILED")
-  ) {
-    return "WAITING_PAYMENT";
-  }
-  return "WAITING_CONFIRM";
-}
-
-function formatOrderStatusLabel(status: string, locale: SupportedLocale): string {
-  const isEn = locale === "en";
-  const s = status.toUpperCase();
-  if (s === "CANCELLATION_PENDING") {
-    return isEn ? "Cancellation pending" : "Đang xử lý hủy";
-  }
-  if (s.includes("CANCEL")) return isEn ? "Cancelled" : "Đã hủy";
-  if (s.includes("COMPLETE") || s.includes("DELIVER")) {
-    return isEn ? "Delivered" : "Đã giao";
-  }
-  if (s.includes("SHIP")) return isEn ? "Shipping" : "Đang giao";
-  if (s === "PACKING") return isEn ? "Packing" : "Đang đóng gói";
-  if (s.includes("CONFIRM") || s.includes("PROCESS")) {
-    return isEn ? "Confirmed" : "Đã xác nhận";
-  }
-  if (s.includes("PENDING")) return isEn ? "Pending" : "Chờ xác nhận";
-  return status;
-}
-
-function formatPaymentStatusLabel(
-  paymentStatus: string,
-  locale: SupportedLocale,
-): string {
-  const isEn = locale === "en";
-  const p = paymentStatus.toUpperCase();
-  if (p === "SUCCEEDED" || p === "COD_COLLECTED" || (p.includes("PAID") && !p.includes("UNPAID"))) {
-    return isEn ? "Paid" : "Đã thanh toán";
-  }
-  if (p === "COD_PENDING" || p === "COD_PARTIALLY_COLLECTED") {
-    return isEn ? "Cash on Delivery (COD)" : "Thu hộ khi nhận (COD)";
-  }
-  if (p === "PENDING") return isEn ? "Awaiting payment" : "Chờ thanh toán";
-  if (p.includes("FAIL") || p === "EXPIRED") {
-    return isEn ? "Payment failed" : "Thanh toán thất bại";
-  }
-  if (p.includes("REFUND")) return isEn ? "Refunded" : "Đã hoàn tiền";
-  return isEn ? "Unpaid" : "Chưa thanh toán";
-}
-
-function formatDateTime(iso: string, locale: SupportedLocale = "vi"): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(locale === "en" ? "en-US" : "vi-VN", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
+export type {
+  AccountSidebarTab,
+  NotificationItem,
+  OrderFilterTab,
+  OrderReviewItem,
+  RealAddressItem,
+  VoucherItem,
+};
 
 interface AccountDashboardViewProps {
   initialSidebarTab?: AccountSidebarTab;
-}
-
-const VALID_TABS: AccountSidebarTab[] = [
-  "profile",
-  "address",
-  "password",
-  "privacy",
-  "orders",
-  "notifications",
-  "vouchers",
-  "loyalty",
-  "favorites",
-];
-
-const TAB_ROUTE_MAP: Record<AccountSidebarTab, string> = {
-  profile: "/account",
-  address: "/account/address",
-  password: "/account/password",
-  privacy: "/account/privacy",
-  orders: "/account/orders",
-  notifications: "/account/notifications",
-  vouchers: "/account/vouchers",
-  loyalty: "/account/loyalty",
-  favorites: "/account?tab=favorites",
-};
-
-function resolveTabFromLocation(
-  pathname: string,
-  search: string,
-  fallback: AccountSidebarTab,
-): AccountSidebarTab {
-  const tabParam = new URLSearchParams(search).get("tab");
-  if (tabParam && VALID_TABS.includes(tabParam as AccountSidebarTab)) {
-    return tabParam as AccountSidebarTab;
-  }
-  const normalized = pathname.replace(/\/+$/, "");
-  switch (normalized) {
-    case "/account":
-      return "profile";
-    case "/account/address":
-      return "address";
-    case "/account/password":
-      return "password";
-    case "/account/privacy":
-      return "privacy";
-    case "/account/orders":
-      return "orders";
-    case "/account/notifications":
-      return "notifications";
-    case "/account/vouchers":
-      return "vouchers";
-    case "/account/loyalty":
-      return "loyalty";
-    default:
-      return fallback;
-  }
-}
-
-function getSidebarLabel(
-  tab: AccountSidebarTab,
-  locale: SupportedLocale,
-): string {
-  const isEn = locale === "en";
-  switch (tab) {
-    case "profile":
-      return isEn ? "Profile" : "Hồ sơ";
-    case "address":
-      return isEn ? "Addresses" : "Địa chỉ";
-    case "password":
-      return isEn ? "Change Password" : "Đổi mật khẩu";
-    case "privacy":
-      return isEn ? "Privacy" : "Quyền riêng tư";
-    case "orders":
-      return isEn ? "My Orders" : "Đơn mua";
-    case "notifications":
-      return isEn ? "Notifications" : "Thông báo";
-    case "vouchers":
-      return isEn ? "Voucher Wallet" : "Kho Voucher";
-    case "loyalty":
-      return isEn ? "Loyalty Points" : "Điểm tích lũy";
-    case "favorites":
-      return isEn ? "Favorites" : "Yêu thích";
-  }
-}
-
-const HIDE_REVIEW_NAME_STORAGE_KEY = "app_hide_review_name";
-const HIDE_REVIEW_NAME_EVENT = "app:hide-review-name-change";
-
-function getHideReviewNameSnapshot(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(HIDE_REVIEW_NAME_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function getHideReviewNameServerSnapshot(): boolean {
-  return false;
-}
-
-function setHideReviewNamePreference(enabled: boolean): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(
-      HIDE_REVIEW_NAME_STORAGE_KEY,
-      enabled ? "true" : "false",
-    );
-    window.dispatchEvent(new Event(HIDE_REVIEW_NAME_EVENT));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function subscribeHideReviewName(onStoreChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === null || e.key === HIDE_REVIEW_NAME_STORAGE_KEY) {
-      onStoreChange();
-    }
-  };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(HIDE_REVIEW_NAME_EVENT, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(HIDE_REVIEW_NAME_EVENT, onStoreChange);
-  };
-}
-
-function maskReviewerName(rawName: string): string {
-  const trimmed = rawName.trim();
-  if (!trimmed) return "N***g";
-  const chars = Array.from(trimmed);
-  if (chars.length <= 2) return `${chars[0]}***`;
-  return `${chars[0]}***${chars[chars.length - 1]}`;
-}
-
-function OtpSixInput({
-  value,
-  onChange,
-  onComplete,
-  disabled = false,
-  ariaLabelPrefix,
-}: {
-  value: string;
-  onChange: (next: string) => void;
-  onComplete: (code: string) => void;
-  disabled?: boolean;
-  ariaLabelPrefix: string;
-}) {
-  const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
-  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? "");
-
-  const applyDigits = (nextDigits: string[], focusIndex?: number) => {
-    const nextValue = nextDigits.join("").slice(0, 6);
-    onChange(nextValue);
-    if (typeof focusIndex === "number" && focusIndex >= 0 && focusIndex < 6) {
-      inputsRef.current[focusIndex]?.focus();
-    }
-    if (nextValue.length === 6 && !disabled) {
-      onComplete(nextValue);
-    }
-  };
-
-  return (
-    <div className="otp-six-group">
-      {digits.map((digit, index) => (
-        <input
-          aria-label={`${ariaLabelPrefix} ${index + 1}`}
-          autoComplete={index === 0 ? "one-time-code" : "off"}
-          autoFocus={index === 0}
-          className="otp-six-input"
-          disabled={disabled}
-          inputMode="numeric"
-          key={index}
-          maxLength={6}
-          onChange={(e) => {
-            const cleaned = e.target.value.replace(/\D/g, "");
-            if (!cleaned) {
-              const next = [...digits];
-              next[index] = "";
-              applyDigits(next);
-              return;
-            }
-            const next = [...digits];
-            if (cleaned.length > 1) {
-              for (let offset = 0; offset < cleaned.length && index + offset < 6; offset += 1) {
-                next[index + offset] = cleaned[offset];
-              }
-              const nextFocus = Math.min(index + cleaned.length, 5);
-              applyDigits(next, nextFocus);
-            } else {
-              next[index] = cleaned;
-              applyDigits(next, index < 5 ? index + 1 : index);
-            }
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onKeyDown={(e) => {
-            if (e.key === "Backspace") {
-              e.preventDefault();
-              const next = [...digits];
-              if (next[index]) {
-                next[index] = "";
-                applyDigits(next, index);
-              } else if (index > 0) {
-                next[index - 1] = "";
-                applyDigits(next, index - 1);
-              }
-            } else if (e.key === "ArrowLeft" && index > 0) {
-              e.preventDefault();
-              inputsRef.current[index - 1]?.focus();
-            } else if (e.key === "ArrowRight" && index < 5) {
-              e.preventDefault();
-              inputsRef.current[index + 1]?.focus();
-            }
-          }}
-          onPaste={(e) => {
-            e.preventDefault();
-            const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
-            if (!pasted) return;
-            const next = Array.from({ length: 6 }, (_, i) => pasted[i] ?? "");
-            applyDigits(next, Math.min(pasted.length, 5));
-          }}
-          ref={(el) => {
-            inputsRef.current[index] = el;
-          }}
-          type="text"
-          value={digit}
-        />
-      ))}
-    </div>
-  );
 }
 
 export function AccountDashboardView({
@@ -650,10 +267,18 @@ export function AccountDashboardView({
   const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
   const [expiryNotifRev, setExpiryNotifRev] = useState(0);
 
+  const buildAuthHeaders = (
+    token?: string,
+    extra: Record<string, string> = {},
+  ): Record<string, string> => ({
+    ...extra,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  });
+
   const fetchLoyaltyData = useCallback(async () => {
     const stored = getStoredSession();
-    const token = stored?.tokens?.accessToken;
-    if (!token || isAdminSession(stored)) return;
+    if (!hasAuthSession(stored) || isAdminSession(stored)) return;
+    const token = getSessionAccessToken(stored);
     setLoyaltyLoading(true);
     setLoyaltyError(null);
     try {
@@ -716,13 +341,13 @@ export function AccountDashboardView({
       const realUploadedUrl = uploadRes.url;
 
       const currentSession = getStoredSession();
-      if (currentSession?.tokens?.accessToken) {
+      if (hasAuthSession(currentSession)) {
+        const token = getSessionAccessToken(currentSession);
         const saveRes = await authFetch("/v1/users/me/avatar", {
           method: "POST",
-          headers: {
+          headers: buildAuthHeaders(token, {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${currentSession.tokens.accessToken}`,
-          },
+          }),
           body: JSON.stringify({ avatarUrl: realUploadedUrl }),
         });
         if (!saveRes.ok) {
@@ -736,21 +361,9 @@ export function AccountDashboardView({
         }
       }
 
-      const raw = localStorage.getItem("app_auth_session");
-      if (raw) {
-        try {
-          const session = JSON.parse(raw);
-          session.user.avatarUrl = realUploadedUrl;
-          localStorage.setItem("app_auth_session", JSON.stringify(session));
-        } catch {
-          // ignore
-        }
-      }
-
+      updateStoredSessionUser({ avatarUrl: realUploadedUrl });
       setSessionUser((prev) => (prev ? { ...prev, avatarUrl: realUploadedUrl } : prev));
       setFailedAvatarUrl(null);
-
-      window.dispatchEvent(new Event("auth-changed"));
       showToast(tx("Đã cập nhật ảnh đại diện", "Avatar updated"));
     } catch (err) {
       const message =
@@ -890,11 +503,11 @@ export function AccountDashboardView({
 
   const loadProfileFromApi = useCallback(async () => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!hasAuthSession(session) || !session?.user) return;
+    const token = getSessionAccessToken(session);
     try {
       const res = await authFetch("/v1/users/me", {
-        headers: { Authorization: `Bearer ${token}` },
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       });
       if (res.ok) {
         const data = await res.json();
@@ -924,16 +537,7 @@ export function AccountDashboardView({
           setFormMonth(month);
           setFormYear(year);
         }
-        const raw = localStorage.getItem("app_auth_session");
-        if (raw) {
-          try {
-            const p = JSON.parse(raw);
-            p.user = updated;
-            localStorage.setItem("app_auth_session", JSON.stringify(p));
-          } catch {
-            // ignore
-          }
-        }
+        updateStoredSessionUser(updated);
       }
     } catch {
       // ignore network error on background sync
@@ -942,11 +546,11 @@ export function AccountDashboardView({
 
   const handleSaveProfile = async () => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) {
+    if (!hasAuthSession(session)) {
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const token = getSessionAccessToken(session);
     const hasAnyDob = Boolean(formYear || formMonth || formDay);
     const hasFullDob = Boolean(formYear && formMonth && formDay);
     if (hasAnyDob && !hasFullDob) {
@@ -990,40 +594,32 @@ export function AccountDashboardView({
 
       const res = await authFetch("/v1/users/me", {
         method: "PUT",
-        headers: {
+        headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        }),
         body: JSON.stringify(payload),
       });
 
       if (res.ok) {
         const data = await res.json();
+        const nextFullName = data.fullName || formFullName.trim();
+        const nextGender = data.gender || payload.gender;
+        const nextDob = data.dateOfBirth || dob;
         setSessionUser((prev) =>
           prev
             ? {
               ...prev,
-              fullName: data.fullName || formFullName.trim(),
-              gender: data.gender || payload.gender,
-              dateOfBirth: data.dateOfBirth || dob || prev.dateOfBirth,
+              fullName: nextFullName,
+              gender: nextGender,
+              dateOfBirth: nextDob || prev.dateOfBirth,
             }
             : prev
         );
-        const raw = localStorage.getItem("app_auth_session");
-        if (raw) {
-          try {
-            const p = JSON.parse(raw);
-            p.user.fullName = data.fullName || formFullName.trim();
-            p.user.gender = data.gender || payload.gender;
-            if (data.dateOfBirth || dob) {
-              p.user.dateOfBirth = data.dateOfBirth || dob;
-            }
-            localStorage.setItem("app_auth_session", JSON.stringify(p));
-          } catch {
-            // ignore
-          }
-        }
-        window.dispatchEvent(new Event("auth-changed"));
+        updateStoredSessionUser({
+          fullName: nextFullName,
+          gender: nextGender,
+          ...(nextDob ? { dateOfBirth: nextDob } : {}),
+        });
         showToast(tx("Đã lưu hồ sơ", "Profile saved"));
       } else {
         showToast(tx("Cập nhật hồ sơ thất bại", "Profile update failed"));
@@ -1046,34 +642,23 @@ export function AccountDashboardView({
     const cleanedPhone = normalizeInternationalPhone(tempPhone, phoneCountryCode);
 
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) {
+    if (!hasAuthSession(session)) {
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const token = getSessionAccessToken(session);
     try {
       setIsSubmittingPhone(true);
       const res = await authFetch("/v1/users/me", {
         method: "PUT",
-        headers: {
+        headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        }),
         body: JSON.stringify({ phone: cleanedPhone }),
       });
       if (res.ok) {
         setSessionUser((prev) => (prev ? { ...prev, phone: cleanedPhone } : prev));
-        const raw = localStorage.getItem("app_auth_session");
-        if (raw) {
-          try {
-            const p = JSON.parse(raw);
-            p.user.phone = cleanedPhone;
-            localStorage.setItem("app_auth_session", JSON.stringify(p));
-          } catch {
-            // ignore
-          }
-        }
-        window.dispatchEvent(new Event("auth-changed"));
+        updateStoredSessionUser({ phone: cleanedPhone });
         showToast(tx("Đã cập nhật số điện thoại", "Phone number updated"));
         setShowPhoneModal(false);
       } else {
@@ -1226,11 +811,11 @@ export function AccountDashboardView({
       return;
     }
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) {
+    if (!hasAuthSession(session)) {
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const token = getSessionAccessToken(session);
     try {
       setIsSubmittingNewEmail(true);
       const verifyRes = await fetch("/api/auth/verify-email-otp", {
@@ -1250,28 +835,16 @@ export function AccountDashboardView({
 
       const res = await authFetch("/v1/users/me", {
         method: "PUT",
-        headers: {
+        headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        }),
         body: JSON.stringify({ email: cleanEmail }),
       });
       if (res.ok) {
         setSessionUser((prev) =>
           prev ? { ...prev, email: cleanEmail, isEmailVerified: true } : prev
         );
-        const raw = localStorage.getItem("app_auth_session");
-        if (raw) {
-          try {
-            const p = JSON.parse(raw);
-            p.user.email = cleanEmail;
-            p.user.isEmailVerified = true;
-            localStorage.setItem("app_auth_session", JSON.stringify(p));
-          } catch {
-            // ignore
-          }
-        }
-        window.dispatchEvent(new Event("auth-changed"));
+        updateStoredSessionUser({ email: cleanEmail, isEmailVerified: true });
         showToast(tx("Đã cập nhật email", "Email updated"));
         handleCancelEmailModal();
       } else {
@@ -1294,12 +867,12 @@ export function AccountDashboardView({
 
   const fetchAddresses = useCallback(async () => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!hasAuthSession(session)) return;
+    const token = getSessionAccessToken(session);
     try {
       setIsLoadingAddresses(true);
       const res = await authFetch("/v1/users/me/addresses", {
-        headers: { Authorization: `Bearer ${token}` },
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       });
       if (res.ok) {
         const data = await res.json();
@@ -1374,11 +947,11 @@ export function AccountDashboardView({
       return;
     }
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) {
+    if (!hasAuthSession(session)) {
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const token = getSessionAccessToken(session);
     try {
       const payload = {
         receiverName: addrName.trim(),
@@ -1397,10 +970,9 @@ export function AccountDashboardView({
 
       const res = await authFetch(url, {
         method,
-        headers: {
+        headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        }),
         body: JSON.stringify(payload),
       });
       if (res.ok) {
@@ -1421,12 +993,12 @@ export function AccountDashboardView({
 
   const handleDeleteAddress = async (id: string) => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!hasAuthSession(session)) return;
+    const token = getSessionAccessToken(session);
     try {
       const res = await authFetch(`/v1/users/me/addresses/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       });
       if (res.ok) {
         showToast(tx("Đã xóa địa chỉ", "Address deleted"));
@@ -1441,12 +1013,12 @@ export function AccountDashboardView({
 
   const handleSetDefaultAddress = async (id: string) => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!hasAuthSession(session)) return;
+    const token = getSessionAccessToken(session);
     try {
       const res = await authFetch(`/v1/users/me/addresses/${id}/default`, {
         method: "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
       });
       if (res.ok) {
         showToast(
@@ -1468,15 +1040,16 @@ export function AccountDashboardView({
 
   const fetchOrders = useCallback(async () => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token || isAdminSession(session)) return;
+    if (!hasAuthSession(session) || isAdminSession(session)) return;
+    const token = getSessionAccessToken(session);
     try {
       setIsLoadingOrders(true);
       setOrdersError(null);
       const [res, shipRes] = await Promise.all([
-        authFetch("/v1/orders?page=1&pageSize=20", {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
+        authFetch(
+          "/v1/orders?page=1&pageSize=20",
+          token ? { headers: { Authorization: `Bearer ${token}` } } : {},
+        ),
         listBuyerShipments(1, 50, token).catch(() => ({
           items: [] as ShipmentView[],
         })),
@@ -1578,8 +1151,7 @@ export function AccountDashboardView({
 
   const fetchNotifications = useCallback(async (silent = false) => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token) return;
+    if (!hasAuthSession(session)) return;
     try {
       if (!silent) setIsLoadingNotifications(true);
       const [unreadCount, page] = await Promise.all([
@@ -1617,7 +1189,7 @@ export function AccountDashboardView({
 
   const fetchFavorites = useCallback(async () => {
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) return;
+    if (!hasAuthSession(session)) return;
     try {
       setIsLoadingFavorites(true);
       setFavoritesError(null);
@@ -1637,8 +1209,8 @@ export function AccountDashboardView({
 
   const fetchVouchers = useCallback(async () => {
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    if (!token || isAdminSession(session)) return;
+    if (!hasAuthSession(session) || isAdminSession(session)) return;
+    const token = getSessionAccessToken(session);
     try {
       const [page, wallet] = await Promise.all([
         getMyVoucherWallet({ page: 1, pageSize: 100 }, token),
@@ -1784,21 +1356,20 @@ export function AccountDashboardView({
     setPwErrors({});
 
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
-    const refreshToken = session?.tokens?.refreshToken;
-    if (!token) {
+    if (!hasAuthSession(session)) {
       showToast(tx("Vui lòng đăng nhập lại", "Please sign in again"));
       return;
     }
+    const token = getSessionAccessToken(session);
+    const refreshToken = session?.tokens?.refreshToken;
     try {
       setIsSubmittingPassword(true);
       const res = await authFetch("/v1/auth/change-password", {
         method: "PUT",
-        headers: {
+        headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
           ...(refreshToken ? { "x-refresh-token": refreshToken } : {}),
-        },
+        }),
         body: JSON.stringify({
           ...(hasPassword ? { currentPassword: pwCurrent } : {}),
           newPassword: pwNew,
@@ -1817,16 +1388,7 @@ export function AccountDashboardView({
         setPwErrors({});
         if (!hasPassword) {
           setSessionUser((prev) => (prev ? { ...prev, hasPassword: true } : prev));
-          const raw = localStorage.getItem("app_auth_session");
-          if (raw) {
-            try {
-              const p = JSON.parse(raw);
-              p.user.hasPassword = true;
-              localStorage.setItem("app_auth_session", JSON.stringify(p));
-            } catch {
-              // ignore
-            }
-          }
+          updateStoredSessionUser({ hasPassword: true });
         }
       } else {
         const err = (await res.json().catch(() => null)) as {
@@ -1924,10 +1486,11 @@ export function AccountDashboardView({
       .filter(Boolean)
       .join(" — ") || getRatingLabel(reviewRating, locale);
 
-    const token = getStoredSession()?.tokens?.accessToken;
+    const session = getStoredSession();
+    const token = getSessionAccessToken(session);
     const orderItems = reviewOrderTarget.items ?? [];
     let syncedCount = 0;
-    if (token && orderItems.length > 0) {
+    if (hasAuthSession(session) && orderItems.length > 0) {
       await Promise.all(
         orderItems.map(async (item) => {
           try {
@@ -1935,10 +1498,9 @@ export function AccountDashboardView({
               `/v1/products/${encodeURIComponent(item.productId)}/reviews`,
               {
                 method: "POST",
-                headers: {
+                headers: buildAuthHeaders(token, {
                   "Content-Type": "application/json",
-                  Authorization: `Bearer ${token}`,
-                },
+                }),
                 body: JSON.stringify({
                   rating: reviewRating,
                   comment: combinedComment,
@@ -3385,87 +2947,14 @@ export function AccountDashboardView({
               )}
             </div>
           ) : activeSidebarTab === "favorites" ? (
-            <div className="favorites-view-wrap">
-              <div className="account-page-header-bar">
-                <h1 className="account-main-title">
-                  {tx("Yêu thích", "Favorites")}
-                </h1>
-              </div>
-
-              {isLoadingFavorites ? (
-                <div className="account-empty-box">
-                  {tx(
-                    "Đang tải sản phẩm yêu thích...",
-                    "Loading favorite products...",
-                  )}
-                </div>
-              ) : favoritesError ? (
-                <div className="account-empty-box">
-                  <p style={{ margin: "0 0 12px" }}>{favoritesError}</p>
-                  <button
-                    className="order-btn-outline"
-                    onClick={() => void fetchFavorites()}
-                    type="button"
-                  >
-                    {tx("Thử lại", "Retry")}
-                  </button>
-                </div>
-              ) : favorites.length === 0 ? (
-                <div className="account-empty-box">
-                  <p style={{ margin: "0 0 12px" }}>
-                    {tx("Chưa có sản phẩm yêu thích.", "No favorite products yet.")}
-                  </p>
-                  <Link className="order-btn-outline" href="/">
-                    {tx("Khám phá sản phẩm", "Explore products")}
-                  </Link>
-                </div>
-              ) : (
-                <div className="favorites-grid">
-                  {favorites.map((item) => (
-                    <div className="favorite-card" key={item.id}>
-                      <div className="favorite-img-wrap">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          alt={item.productName}
-                          className="favorite-img"
-                          src={item.imageUrl || "/images/cart-coffee-arabica.jpg"}
-                        />
-                      </div>
-                      <div className="favorite-card-body">
-                        <h3 className="favorite-prod-name">{item.productName}</h3>
-                        <div className="favorite-price-line">
-                          <span className="favorite-price-current">
-                            {formatVnd(item.priceVnd)}
-                          </span>
-                          {item.originalPriceVnd != null &&
-                            item.originalPriceVnd > item.priceVnd && (
-                              <span className="favorite-price-original">
-                                {formatVnd(item.originalPriceVnd)}
-                              </span>
-                            )}
-                        </div>
-                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                          <Link
-                            className="favorite-btn-add"
-                            href={`/p/${encodeURIComponent(item.slug || item.productId)}`}
-                            style={{ flex: 1, textAlign: "center", textDecoration: "none" }}
-                          >
-                            {tx("Xem", "View")}
-                          </Link>
-                          <button
-                            className="order-btn-outline"
-                            onClick={() => void handleRemoveFavorite(item.productId)}
-                            type="button"
-                          >
-                            {tx("Bỏ thích", "Remove")}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AccountFavoritesTab
+              error={favoritesError}
+              favorites={favorites}
+              isLoading={isLoadingFavorites}
+              onRemove={(productId) => void handleRemoveFavorite(productId)}
+              onRetry={() => void fetchFavorites()}
+              tx={tx}
+            />
           ) : activeSidebarTab === "vouchers" ? (
             <div className="vouchers-view-wrap">
               <div className="account-page-header-bar">
@@ -3639,130 +3128,58 @@ export function AccountDashboardView({
               wallet={loyaltyWallet}
             />
           ) : (
-            <div className="notif-list-view-wrap">
-              <div className="address-header-row">
-                <h1 className="address-main-title">
-                  {tx("Thông báo", "Notifications")}
-                </h1>
-                {combinedNotifications.some((n) => !n.isRead) && (
-                  <button
-                    className="order-btn-outline"
-                    onClick={() => {
-                      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-                      setRealUnreadNotifs(0);
-                      if (expiryNotificationItem) {
-                        const key = expiryNotificationItem.id.replace("loyalty-expiry:", "");
-                        markExpiryNotificationRead(key, loyaltyWallet?.userId);
-                        setExpiryNotifRev((r) => r + 1);
-                      }
-                      void markAllNotificationsAsRead();
-                      showToast(
-                        tx("Đã đánh dấu tất cả đã đọc", "Marked all as read"),
-                      );
-                    }}
-                    type="button"
-                  >
-                    {tx("Đánh dấu đã đọc", "Mark all read")}
-                  </button>
-                )}
-              </div>
-
-              <div className="notif-tabs-bar">
-                {(
-                  [
-                    { key: "ALL", label: tx("Tất cả", "All") },
-                    { key: "ORDERS", label: tx("Đơn hàng", "Orders") },
-                    { key: "PROMO", label: tx("Khuyến mãi", "Promotions") },
-                    { key: "SYSTEM", label: tx("Hệ thống", "System") },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    className={`notif-tab-btn ${notifListTab === tab.key ? "is-active" : ""}`}
-                    key={tab.key}
-                    onClick={() => setNotifListTab(tab.key)}
-                    type="button"
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {isLoadingNotifications ? (
-                <div className="account-empty-box">
-                  {tx("Đang tải thông báo...", "Loading notifications...")}
-                </div>
-              ) : filteredNotifications.length === 0 ? (
-                <div className="account-empty-box">
-                  {tx("Chưa có thông báo nào.", "No notifications yet.")}
-                </div>
-              ) : (
-                <div className="notif-cards-stack">
-                  {filteredNotifications.map((item) => (
-                    <div
-                      className={`notif-card-row ${item.isRead ? "" : "is-unread"}`}
-                      key={item.id}
-                      onClick={() => {
-                        if (item.id.startsWith("loyalty-expiry:")) {
-                          const key = item.id.replace("loyalty-expiry:", "");
-                          markExpiryNotificationRead(key, loyaltyWallet?.userId);
-                          setExpiryNotifRev((r) => r + 1);
-                          handleSelectSidebarTab("loyalty");
-                          return;
-                        }
-                        if (!item.isRead) {
-                          setNotifications((prev) =>
-                            prev.map((n) =>
-                              n.id === item.id ? { ...n, isRead: true } : n,
-                            ),
-                          );
-                          setRealUnreadNotifs((c) => Math.max(0, c - 1));
-                          void markNotificationAsRead(item.id);
-                        }
-                        if (item.href) router.push(item.href);
-                      }}
-                      style={{ cursor: item.href ? "pointer" : "default" }}
-                    >
-                      {!item.isRead && <div className="notif-dot-unread" />}
-                      <div className="notif-card-content">
-                        <div className="notif-card-top">
-                          <h3 className="notif-card-title">{item.title}</h3>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <span className="notif-time-label">
-                              {formatDateTime(item.createdAt, locale)}
-                            </span>
-                            <button
-                              aria-label={tx("Xóa thông báo", "Delete notification")}
-                              className="address-action-btn is-delete"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (item.id.startsWith("loyalty-expiry:")) {
-                                  const key = item.id.replace("loyalty-expiry:", "");
-                                  dismissExpiryNotification(key, loyaltyWallet?.userId);
-                                  setExpiryNotifRev((r) => r + 1);
-                                  return;
-                                }
-                                setNotifications((prev) =>
-                                  prev.filter((n) => n.id !== item.id),
-                                );
-                                if (!item.isRead) {
-                                  setRealUnreadNotifs((c) => Math.max(0, c - 1));
-                                }
-                                void deleteNotificationApi(item.id);
-                              }}
-                              style={{ fontSize: 12, padding: "2px 6px" }}
-                              type="button"
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </div>
-                        <p className="notif-card-text">{item.message}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <AccountNotificationsTab
+              activeTab={notifListTab}
+              hasUnread={combinedNotifications.some((n) => !n.isRead)}
+              isLoading={isLoadingNotifications}
+              locale={locale}
+              notifications={filteredNotifications}
+              onDeleteNotification={(item) => {
+                if (item.id.startsWith("loyalty-expiry:")) {
+                  const key = item.id.replace("loyalty-expiry:", "");
+                  dismissExpiryNotification(key, loyaltyWallet?.userId);
+                  setExpiryNotifRev((r) => r + 1);
+                  return;
+                }
+                setNotifications((prev) => prev.filter((n) => n.id !== item.id));
+                if (!item.isRead) {
+                  setRealUnreadNotifs((c) => Math.max(0, c - 1));
+                }
+                void deleteNotificationApi(item.id);
+              }}
+              onMarkAllRead={() => {
+                setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                setRealUnreadNotifs(0);
+                if (expiryNotificationItem) {
+                  const key = expiryNotificationItem.id.replace("loyalty-expiry:", "");
+                  markExpiryNotificationRead(key, loyaltyWallet?.userId);
+                  setExpiryNotifRev((r) => r + 1);
+                }
+                void markAllNotificationsAsRead();
+                showToast(tx("Đã đánh dấu tất cả đã đọc", "Marked all as read"));
+              }}
+              onOpenNotification={(item) => {
+                if (item.id.startsWith("loyalty-expiry:")) {
+                  const key = item.id.replace("loyalty-expiry:", "");
+                  markExpiryNotificationRead(key, loyaltyWallet?.userId);
+                  setExpiryNotifRev((r) => r + 1);
+                  handleSelectSidebarTab("loyalty");
+                  return;
+                }
+                if (!item.isRead) {
+                  setNotifications((prev) =>
+                    prev.map((n) =>
+                      n.id === item.id ? { ...n, isRead: true } : n,
+                    ),
+                  );
+                  setRealUnreadNotifs((c) => Math.max(0, c - 1));
+                  void markNotificationAsRead(item.id);
+                }
+                if (item.href) router.push(item.href);
+              }}
+              onSelectTab={setNotifListTab}
+              tx={tx}
+            />
           )}
         </main>
       </div>

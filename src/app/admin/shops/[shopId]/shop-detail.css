@@ -36,7 +36,7 @@
 
 .shop-detail-breadcrumb a:hover,
 .shop-detail-hero-meta a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .shop-detail-header {

@@ -16,7 +16,10 @@
 
 import { authFetch, gatewayRequest } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import type { RecommendedProductItem } from "./types";
 
 export const PERSONALIZATION_PREF_STORAGE_KEY =
@@ -124,7 +127,7 @@ export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void 
 
   const session = getStoredSession();
   const accessToken = session?.tokens?.accessToken;
-  if (!accessToken || accessToken.startsWith("mock_")) return;
+  if (!hasAuthSession(session) || accessToken?.startsWith("mock_")) return;
 
   const productId = input.productId?.trim().toLowerCase();
   if (!productId || !UUID_REGEX.test(productId)) return;
@@ -193,7 +196,8 @@ export async function requestRecommendations(options: {
     if (!cid || !UUID_REGEX.test(cid)) return null;
     body.categoryId = cid.toLowerCase();
   } else if (options.context === "personalized") {
-    if (!options.accessToken || !isPersonalizationEnabled()) return null;
+    const hasSession = Boolean(options.accessToken) || hasAuthSession();
+    if (!hasSession || !isPersonalizationEnabled()) return null;
   }
 
   try {
@@ -201,7 +205,7 @@ export async function requestRecommendations(options: {
       "/v1/recommendation-requests",
       {
         method: "POST",
-        accessToken: options.accessToken,
+        ...(options.accessToken ? { accessToken: options.accessToken } : {}),
         headers: options.locale ? { "Accept-Language": options.locale } : undefined,
         body: JSON.stringify(body),
       },
@@ -218,14 +222,19 @@ export async function getPersonalizedRecommendations(options: {
   locale?: string;
   limit?: 5 | 10;
 }): Promise<RecommendationResponsePayload | null> {
-  if (!options.accessToken || options.accessToken.startsWith("mock_")) {
+  const session = getStoredSession();
+  if (
+    (!options.accessToken && !hasAuthSession(session)) ||
+    options.accessToken?.startsWith("mock_") ||
+    session?.tokens?.accessToken?.startsWith("mock_")
+  ) {
     return null;
   }
   return requestRecommendations({
     context: "personalized",
     limit: options.limit ?? 10,
     locale: options.locale,
-    accessToken: options.accessToken,
+    ...(options.accessToken ? { accessToken: options.accessToken } : {}),
   });
 }
 

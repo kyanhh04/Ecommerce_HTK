@@ -58,7 +58,7 @@
 }
 
 .search-breadcrumb-nav a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .search-crumb-sep {
@@ -103,7 +103,7 @@
   height: 34px;
   border-radius: 50%;
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -125,7 +125,7 @@
 }
 
 .search-query-highlight {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 800;
 }
 
@@ -196,7 +196,7 @@
 .search-sort-btn.active {
   background: #ccfbf1;
   border-color: #5eead4;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
 }
 
@@ -218,7 +218,7 @@
 .active-filter-pill-tag {
   background: #e6f7f3;
   border: 1px solid #a7f3d0;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 12px;
   font-weight: 600;
   padding: 3px 10px;
@@ -231,7 +231,7 @@
 .btn-remove-tag {
   background: none;
   border: none;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   cursor: pointer;
   padding: 0;
   font-size: 13px;
@@ -247,7 +247,7 @@
 .btn-clear-all-tags {
   background: none;
   border: none;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -256,7 +256,7 @@
 }
 
 .btn-clear-all-tags:hover {
-  color: #115e59;
+  color: var(--brand-hover, #115e59);
 }
 
 /* ==========================================================================
@@ -313,7 +313,7 @@
 }
 
 .btn-filter-reset:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 /* Filter Group */
@@ -360,7 +360,7 @@
 }
 
 .filter-checkbox-input {
-  accent-color: #0f766e;
+  accent-color: var(--brand, #0f766e);
   cursor: pointer;
   width: 14px;
   height: 14px;
@@ -374,14 +374,14 @@
 
 .filter-check-item.active .filter-count-badge {
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 8px;
 }
 
 .filter-check-item.active span {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
 }
 
@@ -404,12 +404,12 @@
 
 .filter-radio-item.selected {
   background: #e6f7f3;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
 }
 
 .filter-radio-input {
-  accent-color: #0f766e;
+  accent-color: var(--brand, #0f766e);
   cursor: pointer;
 }
 
@@ -447,7 +447,7 @@
 }
 
 .custom-price-input:focus {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
 }
 
 .custom-price-sep {
@@ -458,7 +458,7 @@
 .btn-apply-price {
   width: 100%;
   height: 30px;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -469,7 +469,7 @@
 }
 
 .btn-apply-price:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 /* Star rating list */
@@ -591,7 +591,7 @@
 
 .badge-tag-sub-shop {
   background: #ffffff;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border: 1px solid #a7f3d0;
   font-size: 10px;
   font-weight: 700;
@@ -690,7 +690,7 @@
 
 .btn-product-buy-now {
   width: 100%;
-  background: #c2410c;
+  background: var(--buy, #c2410c);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -707,7 +707,7 @@
 }
 
 .btn-product-buy-now:hover {
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
   transform: translateY(-1px);
 }
 
@@ -749,8 +749,8 @@
 }
 
 .btn-search-page-btn.active {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
   font-weight: 700;
 }
@@ -786,7 +786,7 @@
 }
 
 .empty-state-strip-left svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .empty-state-body {
@@ -826,7 +826,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .empty-state-main-title {
@@ -853,7 +853,7 @@
 }
 
 .btn-empty-reset-filter {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -869,7 +869,7 @@
 }
 
 .btn-empty-reset-filter:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 .btn-empty-home-link {
@@ -933,7 +933,7 @@
 .suggestion-pill-btn:hover {
   background: #ccfbf1;
   border-color: #5eead4;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 /* ==========================================================================
@@ -1040,7 +1040,7 @@
     margin-top: 12px;
     border: none;
     border-radius: 4px;
-    background: #e5482d;
+    background: var(--fe-accent, #e5482d);
     color: #ffffff;
     font-size: 14px;
     font-weight: 600;
@@ -1113,10 +1113,10 @@
 .search-image-mode-btn {
   min-height: 36px;
   padding: 0 14px;
-  border: 1px solid #0f766e;
+  border: 1px solid var(--brand, #0f766e);
   border-radius: 6px;
   background: #ffffff;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
@@ -1128,7 +1128,7 @@
 
 .search-image-mode-btn:hover,
 .search-image-mode-btn.active {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -1163,10 +1163,10 @@
 .btn-image-load-more {
   min-height: 40px;
   padding: 0 22px;
-  border: 1px solid #0f766e;
+  border: 1px solid var(--brand, #0f766e);
   border-radius: 6px;
   background: #ffffff;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -1174,7 +1174,7 @@
 }
 
 .btn-image-load-more:hover:not(:disabled) {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
 }
 

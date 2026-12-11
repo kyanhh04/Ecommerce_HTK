@@ -15,7 +15,11 @@
  */
 
 import { gatewayRequest } from "@/lib/api/client";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import type {
   ChatAnswer,
   ChatContext,
@@ -227,17 +231,18 @@ export async function sendChatbotMessage(params: {
   locale?: "vi" | "en";
 }): Promise<ChatAnswer> {
   const session = getStoredSession();
-  const accessToken = session?.tokens?.accessToken;
+  const isAuthenticated = hasAuthSession(session);
+  const accessToken = getSessionAccessToken(session);
   const trimmed = params.message.trim();
   const payload: ChatInput = {
     message: trimmed,
     context: detectChatContext(trimmed, params.mode ?? "auto", {
       pathname: params.pathname,
-      isAuthenticated: Boolean(accessToken),
+      isAuthenticated,
     }),
   };
 
-  if (accessToken) {
+  if (isAuthenticated) {
     payload.clientRequestId = createRequestUuid();
     if (params.conversationId) {
       payload.conversationId = params.conversationId;
@@ -246,24 +251,25 @@ export async function sendChatbotMessage(params: {
 
   return gatewayRequest<ChatAnswer>("/v1/chatbot-requests", {
     method: "POST",
-    accessToken,
+    ...(accessToken ? { accessToken } : {}),
     headers: params.locale ? { "Accept-Language": params.locale } : undefined,
     body: JSON.stringify(payload),
   });
 }
 
 export function hasChatbotAuthSession(): boolean {
-  return Boolean(getStoredSession()?.tokens?.accessToken);
+  return hasAuthSession(getStoredSession());
 }
 
 export async function listChatbotConversations(): Promise<
   ChatConversationSummary[]
 > {
-  const accessToken = getStoredSession()?.tokens?.accessToken;
-  if (!accessToken) return [];
+  const session = getStoredSession();
+  if (!hasAuthSession(session)) return [];
+  const accessToken = getSessionAccessToken(session);
   const rows = await gatewayRequest<ChatConversationSummary[]>(
     "/v1/chatbot-conversations",
-    { accessToken },
+    accessToken ? { accessToken } : {},
   );
   return Array.isArray(rows) ? rows : [];
 }
@@ -272,30 +278,32 @@ export async function getChatbotConversationDetail(
   conversationId: string,
   before?: number,
 ): Promise<ChatHistoryPage> {
-  const accessToken = getStoredSession()?.tokens?.accessToken;
-  if (!accessToken) {
+  const session = getStoredSession();
+  if (!hasAuthSession(session)) {
     throw new Error("Vui lòng đăng nhập để xem lịch sử trò chuyện.");
   }
+  const accessToken = getSessionAccessToken(session);
   const suffix =
     before !== undefined ? `?before=${encodeURIComponent(String(before))}` : "";
   return gatewayRequest<ChatHistoryPage>(
     `/v1/chatbot-conversations/${encodeURIComponent(conversationId)}${suffix}`,
-    { accessToken },
+    accessToken ? { accessToken } : {},
   );
 }
 
 export async function deleteChatbotConversation(
   conversationId: string,
 ): Promise<void> {
-  const accessToken = getStoredSession()?.tokens?.accessToken;
-  if (!accessToken) {
+  const session = getStoredSession();
+  if (!hasAuthSession(session)) {
     throw new Error("Vui lòng đăng nhập để xóa lịch sử trò chuyện.");
   }
+  const accessToken = getSessionAccessToken(session);
   await gatewayRequest<{ deleted: boolean }>(
     `/v1/chatbot-conversations/${encodeURIComponent(conversationId)}`,
     {
       method: "DELETE",
-      accessToken,
+      ...(accessToken ? { accessToken } : {}),
     },
   );
 }

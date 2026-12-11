@@ -29,7 +29,11 @@ import {
 import { getProduct } from "@/features/catalog/data";
 import { getOrders } from "@/features/order/data";
 import type { ShopOrderSummary } from "@/features/order/types";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import { isAdminSession } from "@/features/user/role-policy";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { formatVnd } from "@/lib/format";
@@ -236,13 +240,14 @@ export function MessagesClientView() {
       }
 
       const session = getStoredSession();
-      if (!session?.tokens?.accessToken) {
+      if (!hasAuthSession(session)) {
         setIsUnauthenticated(true);
         setConversations([]);
         if (!silent) setIsLoadingList(false);
         return;
       }
       setIsUnauthenticated(false);
+      const accessToken = getSessionAccessToken(session);
 
       try {
         const [shops, gatewayList, ordersRes, followedShopIds, queryProduct] =
@@ -251,9 +256,9 @@ export function MessagesClientView() {
             listGatewayConversations("customer", 30),
             isAdminSession(session)
               ? Promise.resolve(null)
-              : getOrders(session.tokens.accessToken, 1, 50).catch(() => null),
+              : getOrders(accessToken, 1, 50).catch(() => null),
             typeof fetchFollowedShopIds === "function"
-              ? fetchFollowedShopIds(session.tokens.accessToken).catch(
+              ? fetchFollowedShopIds(accessToken).catch(
                   () => [] as string[],
                 )
               : Promise.resolve([] as string[]),
@@ -687,8 +692,8 @@ export function MessagesClientView() {
   };
 
   const handleToggleFollow = async (shopId: string, shopName: string) => {
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) {
       showToast(
         tx(
           "Vui lòng đăng nhập để theo dõi gian hàng.",
@@ -697,6 +702,7 @@ export function MessagesClientView() {
       );
       return;
     }
+    const token = getSessionAccessToken(session);
     const currentlyFollowing = followedIds.includes(shopId);
     try {
       const result = currentlyFollowing

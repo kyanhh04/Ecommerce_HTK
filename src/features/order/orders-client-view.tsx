@@ -18,7 +18,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { getStoredSession } from "@/features/user/auth-client";
+import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import { formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { getOrders } from "./data";
@@ -41,7 +41,7 @@ export function OrdersClientView() {
 
   useEffect(() => {
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasAuthSession(session)) {
       Promise.resolve().then(() => {
         setIsLoggedIn(false);
         setLoading(false);

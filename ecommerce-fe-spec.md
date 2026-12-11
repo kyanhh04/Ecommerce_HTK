@@ -1,8 +1,8 @@
 # Spec xây dựng giao diện FE cho sàn thương mại điện tử
 
-Tài liệu này dành cho AI agent (hoặc dev) dựng toàn bộ giao diện frontend của một sàn thương mại điện tử kiểu Shopee. Ưu tiên: **tối giản, ít màu, ít icon, dễ đọc, dễ mua**.
+Tài liệu này mô tả hệ thống thiết kế và kiến trúc giao diện frontend của sàn thương mại điện tử HTK. Ưu tiên: **tối giản, rõ ràng, dễ đọc, dễ mua, đồng bộ token với cấu hình theme động**.
 
-Chỉ làm FE. Dữ liệu dùng mock, chưa nối backend.
+Hệ thống hỗ trợ chế độ API thực tế qua Gateway (`/v1/*`) và fallback chế độ mock khi bật `NEXT_PUBLIC_USE_MOCK_DATA=true`.
 
 ---
 
@@ -15,43 +15,41 @@ Chỉ làm FE. Dữ liệu dùng mock, chưa nối backend.
 
 ## 2. Nguyên tắc thiết kế
 
-1. **Một màu nhấn duy nhất.** Mọi thứ còn lại là trung tính (trắng, xám, đen mực).
-2. **Màu nhấn chỉ dành cho hành động chính và giá.** Nút "Mua ngay", "Đặt hàng", giá khuyến mãi. Không dùng để trang trí.
-3. **Chữ thay icon.** Nếu một nhãn chữ đủ rõ thì không thêm icon. Xem mục 5.
-4. **Phân cấp bằng cỡ chữ, độ đậm và khoảng cách**, không bằng viền, đổ bóng hay nền màu.
-5. **Không gradient, không banner nhiều màu, không hiệu ứng lòe loẹt.**
-6. **Thẻ sản phẩm là ảnh + chữ.** Không bọc thêm khung, không đổ bóng nặng.
-7. **Chuyển động ít và có lý do.** Chỉ động khi người dùng thao tác (mở menu, thêm vào giỏ, mở drawer). Tôn trọng `prefers-reduced-motion`.
+1. **Hệ 2 màu chính thống nhất qua CSS variables:** `--brand` (`#0F766E`, nhận diện thương hiệu/điều hướng/liên kết) và `--buy` (`#C2410C`, hành động mua hàng/giá nổi bật), cấu hình động từ `/v1/public/theme` và validate `#RRGGBB`. Mọi thành phần còn lại dùng trung tính (`--background`, `--surface`, `--text`, `--muted`, `--border`).
+2. **Màu nhấn `--buy` dành cho hành động mua chính và giá.** Nút "Mua ngay", "Thêm vào giỏ", "Đặt hàng", giá khuyến mãi.
+3. **Chữ ưu tiên rõ nghĩa**, dùng icon mảnh khi tăng khả năng nhận diện hành động.
+4. **Phân cấp bằng cỡ chữ, độ đậm và khoảng cách**, giữ viền và đổ bóng ở mức vừa phải cho card, dropdown và modal.
 
 ## 3. Tech stack
 
-Dùng stack sau, trừ khi dự án đã có sẵn thứ khác:
-
 - Next.js (App Router) + TypeScript
-- Tailwind CSS, cấu hình token ở mục 4 vào `tailwind.config`
-- Không dùng thư viện UI nặng. Component tự viết, nhỏ và tái sử dụng được
-- Dữ liệu mock trong `/src/mocks`
-- Quản lý giỏ hàng: Zustand hoặc Context, lưu `localStorage`
+- CSS thuần theo biến `:root` trong `src/app/globals.css` và stylesheet từng trang trong `src/styles/*.css` (đồng bộ với `src/features/user/theme.ts`)
+- Không dùng thư viện UI nặng; component tự viết trong `src/components/` và `src/features/*/`
+- Dữ liệu từ API Gateway (`/v1/*`) hoặc mock fallback trong `src/features/*/mock.ts`
+- Quản lý giỏ hàng & phiên đăng nhập: `localStorage` kết hợp đồng bộ backend (`/v1/cart`) qua `src/features/order/cart-client.ts`
 
 ## 4. Design tokens
 
 ### Màu
 
-| Tên | Hex | Dùng cho |
+| Biến CSS | Hex mặc định | Dùng cho |
 |---|---|---|
-| `bg` | `#FFFFFF` | Nền trang |
-| `surface` | `#F6F6F7` | Nền ô tìm kiếm, nền ảnh khi đang tải, vùng phụ |
-| `line` | `#E4E4E7` | Đường kẻ, viền input |
-| `ink` | `#18181B` | Chữ chính, nút phụ nền tối |
-| `muted` | `#71717A` | Chữ phụ, nhãn, placeholder |
-| `accent` | `#E5482D` | Nút hành động chính, giá, trạng thái đang chọn |
+| `--brand` | `#0F766E` | Màu thương hiệu chính, header, liên kết, nút phụ |
+| `--brand-hover` | `#115E59` | Hover của `--brand`, topbar |
+| `--brand-soft` | `#CCFBF1` | Nền badge, tag mềm thương hiệu |
+| `--buy` / `--fe-accent` | `#C2410C` | Nút mua hàng chính, giỏ hàng, giá nổi bật |
+| `--buy-hover` / `--fe-accent-hover` | `#9A3412` | Hover của `--buy` |
+| `--background` | `#F8FAFC` | Nền trang |
+| `--surface` | `#FFFFFF` | Nền thẻ, modal, header |
+| `--text` | `#0F172A` | Chữ chính |
+| `--muted` | `#475569` | Chữ phụ, nhãn, placeholder |
+| `--border` | `#CBD5E1` | Đường kẻ, viền input |
+| `--success` / `--error` | `#15803D` / `#B91C1C` | Trạng thái thành công / lỗi |
 
 Quy tắc:
-- Tỉ lệ dùng: khoảng 90% trắng và xám, 8% mực, tối đa 2% màu nhấn trên một màn hình.
-- Trạng thái hover của nút nhấn: tối hơn 8%. Trạng thái disabled: `line` làm nền, `muted` làm chữ.
-- Lỗi dùng chính `accent` kèm câu chữ giải thích, không thêm màu đỏ riêng. Thành công dùng `ink`.
-- Độ tương phản chữ/nền tối thiểu 4.5:1 (WCAG AA).
-- Để sẵn biến CSS (`--bg`, `--ink`...) để sau này đổi màu nhấn hoặc thêm dark mode chỉ cần sửa một chỗ.
+- Mọi stylesheet trong `src/styles/*.css` và `globals.css` phải dùng biến CSS (`var(--brand, #0f766e)`, `var(--buy, #c2410c)`...) thay vì hardcode hex để tương thích trang cấu hình theme admin.
+- Độ tương phản chữ/nền tối thiểu 4.5:1 (WCAG AA), được kiểm tra bởi `getThemeContrastViolations()`.
+- Toàn bộ màu từ `/v1/public/theme` phải qua `sanitizeThemeColors()` kiểm định `#RRGGBB` trước khi inject vào `<style>`.
 
 ### Chữ
 

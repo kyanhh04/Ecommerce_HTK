@@ -32,7 +32,11 @@ import {
   type VoucherRecord,
 } from "@/features/promotion/voucher-client";
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
@@ -126,7 +130,9 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
       setIsFollowing(false);
 
       if (resolvedShop?.id) {
-        const token = getStoredSession()?.tokens?.accessToken;
+        const session = getStoredSession();
+        const isSignedIn = hasAuthSession(session);
+        const token = getSessionAccessToken(session);
         const [prodPage, voucherPage, followStatus] = await Promise.all([
           fetchShopProducts(resolvedShop.id, 1, 60),
           listShopPublicVouchers(resolvedShop.id, 1, 20, token).catch(() => ({
@@ -135,7 +141,7 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
             page: 1,
             pageSize: 20,
           })),
-          token
+          isSignedIn
             ? getShopFollowStatus(resolvedShop.id, token).catch(() => null)
             : Promise.resolve(null),
         ]);
@@ -248,8 +254,8 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
 
   const handleToggleFollow = async () => {
     if (!shop || isFollowBusy) return;
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) {
       showToast(
         tx(
           "Vui lòng đăng nhập để theo dõi gian hàng.",
@@ -259,6 +265,7 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
       router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
       return;
     }
+    const token = getSessionAccessToken(session);
 
     setIsFollowBusy(true);
     try {
@@ -291,8 +298,8 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
       showToast(tx(`Đã sao chép mã ${voucher.code}`, `Copied code ${voucher.code}`));
       return;
     }
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) {
       showToast(
         tx(
           "Vui lòng đăng nhập để lưu voucher vào ví.",
@@ -302,6 +309,7 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
       router.push(`/login?redirect=${encodeURIComponent(window.location.pathname)}`);
       return;
     }
+    const token = getSessionAccessToken(session);
     setClaimingId(voucher.id);
     try {
       const updated = await claimVoucher(voucher.id, token);

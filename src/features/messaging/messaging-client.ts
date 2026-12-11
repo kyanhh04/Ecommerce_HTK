@@ -15,7 +15,11 @@
  */
 
 import { gatewayRequest } from "@/lib/api/client";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import type {
   ChatConversation,
   ChatMessage,
@@ -58,12 +62,12 @@ export function buildShopChatHref(params: ShopChatLinkParams): string {
   return qs ? `/messages?${qs}` : "/messages";
 }
 
-function requireAccessToken(): string {
-  const token = getStoredSession()?.tokens?.accessToken;
-  if (!token) {
+function requireMessagingSession(): string | undefined {
+  const session = getStoredSession();
+  if (!hasAuthSession(session)) {
     throw new Error("Vui lòng đăng nhập để sử dụng tính năng trò chuyện.");
   }
-  return token;
+  return getSessionAccessToken(session);
 }
 
 function isUuid(value: string): boolean {
@@ -78,25 +82,25 @@ export async function listGatewayConversations(
   mode: "customer" | "shop" = "customer",
   limit = 30,
 ): Promise<{ items: ChatConversation[]; nextCursor: string | null }> {
-  const token = requireAccessToken();
+  const accessToken = requireMessagingSession();
   return gatewayRequest<{
     items: ChatConversation[];
     nextCursor: string | null;
   }>(`/v1/messaging/conversations?mode=${mode}&limit=${limit}`, {
-    accessToken: token,
+    ...(accessToken ? { accessToken } : {}),
   });
 }
 
 export async function openGatewayConversation(
   shopId: string,
 ): Promise<ChatConversation> {
-  const token = requireAccessToken();
+  const accessToken = requireMessagingSession();
   if (!isUuid(shopId)) {
     throw new Error("Mã gian hàng không hợp lệ.");
   }
   return gatewayRequest<ChatConversation>("/v1/messaging/conversations", {
     method: "POST",
-    accessToken: token,
+    ...(accessToken ? { accessToken } : {}),
     body: JSON.stringify({ shopId }),
   });
 }
@@ -105,14 +109,14 @@ export async function listGatewayMessages(
   conversationId: string,
   limit = 50,
 ): Promise<ChatMessage[]> {
-  const token = requireAccessToken();
+  const accessToken = requireMessagingSession();
   const res = await gatewayRequest<{
     items: ChatMessage[];
     nextSequence: number | null;
     direction: string;
   }>(
     `/v1/messaging/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
-    { accessToken: token },
+    { ...(accessToken ? { accessToken } : {}) },
   );
   const items = Array.isArray(res?.items) ? res.items : [];
   return [...items].sort((a, b) => a.sequence - b.sequence);
@@ -123,7 +127,7 @@ export async function sendGatewayMessage(
   text: string,
   context: MessageContext = { type: "NONE" },
 ): Promise<ChatMessage> {
-  const token = requireAccessToken();
+  const accessToken = requireMessagingSession();
   const normalizedContext: MessageContext =
     context.type === "PRODUCT" && isUuid(context.productId)
       ? context
@@ -139,7 +143,7 @@ export async function sendGatewayMessage(
     `/v1/messaging/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       method: "POST",
-      accessToken: token,
+      ...(accessToken ? { accessToken } : {}),
       body: JSON.stringify({
         clientMessageId: createClientMessageId(),
         text,
@@ -157,14 +161,15 @@ export async function markGatewayConversationRead(
   conversationId: string,
   sequence: number,
 ): Promise<void> {
-  const token = getStoredSession()?.tokens?.accessToken;
-  if (!token || !isUuid(conversationId) || sequence <= 0) return;
+  const session = getStoredSession();
+  if (!hasAuthSession(session) || !isUuid(conversationId) || sequence <= 0) return;
+  const accessToken = getSessionAccessToken(session);
   try {
     await gatewayRequest(
       `/v1/messaging/conversations/${encodeURIComponent(conversationId)}/receipts`,
       {
         method: "POST",
-        accessToken: token,
+        ...(accessToken ? { accessToken } : {}),
         body: JSON.stringify({ type: "read", sequence }),
       },
     );

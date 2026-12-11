@@ -18,6 +18,11 @@ import { authFetch } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
 import { getStoredLocale } from "@/lib/i18n/client";
 import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
+import {
   getAdminShoppingBlockedMessage,
   isAdminSession,
 } from "@/features/user/role-policy";
@@ -105,9 +110,36 @@ function resolveShopMetadata(
 
 export const CART_STORAGE_KEY = "app_cart_items";
 export const CART_META_STORAGE_KEY = "app_cart_meta";
+export const CART_CHECKOUT_SELECTED_KEY = "app_cart_checkout_selected";
+export const CART_DEFERRED_ITEMS_KEY = "app_cart_deferred_items";
 const CART_GUEST_PENDING_KEY = "app_cart_guest_pending";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readCartListFromKey(storageKey: string): CartItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as CartItem[];
+    return sanitizeCartItems(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return [];
+  }
+}
+
+export function hasActiveCheckoutSelection(): boolean {
+  if (typeof window === "undefined") return false;
+  return localStorage.getItem(CART_CHECKOUT_SELECTED_KEY) !== null;
+}
+
+export function getCheckoutSelectedItems(): CartItem[] {
+  if (typeof window === "undefined") return [];
+  if (hasActiveCheckoutSelection()) {
+    return readCartListFromKey(CART_CHECKOUT_SELECTED_KEY);
+  }
+  return getStoredCart();
+}
 
 function sanitizeCartItems(items: CartItem[]): CartItem[] {
   if (useMockData) return items;
@@ -222,20 +254,13 @@ function saveStoredMeta(meta: Record<string, Partial<RichCartItem>>) {
   localStorage.setItem(CART_META_STORAGE_KEY, JSON.stringify(meta));
 }
 
-// Get user auth token if logged in
+export function hasCartAuthSession(): boolean {
+  return hasAuthSession(getStoredSession());
+}
+
+// Legacy helper kept for backward compatibility (returns real bearer token if present)
 export function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem("app_auth_session");
-    if (!raw) return null;
-    const session = JSON.parse(raw) as {
-      tokens?: { accessToken?: string };
-      accessToken?: string;
-    };
-    return session?.tokens?.accessToken || session?.accessToken || null;
-  } catch {
-    return null;
-  }
+  return getSessionAccessToken() ?? null;
 }
 
 interface CartSyncResult {
@@ -252,8 +277,7 @@ async function syncWithBackend(
   if (useMockData || !UUID_REGEX.test(skuId)) {
     return { ok: true, status: 200 };
   }
-  const token = getAuthToken();
-  if (!token) return { ok: true, status: 200 };
+  if (!hasCartAuthSession()) return { ok: true, status: 200 };
 
   try {
     const res = await authFetch(`/v1/cart/items/${encodeURIComponent(skuId)}`, {
@@ -281,8 +305,7 @@ export async function syncCartFromBackend(): Promise<CartItem[]> {
   if (typeof window === "undefined") return [];
   if (isCurrentSessionAdmin()) return [];
   if (useMockData) return getStoredCart();
-  const token = getAuthToken();
-  if (!token) return getStoredCart();
+  if (!hasCartAuthSession()) return getStoredCart();
 
   try {
     const hasGuestPending =
@@ -310,24 +333,75 @@ export async function syncCartFromBackend(): Promise<CartItem[]> {
   }
 }
 
+/**
+ * Syncs only the selected checkout items' quantities to backend without removing
+ * unselected items from the server cart (backend handles `selectedSkuIds`).
+ */
 export async function syncSelectedCartToBackend(
   selectedItems: CartItem[],
 ): Promise<void> {
   assertNotAdminForShopping();
-  if (useMockData || !getAuthToken()) return;
+  if (useMockData || !hasCartAuthSession()) return;
   const normalized = sanitizeCartItems(selectedItems);
-  const selectedIds = new Set(normalized.map((i) => i.skuId.toLowerCase()));
-  const serverRes = await authFetch("/v1/cart", { cache: "no-store" });
-  if (serverRes.ok) {
-    const data = (await serverRes.json()) as { items?: CartItem[] };
-    for (const existing of data.items ?? []) {
-      if (!selectedIds.has(existing.skuId.toLowerCase())) {
-        await syncWithBackend(existing.skuId, 0);
-      }
-    }
-  }
   for (const item of normalized) {
     await syncWithBackend(item.skuId, item.quantity);
+  }
+}
+
+/**
+ * Records the subset of cart items chosen for checkout without removing
+ * unselected items from local storage or the backend cart.
+ */
+export async function prepareCheckoutSelection(
+  selectedItems: CartItem[],
+  _allItems?: CartItem[],
+): Promise<void> {
+  void _allItems;
+  if (typeof window === "undefined") return;
+  assertNotAdminForShopping();
+
+  const normalizedSelected = sanitizeCartItems(selectedItems);
+  localStorage.setItem(
+    CART_CHECKOUT_SELECTED_KEY,
+    JSON.stringify(normalizedSelected),
+  );
+  localStorage.removeItem(CART_DEFERRED_ITEMS_KEY);
+
+  await syncSelectedCartToBackend(normalizedSelected);
+}
+
+/**
+ * Clears the pending checkout selection (and merges any legacy deferred items
+ * saved before `selectedSkuIds` support) without touching the backend cart.
+ */
+export async function restoreDeferredCartItems(): Promise<void> {
+  if (typeof window === "undefined") return;
+  const deferred = readCartListFromKey(CART_DEFERRED_ITEMS_KEY);
+  localStorage.removeItem(CART_DEFERRED_ITEMS_KEY);
+  localStorage.removeItem(CART_CHECKOUT_SELECTED_KEY);
+  if (deferred.length === 0) return;
+
+  const merged = new Map<string, CartItem>();
+  for (const item of getStoredCart()) {
+    merged.set(item.skuId.toLowerCase(), { ...item });
+  }
+  for (const item of deferred) {
+    const key = item.skuId.toLowerCase();
+    if (!merged.has(key)) {
+      merged.set(key, { ...item });
+    }
+  }
+  const nextCart = Array.from(merged.values());
+  localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(nextCart));
+  dispatchCartChange();
+
+  if (!useMockData && hasCartAuthSession()) {
+    for (const item of deferred) {
+      const target = merged.get(item.skuId.toLowerCase());
+      if (target) {
+        await syncWithBackend(target.skuId, target.quantity);
+      }
+    }
   }
 }
 
@@ -338,6 +412,12 @@ export async function addToCart(
 ): Promise<void> {
   if (typeof window === "undefined") return;
   assertNotAdminForShopping();
+  if (
+    localStorage.getItem(CART_DEFERRED_ITEMS_KEY) !== null ||
+    localStorage.getItem(CART_CHECKOUT_SELECTED_KEY) !== null
+  ) {
+    await restoreDeferredCartItems();
+  }
 
   const cart = getStoredCart();
   const existingIndex = cart.findIndex((item) => item.skuId === skuId);
@@ -353,7 +433,7 @@ export async function addToCart(
     : "Gian hàng hiện chưa được duyệt hoặc không thể nhận đơn.";
 
   if (!useMockData && UUID_REGEX.test(skuId)) {
-    if (getAuthToken()) {
+    if (hasCartAuthSession()) {
       const syncResult = await syncWithBackend(skuId, newQuantity);
       if (!syncResult.ok && syncResult.status >= 400 && syncResult.status < 500) {
         throw new Error(syncResult.message || unavailableShopMessage);
@@ -381,7 +461,7 @@ export async function addToCart(
   }
 
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
-  if (!getAuthToken()) {
+  if (!hasCartAuthSession()) {
     localStorage.setItem(CART_GUEST_PENDING_KEY, "1");
   }
 
@@ -400,6 +480,12 @@ export async function updateCartItemQuantity(
 ): Promise<void> {
   if (typeof window === "undefined") return;
   assertNotAdminForShopping();
+  if (
+    localStorage.getItem(CART_DEFERRED_ITEMS_KEY) !== null ||
+    localStorage.getItem(CART_CHECKOUT_SELECTED_KEY) !== null
+  ) {
+    await restoreDeferredCartItems();
+  }
 
   let cart = getStoredCart();
   if (quantity <= 0) {
@@ -414,7 +500,7 @@ export async function updateCartItemQuantity(
   }
 
   localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
-  if (!getAuthToken()) {
+  if (!hasCartAuthSession()) {
     if (cart.length > 0) localStorage.setItem(CART_GUEST_PENDING_KEY, "1");
     else localStorage.removeItem(CART_GUEST_PENDING_KEY);
   }
@@ -431,13 +517,52 @@ export async function clearCart(options?: {
 }): Promise<void> {
   if (typeof window === "undefined") return;
   const cart = getStoredCart();
+  const selected = readCartListFromKey(CART_CHECKOUT_SELECTED_KEY);
+  const deferred = readCartListFromKey(CART_DEFERRED_ITEMS_KEY);
+  localStorage.removeItem(CART_CHECKOUT_SELECTED_KEY);
+  localStorage.removeItem(CART_DEFERRED_ITEMS_KEY);
+
+  if (options?.localOnly && deferred.length > 0) {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(deferred));
+    localStorage.removeItem(CART_GUEST_PENDING_KEY);
+    dispatchCartChange();
+    if (!useMockData && hasCartAuthSession()) {
+      for (const item of deferred) {
+        await syncWithBackend(item.skuId, item.quantity);
+      }
+    }
+    return;
+  }
+
+  if (options?.localOnly && selected.length > 0) {
+    const selectedQtyBySku = new Map<string, number>();
+    for (const item of selected) {
+      const key = item.skuId.toLowerCase();
+      selectedQtyBySku.set(key, (selectedQtyBySku.get(key) ?? 0) + item.quantity);
+    }
+    const remaining: CartItem[] = [];
+    for (const item of cart) {
+      const key = item.skuId.toLowerCase();
+      const deduct = selectedQtyBySku.get(key) ?? 0;
+      const nextQty = item.quantity - deduct;
+      if (nextQty > 0) {
+        remaining.push({ skuId: item.skuId, quantity: nextQty });
+      }
+    }
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(remaining));
+    if (remaining.length === 0) {
+      localStorage.removeItem(CART_GUEST_PENDING_KEY);
+    }
+    dispatchCartChange();
+    return;
+  }
+
   localStorage.setItem(CART_STORAGE_KEY, "[]");
   localStorage.removeItem(CART_GUEST_PENDING_KEY);
   dispatchCartChange();
 
   if (options?.localOnly) return;
-  const token = getAuthToken();
-  if (token) {
+  if (hasCartAuthSession()) {
     for (const item of cart) {
       await syncWithBackend(item.skuId, 0);
     }
@@ -746,7 +871,7 @@ export async function resolveCartDetails(cartItems: CartItem[]): Promise<RichCar
     }));
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(normalizedCart));
     dispatchCartChange();
-    if (getAuthToken()) {
+    if (hasCartAuthSession()) {
       for (const oldId of legacyRemovedIds) {
         void syncWithBackend(oldId, 0);
       }

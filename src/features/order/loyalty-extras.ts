@@ -17,7 +17,11 @@
 "use client";
 
 import { gatewayRequest } from "@/lib/api/client";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import type { LoyaltyWalletSummary } from "./types";
 
 export const CHECKIN_REWARD_SCHEDULE = [100, 100, 200, 200, 300, 300, 500] as const;
@@ -74,11 +78,12 @@ function writeExpiryPref(pref: ExpiryNotificationPref, userId?: string): void {
 export async function getDailyCheckinStatus(
   accessToken?: string,
 ): Promise<DailyCheckinState | null> {
-  const token = accessToken ?? getStoredSession()?.tokens?.accessToken;
-  if (!token) return null;
+  const session = getStoredSession();
+  const token = accessToken ?? getSessionAccessToken(session);
+  if (!token && !hasAuthSession(session)) return null;
   try {
     return await gatewayRequest<DailyCheckinState>("/v1/loyalty/checkin", {
-      accessToken: token,
+      ...(token ? { accessToken: token } : {}),
     });
   } catch {
     return null;
@@ -95,14 +100,14 @@ export async function claimDailyCheckin(
   streakDays?: number;
   state?: DailyCheckinState;
 }> {
-  const token = accessToken ?? getStoredSession()?.tokens?.accessToken;
+  const token = accessToken ?? getSessionAccessToken();
   return gatewayRequest<{
     pointsAwarded: number;
     streakDays?: number;
     state?: DailyCheckinState;
   }>("/v1/loyalty/checkin", {
     method: "POST",
-    accessToken: token,
+    ...(token ? { accessToken: token } : {}),
     body: "{}",
   });
 }
@@ -117,14 +122,15 @@ export async function claimReviewBonusPoints(input: {
   hasMedia?: boolean;
   accessToken?: string;
 }): Promise<{ pointsAwarded: number } | null> {
-  const token = input.accessToken ?? getStoredSession()?.tokens?.accessToken;
-  if (!token) return null;
+  const session = getStoredSession();
+  const token = input.accessToken ?? getSessionAccessToken(session);
+  if (!token && !hasAuthSession(session)) return null;
   try {
     const res = await gatewayRequest<{ pointsAwarded?: number }>(
       "/v1/loyalty/review-bonus",
       {
         method: "POST",
-        accessToken: token,
+        ...(token ? { accessToken: token } : {}),
         body: JSON.stringify({
           targetKey: input.targetKey,
         }),

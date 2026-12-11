@@ -60,6 +60,8 @@ vi.mock("@/features/order/cart-client", () => ({
   subscribeToCart: () => () => undefined,
   getCartSnapshot: () => JSON.stringify([{ skuId: SKU_ID, quantity: 1 }]),
   getCartServerSnapshot: () => "[]",
+  hasActiveCheckoutSelection: () => false,
+  getCheckoutSelectedItems: () => [{ skuId: SKU_ID, quantity: 1 }],
   syncCartFromBackend: vi.fn(async () => []),
   syncSelectedCartToBackend: vi.fn(async () => undefined),
   clearCart: vi.fn(),
@@ -198,6 +200,11 @@ describe("<CheckoutClientView /> custom points selection and points error handli
     fireEvent.click(placeOrderBtn);
 
     await waitFor(() => {
+      expect(createCheckoutMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          selectedSkuIds: [SKU_ID],
+        }),
+      );
       expect(applyCheckoutPointsMock).toHaveBeenCalledWith(CHECKOUT_ID, 1, 50);
     });
     expect(

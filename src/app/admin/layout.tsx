@@ -22,6 +22,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   getStoredSession,
+  hasAuthSession,
   logoutUser,
   syncSessionUserProfile,
   type AuthSession,
@@ -259,7 +260,7 @@ export default function AdminLayout({
       const stored = getStoredSession();
       setSession(stored);
       setAuthChecked(true);
-      if (!stored?.tokens?.accessToken) {
+      if (!hasAuthSession(stored)) {
         const target = pathname || "/admin";
         router.replace(`/login?redirect=${encodeURIComponent(target)}`);
       }
@@ -278,12 +279,13 @@ export default function AdminLayout({
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [defaultAvatarFailed, setDefaultAvatarFailed] = useState(false);
 
-  const sessionAccessToken = session?.tokens?.accessToken ?? "";
+  const isAdminAuthenticated = hasAuthSession(session);
+  const sessionUserId = session?.user?.userId ?? "";
 
   useEffect(() => {
-    if (!sessionAccessToken) return;
+    if (!isAdminAuthenticated) return;
     void syncSessionUserProfile();
-  }, [sessionAccessToken]);
+  }, [isAdminAuthenticated, sessionUserId]);
 
   const handleLogout = () => {
     setShowLogoutConfirm(true);
@@ -300,7 +302,7 @@ export default function AdminLayout({
     }
   };
 
-  if (!authChecked || !session?.tokens?.accessToken) {
+  if (!authChecked || !session || !isAdminAuthenticated) {
     return (
       <main style={{ maxWidth: 480, margin: "80px auto", padding: 24, textAlign: "center" }}>
         <p style={{ fontSize: 15, color: "#475569" }}>

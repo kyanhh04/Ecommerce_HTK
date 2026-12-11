@@ -51,7 +51,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  color: #0d9488;
+  color: var(--brand, #0f766e);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -124,7 +124,7 @@
 }
 
 .seller-reg-input.is-invalid {
-  border-color: #e5482d;
+  border-color: var(--fe-accent, #e5482d);
 }
 
 .seller-reg-input:focus {
@@ -146,7 +146,7 @@
   align-items: flex-start;
   gap: 6px;
   font-size: 12px;
-  color: #e5482d;
+  color: var(--fe-accent, #e5482d);
   margin-top: 6px;
   line-height: 1.45;
 }

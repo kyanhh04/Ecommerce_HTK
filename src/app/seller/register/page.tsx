@@ -19,7 +19,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getStoredSession, setStoredSession } from "@/features/user/auth-client";
+import {
+  getStoredSession,
+  hasAuthSession,
+  setStoredSession,
+} from "@/features/user/auth-client";
 import {
   getCategories,
   getMyShop,
@@ -174,7 +178,7 @@ export default function SellerRegisterPage() {
       }
 
       // Check if user already owns a shop
-      if (session?.tokens?.accessToken) {
+      if (hasAuthSession(session)) {
         try {
           const existingShop = await getMyShop();
           if (!active) return;
@@ -207,7 +211,7 @@ export default function SellerRegisterPage() {
     setSubmitError("");
 
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!session || !hasAuthSession(session)) {
       setSubmitError(
         tx(
           "Vui lòng đăng nhập trước khi đăng ký mở gian hàng.",

@@ -457,7 +457,7 @@
 }
 
 .tab-badge-orange {
-  color: #c2410c;
+  color: var(--buy, #c2410c);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -816,7 +816,7 @@
 .order-total-highlight {
   font-size: 18px;
   font-weight: 800;
-  color: #e5482d;
+  color: var(--fe-accent, #e5482d);
   font-variant-numeric: tabular-nums;
 }
 
@@ -863,7 +863,7 @@
 }
 
 .order-btn-orange {
-  background: #c2410c;
+  background: var(--buy, #c2410c);
   color: #ffffff;
   border: none;
   font-size: 12px;
@@ -878,7 +878,7 @@
 }
 
 .order-btn-orange:hover {
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
 }
 
 /* --------------------------------------------------------------------------
@@ -3116,7 +3116,7 @@
   position: absolute;
   top: 8px;
   left: 8px;
-  background: #e5482d;
+  background: var(--fe-accent, #e5482d);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -3185,7 +3185,7 @@
 .favorite-price-main {
   font-size: 16px;
   font-weight: 700;
-  color: #e5482d;
+  color: var(--fe-accent, #e5482d);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3448,7 +3448,7 @@
 
 .voucher-col-banner.is-orange,
 .voucher-col-banner.orange {
-  background: linear-gradient(135deg, #ea580c, #c2410c);
+  background: linear-gradient(135deg, #ea580c, var(--buy, #c2410c));
 }
 
 .voucher-col-banner.is-blue,
@@ -3462,7 +3462,7 @@
 }
 
 .voucher-col-banner.is-darkteal {
-  background: linear-gradient(135deg, #0f766e, #115e59);
+  background: linear-gradient(135deg, var(--brand, #0f766e), var(--brand-hover, #115e59));
 }
 
 .voucher-category-label {
@@ -3737,7 +3737,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #e5482d;
+  background: var(--fe-accent, #e5482d);
 }
 
 .notif-icon-circle {
@@ -3823,7 +3823,7 @@
 
 .notif-tag-badge.is-promo {
   background: #ffedd5;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
 }
 
 .notif-tag-badge.is-security {

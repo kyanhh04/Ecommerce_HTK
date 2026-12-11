@@ -25,12 +25,13 @@ import { useI18n } from "@/lib/i18n/client";
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
 import {
   subscribeToCart,
-  getAuthToken,
+  hasCartAuthSession,
   getCartSnapshot,
   getCartServerSnapshot,
   getStoredCart,
+  prepareCheckoutSelection,
+  restoreDeferredCartItems,
   syncCartFromBackend,
-  syncSelectedCartToBackend,
   updateCartItemQuantity,
   removeCartItem,
   resolveCartDetails,
@@ -69,9 +70,9 @@ export function CartClientView() {
     globalToast.show(msg);
   };
 
-  // Sync cart from backend once on mount when signed in
+  // Restore any unselected items from an abandoned checkout before syncing cart
   useEffect(() => {
-    void syncCartFromBackend();
+    void restoreDeferredCartItems().then(() => syncCartFromBackend());
   }, []);
 
   // Resolve rich details whenever cart items in localStorage change
@@ -256,7 +257,7 @@ export function CartClientView() {
       productPriceVnd: firstItem?.unitPriceVnd,
       productImageUrl: firstItem?.imageUrl,
     });
-    if (!getAuthToken()) {
+    if (!hasCartAuthSession()) {
       showToast(
         tx(
           "Vui lòng đăng nhập để trò chuyện với cửa hàng",
@@ -279,7 +280,7 @@ export function CartClientView() {
       );
       return;
     }
-    if (!getAuthToken()) {
+    if (!hasCartAuthSession()) {
       showToast(
         tx(
           "Vui lòng đăng nhập để tiếp tục đặt hàng",
@@ -289,11 +290,12 @@ export function CartClientView() {
       router.push("/login?redirect=/checkout");
       return;
     }
-    await syncSelectedCartToBackend(
+    await prepareCheckoutSelection(
       selectedItems.map((item) => ({
         skuId: item.skuId,
         quantity: item.quantity,
       })),
+      getStoredCart(),
     );
     router.push("/checkout");
   };

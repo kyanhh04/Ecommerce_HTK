@@ -229,7 +229,9 @@ export async function getMyVoucherWallet(
   accessToken?: string,
 ): Promise<VoucherPage> {
   const token = resolveAccessToken(accessToken);
-  if (!token) return { total: 0, page: 1, pageSize: 20, items: [] };
+  const session = getStoredSession();
+  const hasCookieSession = Boolean(session?.user && session.sessionMode === "cookie");
+  if (!token && !hasCookieSession) return { total: 0, page: 1, pageSize: 20, items: [] };
   const qs = new URLSearchParams();
   if (params.page) qs.set("page", String(params.page));
   if (params.pageSize) qs.set("pageSize", String(params.pageSize));
@@ -237,7 +239,7 @@ export async function getMyVoucherWallet(
   if (params.shopId) qs.set("shopId", params.shopId);
   const query = qs.toString() ? `?${qs.toString()}` : "";
   return gatewayRequest<VoucherPage>(`/v1/my/vouchers${query}` as `/v1/${string}`, {
-    accessToken: token,
+    ...(token ? { accessToken: token } : {}),
   });
 }
 

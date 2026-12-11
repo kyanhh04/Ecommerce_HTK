@@ -31,6 +31,8 @@ import type {
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
+  getSessionAccessToken,
+  hasAuthSession,
   logoutUser,
   syncSessionUserProfile,
   type AuthSession,
@@ -196,6 +198,8 @@ export function SiteHeader() {
       if (event.key === "Escape") {
         setIsSearchOpen(false);
         setIsImageSearchOpen(false);
+        setIsUserMenuOpen(false);
+        setIsLangMenuOpen(false);
       }
     }
     if (isUserMenuOpen || isLangMenuOpen || isSearchOpen || isImageSearchOpen) {
@@ -285,22 +289,21 @@ export function SiteHeader() {
   const [myShop, setMyShop] = useState<SellerShop | null>(null);
   const [hasCheckedShop, setHasCheckedShop] = useState(false);
 
-  const sessionAccessToken = activeSession?.tokens?.accessToken || "";
+  const isAuthenticated = hasAuthSession(activeSession);
+  const sessionAccessToken = getSessionAccessToken(activeSession);
   const sessionUserId = activeSession?.user?.userId || "";
   const isAdmin = isAdminSession(activeSession);
 
   useEffect(() => {
-    if (!sessionAccessToken) return;
+    if (!isAuthenticated) return;
     void syncSessionUserProfile();
-  }, [sessionAccessToken]);
+  }, [isAuthenticated, sessionUserId]);
 
-  const unreadNotificationCount = useNotificationUnreadCount(
-    Boolean(sessionAccessToken),
-  );
+  const unreadNotificationCount = useNotificationUnreadCount(isAuthenticated);
 
   useEffect(() => {
     let active = true;
-    if (!sessionAccessToken || !sessionUserId || isAdmin) {
+    if (!isAuthenticated || !sessionUserId || isAdmin) {
       Promise.resolve().then(() => {
         if (!active) return;
         setMyShop(null);
@@ -326,7 +329,7 @@ export function SiteHeader() {
     return () => {
       active = false;
     };
-  }, [sessionAccessToken, sessionUserId, isAdmin]);
+  }, [isAuthenticated, sessionAccessToken, sessionUserId, isAdmin]);
 
   const rawHeaderAvatar = activeSession?.user?.avatarUrl;
   const headerAvatarSrc =

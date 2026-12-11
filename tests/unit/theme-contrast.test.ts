@@ -17,7 +17,9 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME_COLORS,
+  generateThemeCss,
   getThemeContrastViolations,
+  sanitizeThemeColors,
 } from "../../src/features/user/theme";
 
 describe("theme WCAG contrast validation", () => {
@@ -40,5 +42,23 @@ describe("theme WCAG contrast validation", () => {
         (v) => v.foreground === "textOnAction" && v.background === "brandPrimary",
       ),
     ).toBe(true);
+  });
+
+  it("sanitizes unsafe CSS/HTML payloads in dynamic theme colors", () => {
+    const unsafe = {
+      brandPrimary: "#123456",
+      purchasePrimary: "red; } </style><script>alert(1)</script>",
+      background: "expression(alert(1))",
+    };
+    const sanitized = sanitizeThemeColors(unsafe);
+    expect(sanitized.brandPrimary).toBe("#123456");
+    expect(sanitized.purchasePrimary).toBe(DEFAULT_THEME_COLORS.purchasePrimary);
+    expect(sanitized.background).toBe(DEFAULT_THEME_COLORS.background);
+
+    const css = generateThemeCss(unsafe);
+    expect(css).not.toContain("<script>");
+    expect(css).not.toContain("</style>");
+    expect(css).toContain(`--brand: #123456;`);
+    expect(css).toContain(`--buy: ${DEFAULT_THEME_COLORS.purchasePrimary};`);
   });
 });

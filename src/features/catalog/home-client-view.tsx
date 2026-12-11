@@ -28,6 +28,7 @@ import React, {
 import Link from "next/link";
 import type {
   Banner,
+  CatalogProductQueryParams,
   Category,
   ProductSummary,
   PublicShopInfo,
@@ -35,7 +36,11 @@ import type {
   RecommendedProductItem,
 } from "./types";
 import { mockBanners } from "./mock";
-import { getBanners, getPublicSkuStocks } from "./data";
+import {
+  getBanners,
+  getPublicSkuStocks,
+  searchCatalogProducts,
+} from "./data";
 import {
   getPersonalizedRecommendations,
   getPersonalizationServerSnapshot,
@@ -48,7 +53,11 @@ import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n } from "@/lib/i18n/client";
 import { useMockData } from "@/lib/api/data-source";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { getShopInfo } from "./types";
 import { addProductSummaryToCart } from "@/features/order/cart-client";
@@ -64,12 +73,12 @@ function subscribeAuthChange(onStoreChange: () => void): () => void {
   };
 }
 
-function getAuthTokenSnapshot(): string | null {
-  return getStoredSession()?.tokens?.accessToken ?? null;
+function getAuthSessionSnapshot(): boolean {
+  return hasAuthSession(getStoredSession());
 }
 
-function getAuthTokenServerSnapshot(): string | null {
-  return null;
+function getAuthSessionServerSnapshot(): boolean {
+  return false;
 }
 
 interface HomeClientViewProps {
@@ -86,6 +95,8 @@ interface HomeClientViewProps {
 
 type FilterTab = "ALL" | "BEST_SELLING" | "TRUSTED_SHOP" | "NEWEST";
 
+const FALLBACK_PRODUCT_IMAGE = "/images/hero-collection-clean.jpg";
+
 function getProductViewFields(product: ProductSummary) {
   const rating =
     typeof product.ratingAvg === "number" && product.ratingAvg > 0
@@ -99,7 +110,7 @@ function getProductViewFields(product: ProductSummary) {
     product.originalPriceVnd && product.originalPriceVnd > product.minPriceVnd
       ? product.originalPriceVnd
       : 0;
-  const imageUrl = product.imageUrls?.[0] || "/placeholder.png";
+  const imageUrl = product.imageUrls?.[0] || FALLBACK_PRODUCT_IMAGE;
   const originBadge = product.originBadge?.trim() || null;
 
   return {
@@ -181,6 +192,7 @@ export function HomeClientView({
 
   // Filter Tabs
   const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+  const tabRequestIdRef = useRef<number>(0);
 
   // Products and Pagination state
   const [products, setProducts] = useState<ProductSummary[]>(initialProducts);
@@ -190,6 +202,8 @@ export function HomeClientView({
     initialProducts.length < initialTotal,
   );
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+  const [isLoadingTab, setIsLoadingTab] = useState<boolean>(false);
+  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const { cartToast, showCartToast } = useCartToast();
   const [, startTransition] = useTransition();
 
@@ -198,10 +212,10 @@ export function HomeClientView({
     useState<PublicSkuStock[]>(initialFlashStocks);
 
   // Personalized recommendations when signed in and opted in
-  const authToken = useSyncExternalStore(
+  const isAuthenticated = useSyncExternalStore(
     subscribeAuthChange,
-    getAuthTokenSnapshot,
-    getAuthTokenServerSnapshot,
+    getAuthSessionSnapshot,
+    getAuthSessionServerSnapshot,
   );
   const personalizationEnabled = useSyncExternalStore(
     subscribePersonalizationPreference,
@@ -212,10 +226,10 @@ export function HomeClientView({
     useState<RecommendationResponsePayload | null>(null);
 
   useEffect(() => {
-    if (!authToken || !personalizationEnabled || useMockData) return;
+    if (!isAuthenticated || !personalizationEnabled || useMockData) return;
     let active = true;
     void getPersonalizedRecommendations({
-      accessToken: authToken,
+      accessToken: getSessionAccessToken(),
       locale,
       limit: 10,
     }).then((result) => {
@@ -226,10 +240,10 @@ export function HomeClientView({
     return () => {
       active = false;
     };
-  }, [authToken, personalizationEnabled, locale]);
+  }, [isAuthenticated, personalizationEnabled, locale]);
 
   const showPersonalizedSection = Boolean(
-    authToken &&
+    isAuthenticated &&
     personalizationEnabled &&
     !useMockData &&
     personalizedRec?.items &&
@@ -440,6 +454,46 @@ export function HomeClientView({
     };
   }, [activePromoEndMs, nowMs]);
 
+  const resolveHomeTabQuery = useCallback(
+    (tab: FilterTab): CatalogProductQueryParams => {
+      if (tab === "BEST_SELLING") return { sort: "BEST_SELLER" };
+      if (tab === "TRUSTED_SHOP") return { trustedOnly: true, sort: "POPULAR" };
+      if (tab === "NEWEST") return { sort: "NEWEST" };
+      return {};
+    },
+    [],
+  );
+
+  const handleSelectTab = async (tab: FilterTab) => {
+    setActiveTab(tab);
+    if (useMockData) return;
+
+    const reqId = ++tabRequestIdRef.current;
+    setIsLoadingTab(true);
+    try {
+      const data = await searchCatalogProducts({
+        page: 1,
+        pageSize: 20,
+        ...resolveHomeTabQuery(tab),
+      });
+      if (tabRequestIdRef.current !== reqId) return;
+      startTransition(() => {
+        setProducts(data.items);
+        setPage(1);
+        setTotal(data.total);
+        setHasMore(data.items.length < data.total && data.items.length > 0);
+      });
+    } catch {
+      if (tabRequestIdRef.current === reqId) {
+        setHasMore(false);
+      }
+    } finally {
+      if (tabRequestIdRef.current === reqId) {
+        setIsLoadingTab(false);
+      }
+    }
+  };
+
   // Load more products from real catalog API
   const handleLoadMore = async () => {
     if (isLoadingMore || !hasMore) return;
@@ -447,30 +501,26 @@ export function HomeClientView({
 
     try {
       const nextPage = page + 1;
-      const res = await fetch(`/v1/products?page=${nextPage}&pageSize=20`);
-      if (res.ok) {
-        const data = (await res.json()) as {
-          items: ProductSummary[];
-          total: number;
-        };
-        startTransition(() => {
-          setProducts((prev) => {
-            const existingIds = new Set(prev.map((item) => item.productId));
-            const newItems = data.items.filter(
-              (item) => !existingIds.has(item.productId),
-            );
-            const updated = [...prev, ...newItems];
-            if (updated.length >= data.total || data.items.length === 0) {
-              setHasMore(false);
-            }
-            return updated;
-          });
-          setPage(nextPage);
-          setTotal(data.total);
+      const data = await searchCatalogProducts({
+        page: nextPage,
+        pageSize: 20,
+        ...resolveHomeTabQuery(activeTab),
+      });
+      startTransition(() => {
+        setProducts((prev) => {
+          const existingIds = new Set(prev.map((item) => item.productId));
+          const newItems = data.items.filter(
+            (item) => !existingIds.has(item.productId),
+          );
+          const updated = [...prev, ...newItems];
+          if (updated.length >= data.total || data.items.length === 0) {
+            setHasMore(false);
+          }
+          return updated;
         });
-      } else {
-        setHasMore(false);
-      }
+        setPage(nextPage);
+        setTotal(data.total);
+      });
     } catch {
       setHasMore(false);
     } finally {
@@ -505,12 +555,15 @@ export function HomeClientView({
     }
   };
 
-  // Filter & sort products strictly using real DB fields (soldCount, ratingAvg, shop rating, createdAt)
+  // Server filters & sorts in API mode; keep client fallback when useMockData is enabled
   const displayedProducts = useMemo(() => {
+    if (!useMockData) {
+      return products;
+    }
     if (activeTab === "BEST_SELLING") {
-      return [...products]
-        .filter((p) => (p.soldCount ?? 0) > 0)
-        .sort((a, b) => (b.soldCount ?? 0) - (a.soldCount ?? 0));
+      const withSales = products.filter((p) => (p.soldCount ?? 0) > 0);
+      const source = withSales.length > 0 ? withSales : products;
+      return [...source].sort((a, b) => (b.soldCount ?? 0) - (a.soldCount ?? 0));
     }
     if (activeTab === "TRUSTED_SHOP") {
       return [...products]
@@ -577,7 +630,18 @@ export function HomeClientView({
               alt={product.name}
               className="craft-product-image"
               loading="lazy"
-              src={view.imageUrl}
+              onError={() =>
+                setFailedImageUrls((prev) =>
+                  view.imageUrl === FALLBACK_PRODUCT_IMAGE || prev[view.imageUrl]
+                    ? prev
+                    : { ...prev, [view.imageUrl]: true },
+                )
+              }
+              src={
+                failedImageUrls[view.imageUrl]
+                  ? FALLBACK_PRODUCT_IMAGE
+                  : view.imageUrl
+              }
             />
           </div>
 
@@ -956,7 +1020,19 @@ export function HomeClientView({
                           alt={item.name}
                           className="flash-sale-img"
                           loading="lazy"
-                          src={item.view.imageUrl}
+                          onError={() =>
+                            setFailedImageUrls((prev) =>
+                              item.view.imageUrl === FALLBACK_PRODUCT_IMAGE ||
+                              prev[item.view.imageUrl]
+                                ? prev
+                                : { ...prev, [item.view.imageUrl]: true },
+                            )
+                          }
+                          src={
+                            failedImageUrls[item.view.imageUrl]
+                              ? FALLBACK_PRODUCT_IMAGE
+                              : item.view.imageUrl
+                          }
                         />
                       </div>
 
@@ -1085,28 +1161,28 @@ export function HomeClientView({
           <div className="recommend-filter-tabs">
             <button
               className={`recommend-chip ${activeTab === "ALL" ? "active" : ""}`}
-              onClick={() => setActiveTab("ALL")}
+              onClick={() => void handleSelectTab("ALL")}
               type="button"
             >
               {tx("Tất cả", "All")}
             </button>
             <button
               className={`recommend-chip ${activeTab === "BEST_SELLING" ? "active" : ""}`}
-              onClick={() => setActiveTab("BEST_SELLING")}
+              onClick={() => void handleSelectTab("BEST_SELLING")}
               type="button"
             >
               {tx("Bán chạy", "Best sellers")}
             </button>
             <button
               className={`recommend-chip ${activeTab === "TRUSTED_SHOP" ? "active" : ""}`}
-              onClick={() => setActiveTab("TRUSTED_SHOP")}
+              onClick={() => void handleSelectTab("TRUSTED_SHOP")}
               type="button"
             >
               {tx("Shop uy tín", "Trusted shops")}
             </button>
             <button
               className={`recommend-chip ${activeTab === "NEWEST" ? "active" : ""}`}
-              onClick={() => setActiveTab("NEWEST")}
+              onClick={() => void handleSelectTab("NEWEST")}
               type="button"
             >
               {tx("Mới nhất", "Newest")}
@@ -1114,7 +1190,18 @@ export function HomeClientView({
           </div>
         </div>
 
-        {displayedProducts.length === 0 ? (
+        {isLoadingTab ? (
+          <div
+            style={{
+              padding: "40px 16px",
+              textAlign: "center",
+              color: "#71717a",
+              fontSize: 14,
+            }}
+          >
+            {tx("Đang tải sản phẩm...", "Loading products...")}
+          </div>
+        ) : displayedProducts.length === 0 ? (
           <div
             style={{
               padding: "40px 16px",

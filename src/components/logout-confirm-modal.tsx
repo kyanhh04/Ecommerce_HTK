@@ -16,8 +16,9 @@
 
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { useI18n } from "@/lib/i18n/client";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 
 interface LogoutConfirmModalProps {
   open: boolean;
@@ -33,17 +34,9 @@ export function LogoutConfirmModal({
   onConfirm,
 }: LogoutConfirmModalProps) {
   const { tx } = useI18n();
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !loading) {
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, loading, onCancel]);
+  useDialogA11y({ open, busy: loading, onClose: onCancel, dialogRef });
 
   if (!open) return null;
 
@@ -69,6 +62,7 @@ export function LogoutConfirmModal({
     >
       <div
         onClick={(event) => event.stopPropagation()}
+        ref={dialogRef}
         style={{
           width: "100%",
           maxWidth: 400,
@@ -78,6 +72,7 @@ export function LogoutConfirmModal({
           boxShadow: "0 20px 50px rgba(15, 23, 42, 0.22)",
           border: "1px solid #e2e8f0",
         }}
+        tabIndex={-1}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
           <div

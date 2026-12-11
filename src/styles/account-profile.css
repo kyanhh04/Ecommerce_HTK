@@ -325,7 +325,7 @@
 }
 
 .profile-change-link:hover {
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
 }
 
 /* Radio Group */
