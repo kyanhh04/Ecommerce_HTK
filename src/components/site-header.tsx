@@ -29,6 +29,7 @@ import type {
   SearchSuggestionsResult,
 } from "@/features/catalog/types";
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
+import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   getSessionAccessToken,
@@ -817,7 +818,13 @@ export function SiteHeader() {
                           className="craft-search-product-row"
                           href={`/products/${item.productId}`}
                           key={item.productId}
-                          onClick={() => setIsSearchOpen(false)}
+                          onClick={() => {
+                            trackProductBehaviorEvent({
+                              type: "product.clicked.v1",
+                              productId: item.productId,
+                            });
+                            setIsSearchOpen(false);
+                          }}
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img

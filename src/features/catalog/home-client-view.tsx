@@ -45,12 +45,13 @@ import {
   getPersonalizedRecommendations,
   getPersonalizationServerSnapshot,
   getPersonalizationSnapshot,
+  isRecommendationTraceActive,
   subscribePersonalizationPreference,
   trackProductBehaviorEvent,
   type RecommendationResponsePayload,
 } from "./recommendation-client";
+import { useRecommendationImpressions } from "./use-recommendation-impressions";
 import { formatVnd } from "@/lib/format";
-import { toast as globalToast } from "@/lib/toast";
 import { translateCategoryName, useI18n } from "@/lib/i18n/client";
 import { useMockData } from "@/lib/api/data-source";
 import {
@@ -58,10 +59,7 @@ import {
   getStoredSession,
   hasAuthSession,
 } from "@/features/user/auth-client";
-import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { getShopInfo } from "./types";
-import { addProductSummaryToCart } from "@/features/order/cart-client";
-import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
 
 function subscribeAuthChange(onStoreChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
@@ -134,7 +132,6 @@ export function HomeClientView({
   initialShops = [],
 }: HomeClientViewProps) {
   const { locale, tx } = useI18n();
-  const isAdmin = useIsAdminSession();
 
   const shopMap = useMemo(() => {
     const map = new Map<string, PublicShopInfo>();
@@ -204,7 +201,6 @@ export function HomeClientView({
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
   const [isLoadingTab, setIsLoadingTab] = useState<boolean>(false);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
-  const { cartToast, showCartToast } = useCartToast();
   const [, startTransition] = useTransition();
 
   // Real inventory stock map for Flash Sale SKUs
@@ -249,6 +245,13 @@ export function HomeClientView({
     personalizedRec?.items &&
     personalizedRec.items.length > 0,
   );
+  const canTracePersonalized = isRecommendationTraceActive(personalizedRec);
+  const getPersonalizedImpressionRef = useRecommendationImpressions({
+    requestId: personalizedRec?.recommendationRequestId,
+    traceable: personalizedRec?.traceable,
+    expiresAt: personalizedRec?.expiresAt,
+    enabled: showPersonalizedSection,
+  });
 
   // Flash Sale countdown timer synced with real promoEndAt from Database
   // Initialized to null so SSR and initial client hydration render deterministically without mismatch
@@ -528,33 +531,6 @@ export function HomeClientView({
     }
   };
 
-  // Add to cart handler
-  const handleAddToCart = async (product: ProductSummary) => {
-    trackProductBehaviorEvent({
-      type: "cart.add-clicked.v1",
-      productId: product.productId,
-      skuId: product.defaultSkuId,
-    });
-    const liveShop = shopMap.get(product.shopId);
-    try {
-      const added = await addProductSummaryToCart(product, { shop: liveShop });
-      showCartToast({
-        productName: added.productName,
-        variantName: added.variantName,
-        quantity: added.quantity,
-      });
-    } catch (err) {
-      globalToast.show(
-        err instanceof Error
-          ? err.message
-          : tx(
-              "Không thể thêm sản phẩm vào giỏ hàng.",
-              "Could not add product to cart.",
-            ),
-      );
-    }
-  };
-
   // Server filters & sorts in API mode; keep client fallback when useMockData is enabled
   const displayedProducts = useMemo(() => {
     if (!useMockData) {
@@ -587,7 +563,11 @@ export function HomeClientView({
   const renderGridProductCard = (
     product: ProductSummary | RecommendedProductItem,
     key: string,
-    recTrace?: { recommendationRequestId?: string; position?: number },
+    recTrace?: {
+      recommendationRequestId?: string;
+      position?: number;
+      cardRef?: (el: HTMLElement | null) => void;
+    },
   ) => {
     const liveShop = shopMap.get(product.shopId);
     const fallbackShop = useMockData ? getShopInfo(product.shopId) : null;
@@ -604,7 +584,7 @@ export function HomeClientView({
         : null;
 
     return (
-      <div className="craft-product-card" key={key}>
+      <div className="craft-product-card" key={key} ref={recTrace?.cardRef}>
         <Link
           className="craft-card-top-link"
           href={`/products/${product.productId}`}
@@ -711,25 +691,12 @@ export function HomeClientView({
             </div>
           </div>
         </Link>
-
-        {!isAdmin && (
-          <div className="craft-card-action">
-            <button
-              className="craft-add-btn"
-              onClick={() => handleAddToCart(product)}
-              type="button"
-            >
-              {tx("Thêm vào giỏ", "Add to cart")}
-            </button>
-          </div>
-        )}
       </div>
     );
   };
 
   return (
     <div className="craft-home-wrapper">
-      <CartAddedToast toast={cartToast} />
 
       {/* =================================================================== */}
       {/* 1. HERO BANNER SECTION (FROM /v1/banners)                           */}
@@ -1120,16 +1087,19 @@ export function HomeClientView({
           </div>
 
           <div className="craft-products-grid">
-            {personalizedRec.items.map((item, idx) =>
+            {personalizedRec.items.map((item) =>
               renderGridProductCard(
                 item,
                 `rec-${item.productId}`,
-                personalizedRec.traceable && personalizedRec.recommendationRequestId
+                canTracePersonalized && typeof item.position === "number"
                   ? {
                       recommendationRequestId:
                         personalizedRec.recommendationRequestId,
-                      position:
-                        typeof item.position === "number" ? item.position : idx,
+                      position: item.position,
+                      cardRef: getPersonalizedImpressionRef(
+                        item.productId,
+                        item.position,
+                      ),
                     }
                   : undefined,
               ),

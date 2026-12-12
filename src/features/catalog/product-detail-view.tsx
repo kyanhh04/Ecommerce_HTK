@@ -29,9 +29,11 @@ import {
   submitProductReview,
 } from "@/features/catalog/data";
 import {
+  isRecommendationTraceActive,
   requestRecommendations,
   trackProductBehaviorEvent,
 } from "@/features/catalog/recommendation-client";
+import { useRecommendationImpressions } from "@/features/catalog/use-recommendation-impressions";
 import {
   type Product,
   type ProductReviewAiSummary,
@@ -130,7 +132,15 @@ export function ProductDetailView({
   const [similarRecMeta, setSimilarRecMeta] = useState<{
     recommendationRequestId?: string;
     traceable?: boolean;
+    expiresAt?: string;
   } | null>(null);
+  const canTraceSimilar = isRecommendationTraceActive(similarRecMeta);
+  const getSimilarImpressionRef = useRecommendationImpressions({
+    requestId: similarRecMeta?.recommendationRequestId,
+    traceable: similarRecMeta?.traceable,
+    expiresAt: similarRecMeta?.expiresAt,
+    enabled: similarProducts.length > 0 && canTraceSimilar,
+  });
   const viewedProductIdRef = useRef<string | null>(null);
   const [shopVouchers, setShopVouchers] = useState<VoucherRecord[]>([]);
   const [claimingVoucherId, setClaimingVoucherId] = useState<string | null>(null);
@@ -325,6 +335,7 @@ export function ProductDetailView({
         setSimilarRecMeta({
           recommendationRequestId: similarRes.value.recommendationRequestId,
           traceable: similarRes.value.traceable,
+          expiresAt: similarRes.value.expiresAt,
         });
         setSimilarProducts(
           similarRes.value.items
@@ -1381,20 +1392,10 @@ export function ProductDetailView({
                 onClick={() => handleAddToCart(true)}
                 type="button"
               >
-                <svg
-                  fill="none"
-                  height="18"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  width="18"
-                >
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
                 <span>
                   {isOutOfStock
                     ? tx("Tạm hết hàng", "Out of stock")
-                    : tx("Mua ngay (Nhận tại nhà COD)", "Buy Now (COD Available)")}
+                    : tx("Mua ngay", "Buy Now")}
                 </span>
               </button>
             </div>
@@ -2244,8 +2245,12 @@ export function ProductDetailView({
               </div>
 
               <div className="craft-related-products-list">
-                {similarProducts.map((rel, idx) => {
+                {similarProducts.map((rel) => {
                   const thumbUrl = rel.imageUrls?.[0] ?? FALLBACK_PLACEHOLDER;
+                  const attributedPosition =
+                    canTraceSimilar && typeof rel.position === "number"
+                      ? rel.position
+                      : undefined;
                   return (
                     <Link
                       className="craft-related-item"
@@ -2256,14 +2261,20 @@ export function ProductDetailView({
                           type: "product.clicked.v1",
                           productId: rel.productId,
                           skuId: rel.defaultSkuId,
-                          recommendationRequestId: similarRecMeta?.traceable
-                            ? similarRecMeta.recommendationRequestId
-                            : undefined,
-                          position:
-                            typeof rel.position === "number"
-                              ? rel.position
-                              : idx,
+                          recommendationRequestId:
+                            attributedPosition !== undefined
+                              ? similarRecMeta?.recommendationRequestId
+                              : undefined,
+                          position: attributedPosition,
                         })
+                      }
+                      ref={
+                        attributedPosition !== undefined
+                          ? getSimilarImpressionRef(
+                              rel.productId,
+                              attributedPosition,
+                            )
+                          : undefined
                       }
                       style={{ textDecoration: "none", color: "inherit" }}
                     >
@@ -2328,6 +2339,13 @@ export function ProductDetailView({
                       className="craft-related-item"
                       href={`/products/${rel.productId}`}
                       key={rel.productId}
+                      onClick={() =>
+                        trackProductBehaviorEvent({
+                          type: "product.clicked.v1",
+                          productId: rel.productId,
+                          skuId: rel.defaultSkuId,
+                        })
+                      }
                       style={{ textDecoration: "none", color: "inherit" }}
                     >
                       <div className="craft-related-thumb-wrap">
@@ -2394,7 +2412,7 @@ export function ProductDetailView({
             <span>
               {isOutOfStock
                 ? tx("Hết hàng", "Out of stock")
-                : tx("Mua ngay (COD)", "Buy Now (COD)")}
+                : tx("Mua ngay", "Buy Now")}
             </span>
           </button>
         </div>

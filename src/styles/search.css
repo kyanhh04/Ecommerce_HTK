@@ -1183,3 +1183,33 @@
   color: #94a3b8;
   cursor: not-allowed;
 }
+
+.search-related-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.search-related-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.search-related-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.search-related-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+}
