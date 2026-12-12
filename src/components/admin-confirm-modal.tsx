@@ -16,7 +16,8 @@
 
 "use client";
 
-import React from "react";
+import React, { useId, useRef } from "react";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 
 interface AdminConfirmModalProps {
   open: boolean;
@@ -45,10 +46,16 @@ export function AdminConfirmModal({
   onCancel,
   onConfirm,
 }: AdminConfirmModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useDialogA11y({ open, busy, onClose: onCancel, dialogRef });
+
   if (!open) return null;
 
   return (
     <div
+      aria-labelledby={titleId}
       aria-modal="true"
       className="admin-modal-backdrop"
       onClick={() => {
@@ -59,9 +66,11 @@ export function AdminConfirmModal({
       <div
         className="admin-modal-card"
         onClick={(e) => e.stopPropagation()}
+        ref={dialogRef}
+        tabIndex={-1}
       >
         <header className="admin-modal-head">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button
             aria-label={closeLabel}
             className="admin-button secondary"

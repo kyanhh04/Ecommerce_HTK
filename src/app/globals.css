@@ -79,7 +79,7 @@ h2 {
    SHOPEE-STYLE HEADER & NAVIGATION (HTK BRAND #0E6D65 THEME)
    -------------------------------------------------------------------------- */
 .shopee-header {
-  background: linear-gradient(180deg, #10756c 0%, #0e6d65 100%);
+  background: linear-gradient(180deg, #10756c 0%, var(--brand, #0f766e) 100%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);
   width: 100%;
   position: sticky;
@@ -390,14 +390,14 @@ h2 {
 }
 
 .subnav-item:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: none;
 }
 
 .subnav-env {
   margin-left: auto;
   font-size: 11px;
-  color: #0e6d65;
+  color: var(--brand, #0f766e);
   background: #ccfbf1;
   padding: 2px 8px;
   border-radius: 9999px;
@@ -1114,11 +1114,11 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-lang-menu-item:hover {
   background: #f1f5f9;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-lang-menu-item.active {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
   background: #f0fdfa;
 }
@@ -1136,7 +1136,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-lang-menu-item.active .craft-lang-flag {
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border-color: #99f6e4;
 }
 
@@ -1146,7 +1146,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-lang-check {
   margin-left: auto;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 800;
   font-size: 12px;
 }
@@ -1277,7 +1277,7 @@ body:has(.seller-reg-page) .site-full-footer {
   padding: 0;
   font-size: 11.5px;
   font-weight: 600;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
   cursor: pointer;
 }
 
@@ -1310,7 +1310,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-search-chip:hover {
   background: #f0fdfa;
   border-color: #99f6e4;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
 }
 
 .craft-search-suggest-list {
@@ -1337,7 +1337,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-search-suggest-row:hover {
   background: #f8fafc;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
 }
 
 .craft-search-product-list {
@@ -1398,7 +1398,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-search-product-price {
   font-weight: 700;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
 }
 
 .craft-search-product-old {
@@ -1416,7 +1416,7 @@ body:has(.seller-reg-page) .site-full-footer {
   border-top: 1px solid #f1f5f9;
   font-size: 12.5px;
   font-weight: 600;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
   text-decoration: none;
 }
 
@@ -1443,7 +1443,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-image-search-trigger:hover,
 .craft-image-search-trigger.active {
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
   background: #f0fdfa;
 }
 
@@ -1486,7 +1486,7 @@ body:has(.seller-reg-page) .site-full-footer {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #0b5751;
+  color: var(--brand-hover, #115e59);
 }
 
 .image-search-panel-title {
@@ -1526,7 +1526,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .image-search-dropzone.dragging {
-  border-color: #0b5751;
+  border-color: var(--brand-hover, #115e59);
   background: #f0fdfa;
 }
 
@@ -1558,7 +1558,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .image-search-pick-btn {
   min-height: 38px;
   padding: 0 16px;
-  background: #0b5751;
+  background: var(--brand-hover, #115e59);
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -1592,7 +1592,7 @@ body:has(.seller-reg-page) .site-full-footer {
   width: 20px;
   height: 20px;
   border: 2px solid #e2e8f0;
-  border-top-color: #0b5751;
+  border-top-color: var(--brand-hover, #115e59);
   border-radius: 50%;
   animation: imageSearchSpin 0.8s linear infinite;
   flex-shrink: 0;
@@ -2081,7 +2081,7 @@ body:has(.seller-reg-page) .site-full-footer {
   gap: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-footer-trust-row {
@@ -2098,7 +2098,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-footer-trust-row .trust-badge {
   padding: 3px 8px;
   background: #e6f7f2;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border-radius: 4px;
   font-weight: 700;
 }
@@ -2127,7 +2127,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-footer-links a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: underline;
 }
 
@@ -2150,7 +2150,7 @@ body:has(.seller-reg-page) .site-full-footer {
   gap: 6px;
   padding: 4px 10px;
   background: #e6f7f2;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border-radius: 6px;
   font-size: 11.5px;
   font-weight: 600;
@@ -2184,7 +2184,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-footer-bottom-links a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-footer-bottom-links .dot-sep {
@@ -2199,12 +2199,25 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 @media (max-width: 640px) {
-  .craft-topbar-right {
+  .craft-topbar-right .craft-topbar-text,
+  .craft-topbar-right .craft-topbar-sep {
     display: none;
   }
 
   .craft-header-topbar-inner {
-    justify-content: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .craft-topbar-connect-label,
+  .craft-topbar-socials,
+  .craft-topbar-left .craft-topbar-sep {
+    display: none;
+  }
+
+  .craft-lang-trigger-btn {
+    min-height: 36px;
+    padding: 4px 6px;
   }
 
   .craft-header-inner {
@@ -2300,7 +2313,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-pdp-breadcrumb a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-crumb-sep {
@@ -2390,7 +2403,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-gallery-thumb-btn.active {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.2);
 }
 
@@ -2413,7 +2426,7 @@ body:has(.seller-reg-page) .site-full-footer {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 600;
 }
 
@@ -2469,7 +2482,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .badge-teal {
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .badge-amber {
@@ -2566,7 +2579,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-price-current {
   font-size: 28px;
   font-weight: 800;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2647,7 +2660,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-variant-selected-value {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 600;
 }
 
@@ -2674,13 +2687,13 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-option-chip:hover {
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
 }
 
 .craft-option-chip.active {
-  border: 2px solid #0f766e;
-  color: #0f766e;
+  border: 2px solid var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
   background: #f0fdfa;
   font-weight: 700;
 }
@@ -2779,7 +2792,7 @@ body:has(.seller-reg-page) .site-full-footer {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #c2410c;
+  background: var(--buy, #c2410c);
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -2791,7 +2804,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-btn-add-cart:hover:not(:disabled) {
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
 }
 
 .craft-btn-buy-now {
@@ -2799,7 +2812,7 @@ body:has(.seller-reg-page) .site-full-footer {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
   color: #ffffff;
   border: none;
   border-radius: 4px;
@@ -2881,7 +2894,7 @@ body:has(.seller-reg-page) .site-full-footer {
   font-size: 11px;
   font-weight: 700;
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   padding: 2px 8px;
   border-radius: 4px;
 }
@@ -2912,8 +2925,8 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-shop-btn-primary {
-  border: 1px solid #0f766e;
-  color: #0f766e;
+  border: 1px solid var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
   background: #f0fdfa;
 }
 
@@ -2994,7 +3007,7 @@ body:has(.seller-reg-page) .site-full-footer {
   margin-bottom: 16px;
   padding-bottom: 12px;
   border-bottom: 1px solid #f1f5f9;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-card-header h2 {
@@ -3033,7 +3046,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .highlight-verified {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
 }
 
@@ -3159,14 +3172,14 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-review-pill:hover {
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
 }
 
 .craft-review-pill.active {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
 }
 
 .craft-reviews-list {
@@ -3223,7 +3236,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-rev-tag {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 600;
 }
 
@@ -3263,7 +3276,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-shop-reply-box {
   background: #f8fafc;
-  border-left: 3px solid #0f766e;
+  border-left: 3px solid var(--brand, #0f766e);
   padding: 10px 14px;
   border-radius: 0 4px 4px 0;
   margin-top: 8px;
@@ -3274,7 +3287,7 @@ body:has(.seller-reg-page) .site-full-footer {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   margin-bottom: 4px;
 }
 
@@ -3305,7 +3318,7 @@ body:has(.seller-reg-page) .site-full-footer {
   align-items: center;
   gap: 8px;
   margin-bottom: 14px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .craft-sidebar-title h3 {
@@ -3334,7 +3347,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-check-bullet {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 800;
   flex-shrink: 0;
   margin-top: 1px;
@@ -3356,7 +3369,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-sidebar-more-link {
   font-size: 12px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: none;
   font-weight: 600;
 }
@@ -3411,7 +3424,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-rel-price {
   font-size: 13px;
   font-weight: 700;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
 }
 
 .craft-rel-old-price {
@@ -3431,7 +3444,7 @@ body:has(.seller-reg-page) .site-full-footer {
   height: 44px;
   border-radius: 50%;
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: grid;
   place-items: center;
   margin: 0 auto 10px;
@@ -3498,7 +3511,7 @@ body:has(.seller-reg-page) .site-full-footer {
     justify-content: center;
     gap: 6px;
     background: #ffedd5;
-    color: #c2410c;
+    color: var(--buy, #c2410c);
     border: 1px solid #fed7aa;
     padding: 12px;
     border-radius: 6px;
@@ -3511,7 +3524,7 @@ body:has(.seller-reg-page) .site-full-footer {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #c2410c;
+    background: var(--buy, #c2410c);
     color: #ffffff;
     border: none;
     padding: 12px;
@@ -3568,7 +3581,7 @@ body:has(.seller-reg-page) .site-full-footer {
   text-transform: uppercase;
   letter-spacing: 0.5px;
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   padding: 4px 10px;
   border-radius: 999px;
   margin-bottom: 8px;
@@ -3611,7 +3624,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-section-heading {
   font-size: 15px;
   font-weight: 700;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   margin: 0 0 16px 0;
 }
 
@@ -3652,7 +3665,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .craft-form-group input:focus,
 .craft-form-group select:focus {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
   box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
 }
 
@@ -3686,7 +3699,7 @@ body:has(.seller-reg-page) .site-full-footer {
 .craft-btn-submit-reg {
   flex: 1;
   height: 46px;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -3733,7 +3746,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .craft-reg-btn-primary {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   padding: 12px 24px;
   border-radius: 6px;
@@ -3847,7 +3860,7 @@ body:has(.seller-reg-page) .site-full-footer {
   right: 0;
   bottom: 0;
   height: 4px;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   transform-origin: left center;
   animation: htk-toast-progress var(--toast-duration, 3000ms) linear forwards;
 }
@@ -3856,7 +3869,7 @@ body:has(.seller-reg-page) .site-full-footer {
   background: #ffffff;
   color: #0f172a;
   border-color: #99f6e4;
-  border-left: 4px solid #0f766e;
+  border-left: 4px solid var(--brand, #0f766e);
 }
 
 .htk-toast-item.is-neutral {
@@ -3889,7 +3902,7 @@ body:has(.seller-reg-page) .site-full-footer {
   height: 34px;
   border-radius: 50%;
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border: 1px solid #a7f3d0;
 }
 
@@ -3944,7 +3957,7 @@ body:has(.seller-reg-page) .site-full-footer {
   padding: 7px 12px;
   border-radius: 8px;
   border: none;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
@@ -3957,7 +3970,7 @@ body:has(.seller-reg-page) .site-full-footer {
 }
 
 .htk-toast-action:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
   color: #ffffff;
   text-decoration: none;
 }
@@ -3977,7 +3990,7 @@ body:has(.seller-reg-page) .site-full-footer {
 
 .htk-toast-action:focus-visible,
 .htk-toast-close:focus-visible {
-  outline: 2px solid #0f766e;
+  outline: 2px solid var(--brand, #0f766e);
   outline-offset: 2px;
 }
 

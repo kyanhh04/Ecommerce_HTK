@@ -58,7 +58,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-weight: 700;
   font-size: 15px;
@@ -240,7 +240,7 @@
 }
 
 .sc-shop-dropdown-link:hover .sc-shop-dropdown-title {
-  color: #e5482d;
+  color: var(--fe-accent, #e5482d);
 }
 
 .sc-shop-dropdown-url {
@@ -303,7 +303,7 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -343,7 +343,7 @@
 }
 
 .sc-eyebrow span.is-accent {
-  color: #0d6e63;
+  color: var(--brand, #0f766e);
 }
 
 .sc-title-row {
@@ -390,7 +390,7 @@
 
 .sc-pill-badge.is-orange {
   background: #ffedd5;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
 }
 
 .sc-pill-badge.is-red {
@@ -415,7 +415,7 @@
   padding: 9px 16px;
   border-radius: 8px;
   border: none;
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 13px;
   font-weight: 600;
@@ -594,7 +594,7 @@
   align-items: center;
   justify-content: center;
   background: #e6f7f2;
-  color: #0d6e63;
+  color: var(--brand, #0f766e);
 }
 
 .sc-kpi-value {
@@ -745,8 +745,8 @@
 }
 
 .sc-page-btn.is-active {
-  background: #0d6e63;
-  border-color: #0d6e63;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -815,7 +815,7 @@
 }
 
 .sc-input:focus {
-  border-color: #0d6e63;
+  border-color: var(--brand, #0f766e);
   background: #ffffff;
 }
 
@@ -846,7 +846,7 @@
 }
 
 .sc-switch.is-on {
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
 }
 
 .sc-switch-thumb {
@@ -896,14 +896,14 @@
 }
 
 .sc-step-circle.is-done {
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
   color: #ffffff;
 }
 
 .sc-step-circle.is-current {
   background: #d9f9ef;
-  color: #0d6e63;
-  border: 2px solid #0d6e63;
+  color: var(--brand, #0f766e);
+  border: 2px solid var(--brand, #0f766e);
 }
 
 /* Responsive */
@@ -1033,7 +1033,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #0d6e63;
+  color: var(--brand, #0f766e);
 }
 
 .sc-voucher-grid-code-title {

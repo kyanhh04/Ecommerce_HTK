@@ -80,13 +80,13 @@ export function SiteFooter() {
             <h4 className="craft-footer-col-title">{t("footer.useful_links")}</h4>
             <ul className="craft-footer-links">
               <li>
-                <Link href="#">{t("footer.about_us")}</Link>
+                <Link href="/policy?doc=about-us">{t("footer.about_us")}</Link>
               </li>
               <li>
-                <Link href="#">{t("footer.review_policy")}</Link>
+                <Link href="/policy?doc=review-policy">{t("footer.review_policy")}</Link>
               </li>
               <li>
-                <Link href="#">{t("footer.operating_rules")}</Link>
+                <Link href="/policy?doc=operating-rules">{t("footer.operating_rules")}</Link>
               </li>
             </ul>
           </div>
@@ -96,13 +96,13 @@ export function SiteFooter() {
             <h4 className="craft-footer-col-title">{t("footer.customers_partners")}</h4>
             <ul className="craft-footer-links">
               <li>
-                <Link href="#">{t("footer.cod_support")}</Link>
+                <Link href="/policy?doc=cod-support">{t("footer.cod_support")}</Link>
               </li>
               <li>
                 <Link href="/seller">{t("footer.for_sellers")}</Link>
               </li>
               <li>
-                <Link href="#">{t("footer.contact_support")}</Link>
+                <Link href="/policy?doc=contact-support">{t("footer.contact_support")}</Link>
               </li>
             </ul>
           </div>

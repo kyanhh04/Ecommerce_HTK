@@ -17,11 +17,11 @@ export interface UpdateProfileInput {
 
 export async function updateCurrentUser(
   input: UpdateProfileInput,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<User> {
   return gatewayRequest<User>("/v1/me", {
     method: "PATCH",
-    accessToken,
+    ...(accessToken ? { accessToken } : {}),
     body: JSON.stringify(input),
   });
 }
@@ -47,11 +47,11 @@ export interface AddressInput {
 
 export async function createAddress(
   input: AddressInput,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<Address> {
   return gatewayRequest<Address>("/v1/me/addresses", {
     method: "POST",
-    accessToken,
+    ...(accessToken ? { accessToken } : {}),
     body: JSON.stringify(input),
   });
 }
@@ -59,13 +59,13 @@ export async function createAddress(
 export async function updateAddress(
   addressId: string,
   input: Partial<AddressInput>,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<Address> {
   return gatewayRequest<Address>(
     `/v1/me/addresses/${encodeURIComponent(addressId)}`,
     {
       method: "PATCH",
-      accessToken,
+      ...(accessToken ? { accessToken } : {}),
       body: JSON.stringify(input),
     },
   );
@@ -73,11 +73,11 @@ export async function updateAddress(
 
 export async function deleteAddress(
   addressId: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<void> {
   await gatewayRequest<void>(
     `/v1/me/addresses/${encodeURIComponent(addressId)}`,
-    { method: "DELETE", accessToken },
+    { method: "DELETE", ...(accessToken ? { accessToken } : {}) },
   );
 }
 

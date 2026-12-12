@@ -1219,13 +1219,23 @@ export default function RegisterPage() {
                   />
                   <span>
                     {tx("Tôi đồng ý với", "I agree to the")}{" "}
-                    <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
+                    <Link
+                      href="/policy?doc=terms-of-service"
+                      rel="noreferrer"
+                      style={{ color: "var(--brand)", textDecoration: "underline" }}
+                      target="_blank"
+                    >
                       {tx("Điều khoản dịch vụ", "Terms of Service")}
-                    </a>{" "}
+                    </Link>{" "}
                     {tx("và", "and")}{" "}
-                    <a href="#" style={{ color: "var(--brand)", textDecoration: "underline" }}>
+                    <Link
+                      href="/policy?doc=privacy-policy"
+                      rel="noreferrer"
+                      style={{ color: "var(--brand)", textDecoration: "underline" }}
+                      target="_blank"
+                    >
                       {tx("Chính sách quyền riêng tư", "Privacy Policy")}
-                    </a>{" "}
+                    </Link>{" "}
                     {tx(
                       "của sàn thương mại điện tử.",
                       "of the e-commerce platform.",

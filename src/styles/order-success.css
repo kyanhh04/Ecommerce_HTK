@@ -57,12 +57,12 @@
 
 .stepper-step.completed .stepper-icon-circle {
   background: #e6f7f3;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border: 1px solid #99f6e4;
 }
 
 .stepper-step.active .stepper-icon-circle {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -73,7 +73,7 @@
 }
 
 .stepper-step.active .stepper-label {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 700;
 }
 
@@ -90,7 +90,7 @@
 .order-success-hero-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-top: 4px solid #0f766e;
+  border-top: 4px solid var(--brand, #0f766e);
   border-radius: 10px;
   padding: 40px 32px 36px;
   text-align: center;
@@ -205,13 +205,13 @@
 .meta-order-id {
   font-size: 20px;
   font-weight: 800;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   letter-spacing: 0.5px;
 }
 
 .meta-split-badge {
   background: #e6f7f3;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border: 1px solid #99f6e4;
   font-size: 11.5px;
   font-weight: 600;
@@ -235,7 +235,7 @@
 }
 
 .btn-hero-primary {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   padding: 11px 26px;
   border-radius: 6px;
@@ -337,7 +337,7 @@
 }
 
 .shop-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   margin-top: 2px;
 }
 
@@ -451,7 +451,7 @@
 }
 
 .carrier-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .footer-shipping-cost {
@@ -494,12 +494,12 @@
 }
 
 .sidebar-title-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .badge-home {
   background: #e6f7f3;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 11.5px;
   font-weight: 600;
   padding: 2px 8px;
@@ -660,7 +660,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 11px;
   font-weight: 700;
@@ -702,7 +702,7 @@
 .hotline-tel {
   font-size: 15px;
   font-weight: 800;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: none;
 }
 

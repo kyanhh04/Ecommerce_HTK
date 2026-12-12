@@ -92,7 +92,7 @@
 
 .users-kpi-icon-pill.mint {
   background: #ecfdf5;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .users-kpi-icon-pill.amber {
@@ -334,7 +334,7 @@
 }
 
 .toolbar-search-input:focus {
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.1);
 }
 
@@ -368,7 +368,7 @@
 
 .filter-pill-btn.active {
   background: #dcfce7;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   border-color: #86efac;
   font-weight: 700;
 }
@@ -415,7 +415,7 @@
   padding: 0 10px;
   border: none;
   border-radius: 6px;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 11.5px;
   font-weight: 700;
@@ -428,7 +428,7 @@
 }
 
 .btn-toolbar-primary-teal:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 /* ==========================================================================
@@ -542,7 +542,7 @@
   cursor: pointer;
   width: 15px;
   height: 15px;
-  accent-color: #0f766e;
+  accent-color: var(--brand, #0f766e);
   vertical-align: middle;
 }
 
@@ -575,7 +575,7 @@
 
 .avatar-color-teal {
   background: #ccfbf1;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .avatar-color-mint {
@@ -672,7 +672,7 @@
 .badge-role-capsule.merchant {
   background: #ccfbf1;
   border: 1px solid #99f6e4;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .badge-role-capsule.moderator {
@@ -744,7 +744,7 @@
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -754,7 +754,7 @@
 
 .btn-action-view-detail:hover {
   background: #f0fdfa;
-  border-color: #0f766e;
+  border-color: var(--brand, #0f766e);
 }
 
 .admin-users-table-view td:last-child .btn-action-view-detail {
@@ -834,8 +834,8 @@
 }
 
 .btn-page-nav-square.active {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
   font-weight: 700;
 }

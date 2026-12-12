@@ -14,7 +14,15 @@
  * limitations under the License.
  */
 
-export type SellerPolicyKey = "operating-rules" | "packaging-standards";
+export type SellerPolicyKey =
+  | "operating-rules"
+  | "packaging-standards"
+  | "about-us"
+  | "review-policy"
+  | "cod-support"
+  | "contact-support"
+  | "terms-of-service"
+  | "privacy-policy";
 
 export interface PolicySection {
   heading: { vi: string; en: string };
@@ -246,6 +254,186 @@ export const SELLER_POLICY_DOCUMENTS: Record<
           {
             vi: "Trường hợp kiện hàng đóng đúng tiêu chuẩn nhưng bị thất lạc hoặc hư hại do lỗi vận chuyển, HTK hỗ trợ phối hợp đơn vị vận chuyển bồi hoàn theo quy định hiện hành.",
             en: "If a properly packaged parcel is lost or damaged by the carrier, HTK assists in filing a carrier claim and compensation under prevailing shipping terms.",
+          },
+        ],
+      },
+    ],
+  },
+  "about-us": {
+    key: "about-us",
+    title: {
+      vi: "Về sàn thương mại điện tử HTK",
+      en: "About HTK Marketplace",
+    },
+    subtitle: {
+      vi: "Nền tảng thương mại điện tử đa người bán kết nối trực tiếp xưởng thủ công, nhà vườn và người tiêu dùng trên toàn quốc.",
+      en: "A multi-seller marketplace connecting workshops, growers, and buyers nationwide.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Sứ mệnh và cam kết vận hành",
+          en: "Mission & Marketplace Commitments",
+        },
+        points: [
+          {
+            vi: "HTK thẩm định hồ sơ gian hàng trước khi mở bán, minh bạch thông tin nguồn gốc và chính sách bảo vệ quyền lợi người mua.",
+            en: "HTK verifies seller applications before activation and maintains transparent product origin and buyer protection policies.",
+          },
+          {
+            vi: "Hỗ trợ đa phương thức thanh toán gồm COD đồng kiểm, chuyển khoản ngân hàng, MoMo và VNPAY kèm đối soát tự động.",
+            en: "Supports COD with open-box inspection, bank transfer, MoMo, and VNPAY with automated reconciliation.",
+          },
+        ],
+      },
+    ],
+  },
+  "review-policy": {
+    key: "review-policy",
+    title: {
+      vi: "Chính sách kiểm duyệt sản phẩm & đánh giá",
+      en: "Listing & Review Moderation Policy",
+    },
+    subtitle: {
+      vi: "Đảm bảo thông tin sản phẩm trung thực và đánh giá chỉ đến từ người mua đã hoàn tất đơn hàng.",
+      en: "Ensuring accurate product listings and verified reviews exclusively from completed purchases.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Nguyên tắc kiểm duyệt",
+          en: "Moderation Principles",
+        },
+        points: [
+          {
+            vi: "Chỉ tài khoản đã mua và nhận hàng thành công mới được gửi đánh giá sản phẩm kèm phân loại đã mua.",
+            en: "Only verified buyers who have purchased and received the product may submit a review.",
+          },
+          {
+            vi: "Nội dung đánh giá, hình ảnh và phản hồi của gian hàng phải tuân thủ chuẩn mực văn minh, không spam hoặc quảng cáo sai sự thật.",
+            en: "Reviews, photos, and seller replies must remain respectful and free of spam or misleading claims.",
+          },
+        ],
+      },
+    ],
+  },
+  "cod-support": {
+    key: "cod-support",
+    title: {
+      vi: "Chính sách hỗ trợ COD & đồng kiểm",
+      en: "COD & Open-Box Inspection Policy",
+    },
+    subtitle: {
+      vi: "Quyền kiểm tra ngoại quan đơn hàng trước khi thanh toán tiền mặt cho đơn vị vận chuyển.",
+      en: "Your right to inspect package exterior and item count before paying cash on delivery.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Quy trình nhận hàng COD",
+          en: "COD Delivery Process",
+        },
+        points: [
+          {
+            vi: "Người mua kiểm tra niêm phong, đúng mẫu mã và số lượng với sự chứng kiến của bưu tá trước khi thanh toán.",
+            en: "Buyers may verify seal integrity, item model, and quantity in the courier's presence before paying.",
+          },
+          {
+            vi: "Nếu đơn hàng giao sai hoặc hư hỏng do vận chuyển, người mua có quyền từ chối nhận hoặc mở khiếu nại ngay trong trang chi tiết đơn hàng.",
+            en: "If items are incorrect or damaged in transit, buyers may refuse delivery or open a dispute directly from the order detail page.",
+          },
+        ],
+      },
+    ],
+  },
+  "contact-support": {
+    key: "contact-support",
+    title: {
+      vi: "Liên hệ hỗ trợ khách hàng & đối tác",
+      en: "Customer & Partner Support",
+    },
+    subtitle: {
+      vi: "Các kênh tiếp nhận hỗ trợ đơn hàng, thanh toán, vận chuyển và đăng ký gian hàng trên HTK.",
+      en: "Support channels for orders, payments, shipping, and seller onboarding on HTK.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Kênh hỗ trợ chính thức",
+          en: "Official Support Channels",
+        },
+        points: [
+          {
+            vi: "Hotline hỗ trợ toàn quốc: 1900 6868 (08:00 – 21:00 hằng ngày).",
+            en: "Nationwide hotline: 1900 6868 (08:00 – 21:00 daily).",
+          },
+          {
+            vi: "Trao đổi trực tiếp với gian hàng qua mục Tin nhắn hoặc mở khiếu nại ngay trên từng đơn hàng để Ban Quản trị hỗ trợ xử lý.",
+            en: "Message sellers directly via Messages or submit an order dispute for Administrator mediation.",
+          },
+        ],
+      },
+    ],
+  },
+  "terms-of-service": {
+    key: "terms-of-service",
+    title: {
+      vi: "Điều khoản dịch vụ HTK",
+      en: "HTK Terms of Service",
+    },
+    subtitle: {
+      vi: "Quyền và nghĩa vụ của người dùng khi đăng ký tài khoản và giao dịch trên nền tảng HTK.",
+      en: "User rights and responsibilities when registering and transacting on HTK.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Tài khoản và giao dịch",
+          en: "Accounts & Transactions",
+        },
+        points: [
+          {
+            vi: "Người dùng chịu trách nhiệm bảo mật thông tin đăng nhập, mã OTP và tính chính xác của địa chỉ nhận hàng.",
+            en: "Users are responsible for safeguarding login credentials, OTP codes, and accurate delivery details.",
+          },
+          {
+            vi: "Tài khoản quản trị và người mua/người bán được tách bạch nhiệm vụ để đảm bảo minh bạch vận hành sàn.",
+            en: "Administrator and shopping/selling roles are strictly separated to maintain marketplace governance.",
+          },
+        ],
+      },
+    ],
+  },
+  "privacy-policy": {
+    key: "privacy-policy",
+    title: {
+      vi: "Chính sách quyền riêng tư HTK",
+      en: "HTK Privacy Policy",
+    },
+    subtitle: {
+      vi: "Cách HTK thu thập, sử dụng và bảo vệ dữ liệu cá nhân của người dùng.",
+      en: "How HTK collects, uses, and protects your personal information.",
+    },
+    updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
+    sections: [
+      {
+        heading: {
+          vi: "Bảo vệ dữ liệu cá nhân",
+          en: "Personal Data Protection",
+        },
+        points: [
+          {
+            vi: "Thông tin liên hệ và địa chỉ giao hàng chỉ phục vụ xác thực tài khoản, xử lý đơn hàng, vận chuyển và hỗ trợ sau bán.",
+            en: "Contact and shipping details are used solely for account verification, order fulfillment, delivery, and after-sales support.",
+          },
+          {
+            vi: "Người dùng có thể quản lý tùy chọn cá nhân hóa gợi ý sản phẩm bất kỳ lúc nào tại mục Tài khoản → Quyền riêng tư.",
+            en: "You can opt in or out of personalized recommendations anytime in Account → Privacy settings.",
           },
         ],
       },

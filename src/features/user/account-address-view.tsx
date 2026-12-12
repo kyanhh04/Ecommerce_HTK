@@ -27,7 +27,11 @@ import {
   getAddresses,
   updateAddress,
 } from "./data";
-import { getStoredSession } from "./auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "./auth-client";
 import { useMockData } from "@/lib/api/data-source";
 
 export interface UserAddressItem {
@@ -112,9 +116,9 @@ export function AccountAddressView() {
           return;
         }
 
-        const token = getStoredSession()?.tokens.accessToken;
-        if (!token) throw new Error("Vui lòng đăng nhập để tải địa chỉ.");
-        const response = await getAddresses(token);
+        const session = getStoredSession();
+        if (!hasAuthSession(session)) throw new Error("Vui lòng đăng nhập để tải địa chỉ.");
+        const response = await getAddresses(getSessionAccessToken(session));
         if (mounted) {
           setAddresses(
             response.map((address) => ({
@@ -151,9 +155,10 @@ export function AccountAddressView() {
     localStorage.setItem(STORAGE_KEY_ADDRESSES, JSON.stringify(list));
   };
 
-  const refreshApiAddresses = async () => {
-    const token = getStoredSession()?.tokens.accessToken;
-    if (!token) throw new Error("Vui lòng đăng nhập để cập nhật địa chỉ.");
+  const refreshApiAddresses = async (): Promise<string | undefined> => {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) throw new Error("Vui lòng đăng nhập để cập nhật địa chỉ.");
+    const token = getSessionAccessToken(session);
     const response = await getAddresses(token);
     setAddresses(
       response.map((address) => ({
@@ -250,8 +255,8 @@ export function AccountAddressView() {
 
     if (!useMockData) {
       try {
-        const token = getStoredSession()?.tokens.accessToken;
-        if (!token) throw new Error("Vui lòng đăng nhập để thêm địa chỉ.");
+        const session = getStoredSession();
+        if (!hasAuthSession(session)) throw new Error("Vui lòng đăng nhập để thêm địa chỉ.");
         await createAddress(
           {
             recipientName: formName,
@@ -262,7 +267,7 @@ export function AccountAddressView() {
             province: formProvince,
             isDefault: formIsDefault || addresses.length === 0,
           },
-          token,
+          getSessionAccessToken(session),
         );
         await refreshApiAddresses();
         setIsModalOpen(false);

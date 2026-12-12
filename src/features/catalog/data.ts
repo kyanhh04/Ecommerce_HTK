@@ -3,6 +3,7 @@ import { useMockData } from "@/lib/api/data-source";
 import { mockBanners, mockCategories, mockProductPage, mockProducts } from "./mock";
 import type {
   Banner,
+  CatalogProductQueryParams,
   Category,
   Product,
   ProductPage,
@@ -47,6 +48,66 @@ export async function getCategories(
   return response.items;
 }
 
+function appendNonNegativeInt(
+  searchParams: URLSearchParams,
+  key: string,
+  value: number | undefined,
+): void {
+  if (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  ) {
+    searchParams.set(key, String(value));
+  }
+}
+
+export function buildCatalogProductsQuery(
+  params?: CatalogProductQueryParams,
+): string {
+  const searchParams = new URLSearchParams();
+  searchParams.set("page", String(params?.page ?? 1));
+  searchParams.set("pageSize", String(params?.pageSize ?? 20));
+  if (params?.q && params.q.trim()) {
+    searchParams.set("q", params.q.trim());
+  }
+  if (params?.categoryId && params.categoryId.trim()) {
+    searchParams.set("categoryId", params.categoryId.trim());
+  }
+  if (params?.shopId && params.shopId.trim()) {
+    searchParams.set("shopId", params.shopId.trim());
+  }
+  if (params?.sort) {
+    searchParams.set("sort", params.sort);
+  }
+  appendNonNegativeInt(searchParams, "minPriceVnd", params?.minPriceVnd);
+  if (
+    typeof params?.maxPriceVnd === "number" &&
+    (params.minPriceVnd === undefined || params.maxPriceVnd >= params.minPriceVnd)
+  ) {
+    appendNonNegativeInt(searchParams, "maxPriceVnd", params.maxPriceVnd);
+  }
+  if (
+    typeof params?.minRating === "number" &&
+    Number.isFinite(params.minRating) &&
+    params.minRating >= 1 &&
+    params.minRating <= 5
+  ) {
+    searchParams.set("minRating", String(params.minRating));
+  }
+  if (params?.trustedOnly === true) {
+    searchParams.set("trustedOnly", "true");
+  }
+  if (params?.shippingFrom && params.shippingFrom.trim()) {
+    searchParams.set("shippingFrom", params.shippingFrom.trim());
+  }
+  if (params?.discountedOnly === true) {
+    searchParams.set("discountedOnly", "true");
+  }
+  return searchParams.toString();
+}
+
 export async function getProducts(
   page = 1,
   pageSize = 20,
@@ -54,7 +115,7 @@ export async function getProducts(
 ): Promise<ProductPage> {
   if (useMockData) return mockProductPage;
   return gatewayRequest<ProductPage>(
-    `/v1/products?page=${page}&pageSize=${pageSize}`,
+    `/v1/products?${buildCatalogProductsQuery({ page, pageSize })}`,
     { revalidateSeconds },
   );
 }
@@ -194,27 +255,15 @@ export async function getPublicSkuStocks(
   return Array.isArray(res?.items) ? res.items : [];
 }
 
-export async function searchCatalogProducts(params?: {
-  q?: string;
-  categoryId?: string;
-  shopId?: string;
-  page?: number;
-  pageSize?: number;
-}): Promise<ProductPage> {
+export async function searchCatalogProducts(
+  params?: CatalogProductQueryParams,
+): Promise<ProductPage> {
   if (useMockData) return mockProductPage;
-  const searchParams = new URLSearchParams();
-  searchParams.set("page", String(params?.page ?? 1));
-  searchParams.set("pageSize", String(params?.pageSize ?? 100));
-  if (params?.q && params.q.trim()) {
-    searchParams.set("q", params.q.trim());
-  }
-  if (params?.categoryId && params.categoryId.trim()) {
-    searchParams.set("categoryId", params.categoryId.trim());
-  }
-  if (params?.shopId && params.shopId.trim()) {
-    searchParams.set("shopId", params.shopId.trim());
-  }
-  return gatewayRequest<ProductPage>(`/v1/products?${searchParams.toString()}`);
+  const query = buildCatalogProductsQuery({
+    ...params,
+    pageSize: params?.pageSize ?? 100,
+  });
+  return gatewayRequest<ProductPage>(`/v1/products?${query}`);
 }
 
 export async function getPublicShops(

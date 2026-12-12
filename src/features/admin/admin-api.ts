@@ -1,6 +1,10 @@
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import type { ThemeColors } from "@/features/user/types";
-import { gatewayRequest } from "@/lib/api/client";
+import { authFetch, gatewayRequest } from "@/lib/api/client";
 import type {
   AdminBannerInput,
   AdminCategory,
@@ -41,19 +45,22 @@ type ApiAdminShop = Omit<AdminShop, "userId" | "phoneNumber"> & {
   phone?: string | null;
 };
 
-function getAdminToken(): string {
-  const token = getStoredSession()?.tokens?.accessToken;
-  if (!token) throw new Error("Vui lòng đăng nhập bằng tài khoản quản trị.");
-  return token;
+function ensureAdminSession(): string | undefined {
+  const session = getStoredSession();
+  if (!hasAuthSession(session)) {
+    throw new Error("Vui lòng đăng nhập bằng tài khoản quản trị.");
+  }
+  return getSessionAccessToken(session);
 }
 
 function adminRequest<T>(
   path: `/v1/${string}`,
   options: RequestInit = {},
 ): Promise<T> {
+  const accessToken = ensureAdminSession();
   return gatewayRequest<T>(path, {
     ...options,
-    accessToken: getAdminToken(),
+    ...(accessToken ? { accessToken } : {}),
   });
 }
 
@@ -476,9 +483,9 @@ export function adminDeleteBanner(id: string): Promise<{ success: boolean }> {
 }
 
 export async function adminUploadMedia(file: File): Promise<string> {
-  const response = await fetch("/v1/media/upload?folder=banners", {
+  ensureAdminSession();
+  const response = await authFetch("/v1/media/upload?folder=banners", {
     method: "POST",
-    headers: { Authorization: `Bearer ${getAdminToken()}` },
     body: (() => {
       const formData = new FormData();
       formData.append("file", file);

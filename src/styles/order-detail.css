@@ -50,7 +50,7 @@
 }
 
 .order-breadcrumb-nav a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .crumb-sep {
@@ -74,7 +74,7 @@
 }
 
 .btn-back-to-orders:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 /* ==========================================================================
@@ -237,7 +237,7 @@
 }
 
 .timeline-header-title svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .badge-timeline-tag {
@@ -299,15 +299,15 @@
 }
 
 .timeline-step-item.completed .timeline-node-circle {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
 .timeline-step-item.active .timeline-node-circle {
   background: #ffffff;
-  border-color: #0f766e;
-  color: #0f766e;
+  border-color: var(--brand, #0f766e);
+  color: var(--brand, #0f766e);
 }
 
 .timeline-content-col {
@@ -374,7 +374,7 @@
 }
 
 .timeline-footer-note svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   flex-shrink: 0;
 }
 
@@ -407,13 +407,13 @@
 }
 
 .payment-box-title svg {
-  color: #c2410c;
+  color: var(--buy, #c2410c);
 }
 
 .badge-vietqr-pill {
   background: #fff7ed;
   border: 1px solid #ffedd5;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
@@ -523,7 +523,7 @@
 /* Primary Pay Button */
 .btn-pay-now-full {
   width: 100%;
-  background: #c2410c;
+  background: var(--buy, #c2410c);
   color: #ffffff;
   border: none;
   padding: 12px;
@@ -542,7 +542,7 @@
 }
 
 .btn-pay-now-full:hover {
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
   transform: translateY(-1px);
 }
 
@@ -610,7 +610,7 @@
 }
 
 .shipping-card-title-row svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .badge-inspection-guarantee {
@@ -678,7 +678,7 @@
 }
 
 .shipping-carrier-note-sub svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 /* ==========================================================================
@@ -749,7 +749,7 @@
 }
 
 .vendor-shop-icon {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   margin-top: 2px;
 }
 
@@ -884,7 +884,7 @@
 
 .badge-tag-ocop {
   background: #e6f7f3;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
@@ -938,7 +938,7 @@
 }
 
 .carrier-estimate-sub svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .carrier-fee-subtotal-row {
@@ -986,7 +986,7 @@
 }
 
 .escrow-header svg {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .escrow-content-text {
@@ -1006,7 +1006,7 @@
   gap: 20px;
   flex-wrap: wrap;
   font-size: 12.5px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 600;
 }
 
@@ -1086,7 +1086,7 @@
 
 .btn-bill-confirm-pay {
   width: 100%;
-  background: #c2410c;
+  background: var(--buy, #c2410c);
   color: #ffffff;
   border: none;
   padding: 12px;
@@ -1103,7 +1103,7 @@
 }
 
 .btn-bill-confirm-pay:hover {
-  background: #9a3412;
+  background: var(--buy-hover, #9a3412);
   transform: translateY(-1px);
 }
 
@@ -1233,7 +1233,7 @@
 }
 
 .btn-qr-primary {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   border: none;
   color: #ffffff;
   padding: 9px 22px;
@@ -1360,8 +1360,8 @@
 }
 
 .order-switcher-btn.active {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
   box-shadow: 0 2px 4px rgba(15, 118, 110, 0.2);
 }
@@ -1436,7 +1436,7 @@
 
 .btn-download-receipt-full {
   width: 100%;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -1502,7 +1502,7 @@
 
 .btn-bill-action-green {
   flex: 1;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border: none;
   border-radius: 6px;
@@ -1560,7 +1560,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-size: 13px;
   margin-top: 14px;
 }
@@ -1589,7 +1589,7 @@
 
 .cod-bullet-item svg {
   flex-shrink: 0;
-  color: #0d9488;
+  color: var(--brand, #0f766e);
   margin-top: 2px;
 }
 
@@ -1604,7 +1604,7 @@
 }
 
 .cod-link-support {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: none;
   font-weight: 600;
   display: inline-flex;
@@ -1717,8 +1717,8 @@
 }
 
 .btn-header-action-teal {
-  background: #0f766e;
-  border: 1px solid #0f766e;
+  background: var(--brand, #0f766e);
+  border: 1px solid var(--brand, #0f766e);
   border-radius: 6px;
   padding: 6px 12px;
   font-size: 12.5px;
@@ -1796,7 +1796,7 @@
   padding: 11px 13px;
   margin-top: 14px;
   font-size: 12px;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   line-height: 1.45;
 }
 
@@ -1812,7 +1812,7 @@
 }
 
 .screen3-card-footer-tags a {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: underline;
   font-weight: 600;
 }
@@ -1842,7 +1842,7 @@
   left: 24px;
   width: 45%;
   height: 3px;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   z-index: 2;
 }
 
@@ -1873,14 +1873,14 @@
 }
 
 .vtp-step-node.active .vtp-node-circle {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
 .vtp-step-node.completed .vtp-node-circle {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -1896,7 +1896,7 @@
 }
 
 .cod-zero-highlight-box {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   border-radius: 6px;
   padding: 12px 16px;

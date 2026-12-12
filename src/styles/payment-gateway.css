@@ -64,7 +64,7 @@
   gap: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   background: #ecfdf5;
   padding: 6px 12px;
   border-radius: 999px;

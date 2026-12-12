@@ -19,7 +19,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getStoredSession } from "@/features/user/auth-client";
+import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import { authFetch, GatewayError } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import { formatVnd } from "@/lib/format";
@@ -187,7 +187,7 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
       return;
     }
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasAuthSession(session)) {
       setIsUnauthenticated(true);
       setLoading(false);
       return;

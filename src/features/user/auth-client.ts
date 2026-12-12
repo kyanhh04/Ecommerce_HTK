@@ -15,7 +15,8 @@ export interface AuthTokens {
 
 export interface AuthSession {
   user: User;
-  tokens: AuthTokens;
+  tokens?: AuthTokens;
+  sessionMode?: "cookie" | "token";
 }
 
 export interface SendOtpResponse {
@@ -42,8 +43,8 @@ export interface AuthSuccessResponse {
   message?: string;
   messageKey?: string;
   user: User;
-  accessToken: string;
-  refreshToken: string;
+  accessToken?: string;
+  refreshToken?: string;
 }
 
 export interface ForgotPasswordVerifyResponse {
@@ -109,20 +110,70 @@ export function getStoredSession(): AuthSession | null {
   }
 }
 
+export function hasAuthSession(
+  session: AuthSession | null | undefined = getStoredSession(),
+): boolean {
+  if (!session?.user) return false;
+  return (
+    session.sessionMode === "cookie" ||
+    Boolean(session.tokens?.accessToken)
+  );
+}
+
+export function getSessionAccessToken(
+  session: AuthSession | null | undefined = getStoredSession(),
+): string | undefined {
+  return session?.tokens?.accessToken || undefined;
+}
+
+export function isCookieAuthSession(
+  session: AuthSession | null | undefined = getStoredSession(),
+): boolean {
+  return Boolean(session?.user && session.sessionMode === "cookie" && !session.tokens?.accessToken);
+}
+
 /**
- * Saves the authenticated session to localStorage.
+ * Updates cached user profile fields in the active session without mutating
+ * token/cookie state.
+ */
+export function updateStoredSessionUser(patch: Partial<User>): void {
+  const current = getStoredSession();
+  if (!current?.user) return;
+  setStoredSession({
+    ...current,
+    user: {
+      ...current.user,
+      ...patch,
+    },
+  });
+}
+
+/**
+ * Saves the authenticated session to localStorage (profile only in cookie mode).
  */
 export function setStoredSession(session: AuthSession): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(session));
-    if (isAdminSession(session)) {
+    const isCookieMode =
+      session.sessionMode === "cookie" || !session.tokens?.accessToken;
+    const persisted: AuthSession = isCookieMode
+      ? { user: session.user, sessionMode: "cookie" }
+      : {
+          user: session.user,
+          tokens: session.tokens,
+          sessionMode: "token",
+        };
+    localStorage.setItem(STORAGE_KEY_AUTH, JSON.stringify(persisted));
+    if (isAdminSession(persisted)) {
       localStorage.removeItem("app_cart_guest_pending");
     }
-    // Persist accessToken cookie so Next.js Server Components can authenticate
-    document.cookie = `accessToken=${encodeURIComponent(
-      session.tokens.accessToken,
-    )}; path=/; max-age=604800; SameSite=Lax`;
+    if (!isCookieMode && persisted.tokens?.accessToken) {
+      document.cookie = `accessToken=${encodeURIComponent(
+        persisted.tokens.accessToken,
+      )}; path=/; max-age=604800; SameSite=Lax`;
+    } else {
+      document.cookie = "accessToken=; path=/; max-age=0; SameSite=Lax";
+    }
     // Dispatch custom event for cross-component reactivity
     window.dispatchEvent(new Event("auth-changed"));
   } catch (err) {
@@ -134,7 +185,7 @@ export function setStoredSession(session: AuthSession): void {
  * Clears stored authentication session.
  */
 export function clearStoredSession(): void {
-  lastSyncedProfileToken = null;
+  lastSyncedProfileKey = null;
   if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(STORAGE_KEY_AUTH);
@@ -146,7 +197,7 @@ export function clearStoredSession(): void {
 }
 
 let profileSyncInFlight: Promise<User | null> | null = null;
-let lastSyncedProfileToken: string | null = null;
+let lastSyncedProfileKey: string | null = null;
 
 /**
  * Syncs the latest user profile (including avatarUrl and fullName) from
@@ -159,11 +210,17 @@ export async function syncSessionUserProfile(
   if (typeof window === "undefined") return null;
   const session = getStoredSession();
   const token = session?.tokens?.accessToken;
-  if (!session?.user || !token || token.startsWith("mock_") || useMockData) {
+  if (
+    !hasAuthSession(session) ||
+    !session?.user ||
+    token?.startsWith("mock_") ||
+    useMockData
+  ) {
     return session?.user ?? null;
   }
 
-  if (!options.force && lastSyncedProfileToken === token) {
+  const syncKey = token || `cookie:${session.user.userId}`;
+  if (!options.force && lastSyncedProfileKey === syncKey) {
     return session.user;
   }
   if (profileSyncInFlight) return profileSyncInFlight;
@@ -173,6 +230,10 @@ export async function syncSessionUserProfile(
       let res = await authFetch("/v1/users/me", { cache: "no-store" });
       if (res.status === 404) {
         res = await authFetch("/v1/me", { cache: "no-store" });
+      }
+      if (res.status === 401) {
+        clearStoredSession();
+        return null;
       }
       if (!res.ok) return null;
 
@@ -204,7 +265,8 @@ export async function syncSessionUserProfile(
             : latestSession.user.hasPassword,
       };
 
-      lastSyncedProfileToken = latestSession.tokens.accessToken;
+      lastSyncedProfileKey =
+        latestSession.tokens?.accessToken || `cookie:${nextUser.userId}`;
 
       const changed =
         nextUser.avatarUrl !== latestSession.user.avatarUrl ||
@@ -369,31 +431,33 @@ export async function completeRegister(
       isEmailVerified: true,
       createdAt: new Date().toISOString(),
     };
-    const res: AuthSuccessResponse = {
-      message: authLocaleText(
-        "Đăng ký tài khoản thành công",
-        "Account created successfully",
-      ),
-      user: mockUser,
-      accessToken: `mock_access_token_${Date.now()}`,
-      refreshToken: `mock_refresh_token_${Date.now()}`,
-    };
-    recordEmailRegisteredInMock(payload.email);
-    if (typeof window !== "undefined") {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY_MOCK_PASSWORDS);
-        const map = raw ? JSON.parse(raw) : {};
-        map[payload.email.toLowerCase().trim()] = payload.password;
-        localStorage.setItem(STORAGE_KEY_MOCK_PASSWORDS, JSON.stringify(map));
-      } catch {
-        // Ignore storage errors
+      const mockAccessToken = `mock_access_token_${Date.now()}`;
+      const mockRefreshToken = `mock_refresh_token_${Date.now()}`;
+      const res: AuthSuccessResponse = {
+        message: authLocaleText(
+          "Đăng ký tài khoản thành công",
+          "Account created successfully",
+        ),
+        user: mockUser,
+        accessToken: mockAccessToken,
+        refreshToken: mockRefreshToken,
+      };
+      recordEmailRegisteredInMock(payload.email);
+      if (typeof window !== "undefined") {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY_MOCK_PASSWORDS);
+          const map = raw ? JSON.parse(raw) : {};
+          map[payload.email.toLowerCase().trim()] = payload.password;
+          localStorage.setItem(STORAGE_KEY_MOCK_PASSWORDS, JSON.stringify(map));
+        } catch {
+          // Ignore storage errors
+        }
       }
-    }
-    setStoredSession({
-      user: res.user,
-      tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-    });
-    return res;
+      setStoredSession({
+        user: res.user,
+        tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
+      });
+      return res;
   }
 
   try {
@@ -401,6 +465,7 @@ export async function completeRegister(
       "/v1/auth/register/complete",
       {
         method: "POST",
+        headers: { "X-Auth-Session": "cookie" },
         body: JSON.stringify({
           email: payload.email,
           verificationToken: payload.verificationToken,
@@ -412,11 +477,11 @@ export async function completeRegister(
     );
 
     // If extended info like gender or dateOfBirth is present, sync with PUT /v1/me
-    if (res.accessToken && (payload.gender || payload.dateOfBirth)) {
+    if ((res.accessToken || !useMockData) && (payload.gender || payload.dateOfBirth)) {
       try {
         const updated = await gatewayRequest<User>("/v1/me", {
           method: "PUT",
-          accessToken: res.accessToken,
+          ...(res.accessToken ? { accessToken: res.accessToken } : {}),
           body: JSON.stringify({
             fullName: payload.fullName,
             gender: payload.gender,
@@ -431,10 +496,14 @@ export async function completeRegister(
       }
     }
 
-    setStoredSession({
-      user: res.user,
-      tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-    });
+    setStoredSession(
+      res.accessToken && res.refreshToken
+        ? {
+            user: res.user,
+            tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+          }
+        : { user: res.user, sessionMode: "cookie" },
+    );
     return res;
   } catch (error) {
     if (error instanceof GatewayError && error.status === 503) {
@@ -449,18 +518,20 @@ export async function completeRegister(
         isEmailVerified: true,
         createdAt: new Date().toISOString(),
       };
+      const mockAccessToken = `mock_access_token_${Date.now()}`;
+      const mockRefreshToken = `mock_refresh_token_${Date.now()}`;
       const res: AuthSuccessResponse = {
         message: authLocaleText(
           "Đăng ký tài khoản thành công (Offline Mock)",
           "Account created successfully (Offline Mock)",
         ),
         user: mockUser,
-        accessToken: `mock_access_token_${Date.now()}`,
-        refreshToken: `mock_refresh_token_${Date.now()}`,
+        accessToken: mockAccessToken,
+        refreshToken: mockRefreshToken,
       };
       setStoredSession({
         user: res.user,
-        tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+        tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
       });
       return res;
     }
@@ -540,15 +611,17 @@ export async function loginUser(
       isEmailVerified: true,
       createdAt: new Date().toISOString(),
     };
+    const mockAccessToken = `mock_access_${Date.now()}`;
+    const mockRefreshToken = `mock_refresh_${Date.now()}`;
     const res: AuthSuccessResponse = {
       message: authLocaleText("Đăng nhập thành công", "Signed in successfully"),
       user: mockUser,
-      accessToken: `mock_access_${Date.now()}`,
-      refreshToken: `mock_refresh_${Date.now()}`,
+      accessToken: mockAccessToken,
+      refreshToken: mockRefreshToken,
     };
     setStoredSession({
       user: res.user,
-      tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+      tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
     });
     return res;
   }
@@ -556,12 +629,17 @@ export async function loginUser(
   try {
     const res = await gatewayRequest<AuthSuccessResponse>("/v1/auth/login", {
       method: "POST",
+      headers: { "X-Auth-Session": "cookie" },
       body: JSON.stringify({ email: normalized, password }),
     });
-    setStoredSession({
-      user: res.user,
-      tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-    });
+    setStoredSession(
+      res.accessToken && res.refreshToken
+        ? {
+            user: res.user,
+            tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+          }
+        : { user: res.user, sessionMode: "cookie" },
+    );
     return res;
   } catch (error) {
     // If backend returned business errors like 401 Wrong Password / 404 User Not Found, ALWAYS THROW DIRECTLY!
@@ -613,18 +691,20 @@ export async function loginUser(
         isEmailVerified: true,
         createdAt: new Date().toISOString(),
       };
+      const mockAccessToken = `mock_access_${Date.now()}`;
+      const mockRefreshToken = `mock_refresh_${Date.now()}`;
       const res: AuthSuccessResponse = {
         message: authLocaleText(
           "Đăng nhập thành công (Mô phỏng Gateway offline)",
           "Signed in successfully (Offline Gateway Mock)",
         ),
         user: mockUser,
-        accessToken: `mock_access_${Date.now()}`,
-        refreshToken: `mock_refresh_${Date.now()}`,
+        accessToken: mockAccessToken,
+        refreshToken: mockRefreshToken,
       };
       setStoredSession({
         user: res.user,
-        tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+        tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
       });
       return res;
     }
@@ -639,12 +719,17 @@ export async function loginUser(
 export async function loginGoogle(idToken: string): Promise<AuthSuccessResponse> {
   const res = await gatewayRequest<AuthSuccessResponse>("/v1/auth/google", {
     method: "POST",
+    headers: { "X-Auth-Session": "cookie" },
     body: JSON.stringify({ idToken }),
   });
-  setStoredSession({
-    user: res.user,
-    tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-  });
+  setStoredSession(
+    res.accessToken && res.refreshToken
+      ? {
+          user: res.user,
+          tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+        }
+      : { user: res.user, sessionMode: "cookie" },
+  );
   return res;
 }
 
@@ -656,11 +741,15 @@ export async function logoutUser(): Promise<void> {
   const session = getStoredSession();
   clearStoredSession();
 
-  if (!useMockData && session?.tokens.refreshToken) {
+  const legacyRefresh = session?.tokens?.refreshToken;
+  if (!useMockData && (!legacyRefresh || !legacyRefresh.startsWith("mock_"))) {
     try {
-      await gatewayRequest<{ message: string }>("/v1/auth/logout", {
+      await gatewayRequest<{ message?: string }>("/v1/auth/logout", {
         method: "POST",
-        body: JSON.stringify({ refreshToken: session.tokens.refreshToken }),
+        headers: { "X-Auth-Session": "cookie" },
+        body: JSON.stringify(
+          legacyRefresh ? { refreshToken: legacyRefresh } : {},
+        ),
       });
     } catch {
       // Ignore network errors on logout
@@ -675,11 +764,11 @@ export async function changePassword(
   currentPassword: string,
   newPassword: string,
   confirmNewPassword: string,
-  accessToken: string,
+  accessToken?: string,
 ): Promise<void> {
   await gatewayRequest<void>("/v1/auth/change-password", {
     method: "PUT",
-    accessToken,
+    ...(accessToken ? { accessToken } : {}),
     body: JSON.stringify({
       currentPassword,
       newPassword,

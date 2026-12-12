@@ -62,7 +62,11 @@ import {
   type PublicShopRecord,
 } from "@/features/shop/shop-storefront-client";
 import { buildShopChatHref } from "@/features/messaging/messaging-client";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession as hasStoredAuthSession,
+} from "@/features/user/auth-client";
 import { isAdminSession } from "@/features/user/role-policy";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import {
@@ -221,8 +225,8 @@ export function ProductDetailView({
 
       const skuIds = prod.skus.map((s) => s.skuId);
       const session = getStoredSession();
-      const accessToken = session?.tokens?.accessToken;
-      const loggedIn = Boolean(accessToken);
+      const accessToken = getSessionAccessToken(session);
+      const loggedIn = hasStoredAuthSession(session);
       setHasAuthSession(loggedIn);
 
       const [
@@ -242,10 +246,10 @@ export function ProductDetailView({
         fetchShopProducts(prod.shopId, 1, 8),
         getPublicSkuStocks(skuIds),
         getProductReviews(prod.productId, { page: 1, pageSize: 20 }),
-        loggedIn && !isAdminSession(getStoredSession())
+        loggedIn && !isAdminSession(session)
           ? checkFavorite(prod.productId)
           : Promise.resolve(false),
-        loggedIn && !isAdminSession(getStoredSession())
+        loggedIn && !isAdminSession(session)
           ? getProductReviewEligibility(prod.productId)
           : Promise.resolve<ReviewEligibility>({
             canReview: false,
@@ -253,7 +257,7 @@ export function ProductDetailView({
             reason: "UNAUTHENTICATED",
           }),
         listShopPublicVouchers(prod.shopId, 1, 6, accessToken),
-        loggedIn && accessToken ? fetchFollowedShopIds(accessToken) : Promise.resolve([]),
+        loggedIn ? fetchFollowedShopIds(accessToken) : Promise.resolve([]),
         requestRecommendations({
           context: "similar",
           productId: prod.productId,
@@ -387,7 +391,7 @@ export function ProductDetailView({
   useEffect(() => {
     const handleAuthChange = () => {
       const session = getStoredSession();
-      const loggedIn = Boolean(session?.tokens?.accessToken);
+      const loggedIn = hasStoredAuthSession(session);
       setHasAuthSession(loggedIn);
       if (loggedIn && productId) {
         getProductReviewEligibility(productId)
@@ -500,7 +504,7 @@ export function ProductDetailView({
   const handleToggleFavorite = async () => {
     if (!product) return;
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasStoredAuthSession(session)) {
       triggerToast(
         tx(
           "Vui lòng đăng nhập để lưu sản phẩm yêu thích",
@@ -564,7 +568,7 @@ export function ProductDetailView({
     if (!product) return;
     const targetShopId = shop?.id ?? product.shopId;
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasStoredAuthSession(session)) {
       triggerToast(
         tx("Vui lòng đăng nhập để theo dõi cửa hàng", "Please sign in to follow shops"),
       );
@@ -573,9 +577,10 @@ export function ProductDetailView({
     if (togglingFollow) return;
     setTogglingFollow(true);
     try {
+      const accessToken = getSessionAccessToken(session);
       const res = isFollowingShop
-        ? await unfollowShop(targetShopId, session.tokens.accessToken)
-        : await followShop(targetShopId, session.tokens.accessToken);
+        ? await unfollowShop(targetShopId, accessToken)
+        : await followShop(targetShopId, accessToken);
       setIsFollowingShop(res.following);
       setFollowerCount(res.followerCount);
       triggerToast(
@@ -594,7 +599,7 @@ export function ProductDetailView({
 
   const handleClaimShopVoucher = async (voucher: VoucherRecord) => {
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasStoredAuthSession(session)) {
       triggerToast(
         tx("Vui lòng đăng nhập để lưu mã giảm giá", "Please sign in to claim vouchers"),
       );
@@ -603,7 +608,7 @@ export function ProductDetailView({
     if (claimingVoucherId || voucher.claimedByMe) return;
     setClaimingVoucherId(voucher.id);
     try {
-      const updated = await claimVoucher(voucher.id, session.tokens.accessToken);
+      const updated = await claimVoucher(voucher.id, getSessionAccessToken(session));
       setShopVouchers((prev) =>
         prev.map((v) =>
           v.id === voucher.id ? { ...v, ...updated, claimedByMe: true } : v,
@@ -687,7 +692,7 @@ export function ProductDetailView({
     e.preventDefault();
     if (!product) return;
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!session || !hasStoredAuthSession(session)) {
       triggerToast(
         tx(
           "Vui lòng đăng nhập để viết đánh giá sản phẩm",

@@ -150,6 +150,10 @@ export function SearchClientView({
   const [priceRange, setPriceRange] = useState<string>("ALL");
   const [customMin, setCustomMin] = useState<string>("");
   const [customMax, setCustomMax] = useState<string>("");
+  const [appliedCustomRange, setAppliedCustomRange] = useState<{
+    min?: number;
+    max?: number;
+  }>({});
   const [ratingFilter, setRatingFilter] = useState<number>(0);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
@@ -179,6 +183,7 @@ export function SearchClientView({
 
   // Real data states from Backend API
   const [rawProducts, setRawProducts] = useState<ProductSummary[]>([]);
+  const [serverTotal, setServerTotal] = useState<number>(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [shops, setShops] = useState<PublicShopInfo[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -271,37 +276,16 @@ export function SearchClientView({
     };
   }, [activeImageQueryId]);
 
-  const loadRealCatalogData = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const [firstPage, categoryList, shopList] = await Promise.all([
-        searchCatalogProducts({ page: 1, pageSize: 100 }),
-        getCategories().catch(() => []),
-        getPublicShops().catch(() => []),
-      ]);
-      const allItems = [...(firstPage.items || [])];
-      if (!useMockData && firstPage.total > allItems.length) {
-        const totalBackendPages = Math.ceil(firstPage.total / 100);
-        const restPages = await Promise.all(
-          Array.from({ length: totalBackendPages - 1 }, (_, i) =>
-            searchCatalogProducts({ page: i + 2, pageSize: 100 }).catch(() => ({
-              items: [],
-              page: i + 2,
-              pageSize: 100,
-              total: firstPage.total,
-            })),
-          ),
-        );
-        for (const p of restPages) {
-          allItems.push(...(p.items || []));
-        }
-      }
-      setRawProducts(allItems);
+  // Load categories & public shops once on mount
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      getCategories().catch(() => []),
+      getPublicShops().catch(() => []),
+    ]).then(([categoryList, shopList]) => {
+      if (!active) return;
       setCategories(categoryList || []);
       setShops(shopList || []);
-
-      // If initialCategoryId was passed as a category name instead of UUID, resolve it
       if (initialCategoryId && categoryList.length > 0) {
         const matched = categoryList.find(
           (c) =>
@@ -312,6 +296,75 @@ export function SearchClientView({
           setSelectedCategoryId(matched.categoryId);
         }
       }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialCategoryId]);
+
+  const resolvedPriceBounds = useMemo(() => {
+    if (priceRange === "UNDER_500K") return { maxPriceVnd: 499_999 };
+    if (priceRange === "500K_1.5M") {
+      return { minPriceVnd: 500_000, maxPriceVnd: 1_500_000 };
+    }
+    if (priceRange === "1.5M_3M") {
+      return { minPriceVnd: 1_500_000, maxPriceVnd: 3_000_000 };
+    }
+    if (priceRange === "OVER_3M") return { minPriceVnd: 3_000_001 };
+    if (priceRange === "CUSTOM") {
+      return {
+        ...(appliedCustomRange.min !== undefined
+          ? { minPriceVnd: appliedCustomRange.min }
+          : {}),
+        ...(appliedCustomRange.max !== undefined &&
+        (appliedCustomRange.min === undefined ||
+          appliedCustomRange.max >= appliedCustomRange.min)
+          ? { maxPriceVnd: appliedCustomRange.max }
+          : {}),
+      };
+    }
+    return {};
+  }, [priceRange, appliedCustomRange]);
+
+  const loadRealCatalogData = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg(null);
+    try {
+      const trimmedQ = searchQuery.trim();
+      const normQ = normalizeVi(trimmedQ);
+      const isSaleKeyword =
+        normQ === "sale" || normQ === "flash sale" || normQ === "giam gia";
+      const isUuidCategory =
+        !selectedCategoryId ||
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          selectedCategoryId,
+        );
+
+      const serverSort =
+        sortBy === "SIMILARITY" ? "POPULAR" : sortBy;
+
+      const result = await searchCatalogProducts({
+        q: trimmedQ && !isSaleKeyword ? trimmedQ : undefined,
+        categoryId:
+          selectedCategoryId && isUuidCategory ? selectedCategoryId : undefined,
+        shopId: selectedShopId || undefined,
+        sort: serverSort,
+        ...resolvedPriceBounds,
+        ...(ratingFilter >= 1 && ratingFilter <= 5
+          ? { minRating: ratingFilter }
+          : {}),
+        ...(selectedLocation ? { shippingFrom: selectedLocation } : {}),
+        ...(onlyDiscounted || isSaleKeyword ? { discountedOnly: true } : {}),
+        page,
+        pageSize: PAGE_SIZE,
+      });
+
+      setRawProducts(result.items || []);
+      setServerTotal(
+        typeof result.total === "number"
+          ? result.total
+          : (result.items?.length ?? 0),
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -323,14 +376,25 @@ export function SearchClientView({
     } finally {
       setIsLoading(false);
     }
-  }, [initialCategoryId]);
+  }, [
+    page,
+    searchQuery,
+    selectedCategoryId,
+    selectedShopId,
+    sortBy,
+    resolvedPriceBounds,
+    ratingFilter,
+    selectedLocation,
+    onlyDiscounted,
+  ]);
 
   useEffect(() => {
+    if (activeImageQueryId) return;
     const timer = setTimeout(() => {
       void loadRealCatalogData();
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadRealCatalogData]);
+  }, [activeImageQueryId, loadRealCatalogData]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -356,6 +420,8 @@ export function SearchClientView({
     return map;
   }, [rawProducts]);
 
+  const isImageSearchActive = Boolean(activeImageQueryId);
+
   const mapProductToSearchItem = useCallback(
     (
       p: ProductSummary,
@@ -367,11 +433,14 @@ export function SearchClientView({
       const shop = shopMap.get(p.shopId);
       const fallbackShop = useMockData ? getShopInfo(p.shopId) : null;
       const baseShopName = shop?.name || fallbackShop?.name || "";
+      const shippingLabel = p.shippingFrom?.trim() || null;
       const rawLocation =
-        p.shippingFrom?.trim() ||
+        shippingLabel ||
         shop?.address?.trim() ||
         fallbackShop?.location ||
         null;
+      const filterLocation =
+        !useMockData && !isImageSearchActive ? shippingLabel : rawLocation;
       const displayShopName =
         baseShopName && rawLocation
           ? `${baseShopName} (${rawLocation})`
@@ -402,7 +471,7 @@ export function SearchClientView({
         category: translateCategoryName(catName, locale),
         shopId: p.shopId,
         shopName: displayShopName,
-        location: rawLocation,
+        location: filterLocation,
         rating: rawRating,
         salesCount: typeof p.soldCount === "number" && p.soldCount >= 0 ? p.soldCount : 0,
         currentPrice,
@@ -414,7 +483,7 @@ export function SearchClientView({
         createdAt: p.createdAt,
       };
     },
-    [categoryMap, locale, shopMap],
+    [categoryMap, isImageSearchActive, locale, shopMap],
   );
 
   // Map raw backend ProductSummary items into enriched SearchProductItem list
@@ -441,9 +510,7 @@ export function SearchClientView({
     });
   }, [imageSearchItems, mapProductToSearchItem, rawProductMap]);
 
-  const isImageSearchActive = Boolean(activeImageQueryId);
-
-  // Products matching current text query or active image search session
+  // Products matching current text query (server-filtered in catalog mode) or image search
   const queryMatchedProducts = useMemo(() => {
     if (isImageSearchActive) {
       return enrichedImageProducts;
@@ -451,8 +518,14 @@ export function SearchClientView({
     const rawQ = searchQuery.trim();
     if (!rawQ) return allProducts;
     const normQ = normalizeVi(rawQ);
-    if (normQ === "sale" || normQ === "flash sale" || normQ === "giam gia") {
+    if (
+      (isImageSearchActive || useMockData) &&
+      (normQ === "sale" || normQ === "flash sale" || normQ === "giam gia")
+    ) {
       return allProducts.filter((prod) => prod.originalPrice > prod.currentPrice);
+    }
+    if (!useMockData) {
+      return allProducts;
     }
     const tokens = normQ.split(/[^a-z0-9]+/).filter(Boolean);
     if (tokens.length === 0) return allProducts;
@@ -496,10 +569,13 @@ export function SearchClientView({
       if (!prod.location) continue;
       counts.set(prod.location, (counts.get(prod.location) || 0) + 1);
     }
+    if (selectedLocation && !counts.has(selectedLocation)) {
+      counts.set(selectedLocation, 0);
+    }
     return Array.from(counts.entries())
       .map(([location, count]) => ({ location, count }))
       .sort((a, b) => b.count - a.count);
-  }, [queryMatchedProducts]);
+  }, [queryMatchedProducts, selectedLocation]);
 
   const shopOptions = useMemo(() => {
     const counts = new Map<string, { shopId: string; name: string; count: number }>();
@@ -516,8 +592,11 @@ export function SearchClientView({
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
   }, [queryMatchedProducts, shopMap]);
 
-  // Filtered & Sorted products
+  // Filtered & Sorted products (server handles catalog filtering/sorting/pagination in API mode)
   const filteredProducts = useMemo(() => {
+    if (!isImageSearchActive && !useMockData) {
+      return queryMatchedProducts;
+    }
     return queryMatchedProducts
       .filter((prod) => {
         // Category filter
@@ -588,6 +667,7 @@ export function SearchClientView({
         return b.salesCount - a.salesCount;
       });
   }, [
+    isImageSearchActive,
     queryMatchedProducts,
     selectedCategoryId,
     selectedLocation,
@@ -600,15 +680,17 @@ export function SearchClientView({
     sortBy,
   ]);
 
-  const effectivePageSize = isImageSearchActive ? filteredProducts.length || PAGE_SIZE : PAGE_SIZE;
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredProducts.length / effectivePageSize),
-  );
+  const totalCatalogMatches =
+    !isImageSearchActive && !useMockData
+      ? Math.max(serverTotal, filteredProducts.length)
+      : filteredProducts.length;
+  const totalPages = isImageSearchActive
+    ? 1
+    : Math.max(1, Math.ceil(totalCatalogMatches / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
 
   const pagedProducts = useMemo(() => {
-    if (isImageSearchActive) {
+    if (isImageSearchActive || !useMockData) {
       return filteredProducts;
     }
     const start = (currentPage - 1) * PAGE_SIZE;
@@ -646,6 +728,7 @@ export function SearchClientView({
       setPriceRange("ALL");
       setCustomMin("");
       setCustomMax("");
+      setAppliedCustomRange({});
       setRatingFilter(0);
       setSortBy("SIMILARITY");
       setPage(1);
@@ -730,6 +813,7 @@ export function SearchClientView({
     setPriceRange("ALL");
     setCustomMin("");
     setCustomMax("");
+    setAppliedCustomRange({});
     setRatingFilter(0);
     setPage(1);
     if (isImageSearchActive) {
@@ -754,6 +838,7 @@ export function SearchClientView({
     setPriceRange("ALL");
     setCustomMin("");
     setCustomMax("");
+    setAppliedCustomRange({});
     setPage(1);
   };
 
@@ -904,7 +989,7 @@ export function SearchClientView({
                   ) : (
                     <>
                       {tx("Tìm thấy", "Found")}{" "}
-                      <strong>{filteredProducts.length}</strong>{" "}
+                      <strong>{totalCatalogMatches}</strong>{" "}
                       {tx(
                         "sản phẩm phù hợp tại các nhà bán uy tín",
                         "matching products from trusted sellers",
@@ -1347,6 +1432,12 @@ export function SearchClientView({
                   type="button"
                   className="btn-apply-price"
                   onClick={() => {
+                    const minDigits = customMin.replace(/[^0-9]/g, "");
+                    const maxDigits = customMax.replace(/[^0-9]/g, "");
+                    setAppliedCustomRange({
+                      ...(minDigits ? { min: Number(minDigits) } : {}),
+                      ...(maxDigits ? { max: Number(maxDigits) } : {}),
+                    });
                     setPriceRange("CUSTOM");
                     setPage(1);
                     showToast(

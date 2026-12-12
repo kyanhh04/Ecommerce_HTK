@@ -20,7 +20,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AccountSidebar } from "./account-sidebar";
-import { getStoredSession } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+} from "@/features/user/auth-client";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
 import { toast as globalToast } from "@/lib/toast";
 import {
@@ -68,8 +72,10 @@ export function AccountVouchersView() {
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
-    const token = getStoredSession()?.tokens?.accessToken;
-    setIsLoggedIn(Boolean(token));
+    const session = getStoredSession();
+    const isAuthenticated = hasAuthSession(session);
+    const token = getSessionAccessToken(session);
+    setIsLoggedIn(isAuthenticated);
     try {
       const [pubPage, walletPage] = await Promise.all([
         listPublicPlatformVouchers(1, 50, token).catch(() => ({
@@ -78,7 +84,7 @@ export function AccountVouchersView() {
           page: 1,
           pageSize: 50,
         })),
-        token
+        isAuthenticated
           ? getMyVoucherWallet({ page: 1, pageSize: 100 }, token).catch(() => ({
             items: [],
             total: 0,
@@ -109,8 +115,8 @@ export function AccountVouchersView() {
       showToast(tx("Vui lòng nhập mã voucher.", "Please enter a voucher code."));
       return;
     }
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) {
       showToast(
         tx(
           "Vui lòng đăng nhập để lưu mã voucher.",
@@ -123,7 +129,7 @@ export function AccountVouchersView() {
 
     setSavingCode(true);
     try {
-      const saved = await saveVoucherByCode(trimmed, token);
+      const saved = await saveVoucherByCode(trimmed, getSessionAccessToken(session));
       setInputCode("");
       showToast(
         tx(
@@ -147,14 +153,15 @@ export function AccountVouchersView() {
   };
 
   const handleClaim = async (voucher: VoucherRecord) => {
-    const token = getStoredSession()?.tokens?.accessToken;
-    if (!token) {
+    const session = getStoredSession();
+    if (!hasAuthSession(session)) {
       showToast(
         tx("Vui lòng đăng nhập để nhận voucher.", "Please sign in to claim vouchers."),
       );
       router.push("/login?redirect=/vouchers");
       return;
     }
+    const token = getSessionAccessToken(session);
     if (voucher.claimedByMe) {
       navigator.clipboard?.writeText(voucher.code).catch(() => { });
       showToast(

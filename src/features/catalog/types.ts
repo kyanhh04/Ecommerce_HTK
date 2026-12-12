@@ -27,6 +27,28 @@ export interface Banner {
   updatedAt?: string;
 }
 
+export type PublicProductSort =
+  | "NEWEST"
+  | "POPULAR"
+  | "BEST_SELLER"
+  | "PRICE_ASC"
+  | "PRICE_DESC";
+
+export interface CatalogProductQueryParams {
+  q?: string;
+  categoryId?: string;
+  shopId?: string;
+  sort?: PublicProductSort;
+  minPriceVnd?: number;
+  maxPriceVnd?: number;
+  minRating?: number;
+  trustedOnly?: boolean;
+  shippingFrom?: string;
+  discountedOnly?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
 export interface ProductSummary {
   productId: string;
   shopId: string;

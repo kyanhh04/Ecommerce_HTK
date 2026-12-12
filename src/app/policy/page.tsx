@@ -26,13 +26,28 @@ import {
 import { useI18n } from "@/lib/i18n/client";
 import "@/styles/seller-register.css";
 
+const POLICY_TAB_LABELS: Array<{ key: SellerPolicyKey; vi: string; en: string }> = [
+  { key: "operating-rules", vi: "Quy chế hoạt động", en: "Operating Rules" },
+  { key: "packaging-standards", vi: "Đóng gói & kiểm hàng", en: "Packaging" },
+  { key: "cod-support", vi: "Hỗ trợ COD", en: "COD Support" },
+  { key: "review-policy", vi: "Kiểm duyệt & đánh giá", en: "Moderation" },
+  { key: "terms-of-service", vi: "Điều khoản dịch vụ", en: "Terms" },
+  { key: "privacy-policy", vi: "Quyền riêng tư", en: "Privacy" },
+  { key: "about-us", vi: "Về HTK", en: "About Us" },
+  { key: "contact-support", vi: "Liên hệ hỗ trợ", en: "Support" },
+];
+
+function resolvePolicyKey(raw: string | null): SellerPolicyKey {
+  if (raw && raw in SELLER_POLICY_DOCUMENTS) {
+    return raw as SellerPolicyKey;
+  }
+  return "operating-rules";
+}
+
 function PolicyPageContent() {
   const { locale, tx } = useI18n();
   const searchParams = useSearchParams();
-  const initialDoc: SellerPolicyKey =
-    searchParams.get("doc") === "packaging-standards"
-      ? "packaging-standards"
-      : "operating-rules";
+  const initialDoc = resolvePolicyKey(searchParams.get("doc"));
   const [activeDoc, setActiveDoc] = useState<SellerPolicyKey>(initialDoc);
 
   const doc = SELLER_POLICY_DOCUMENTS[activeDoc];
@@ -50,31 +65,27 @@ function PolicyPageContent() {
             gap: 12,
           }}
         >
-          <Link className="seller-reg-btn-cancel" href="/seller/register">
-            {tx("← Quay lại đăng ký gian hàng", "← Back to shop registration")}
-          </Link>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link className="seller-reg-btn-cancel" href="/">
+              {tx("← Trang chủ", "← Home")}
+            </Link>
+            <Link className="seller-reg-btn-cancel" href="/seller/register">
+              {tx("Đăng ký gian hàng", "Shop registration")}
+            </Link>
+          </div>
           <div className="seller-policy-tabs" role="tablist">
-            <button
-              aria-selected={activeDoc === "operating-rules"}
-              className={`seller-policy-tab ${activeDoc === "operating-rules" ? "is-active" : ""}`}
-              onClick={() => setActiveDoc("operating-rules")}
-              role="tab"
-              type="button"
-            >
-              {tx("Quy chế hoạt động sàn", "Marketplace Operating Rules")}
-            </button>
-            <button
-              aria-selected={activeDoc === "packaging-standards"}
-              className={`seller-policy-tab ${activeDoc === "packaging-standards" ? "is-active" : ""}`}
-              onClick={() => setActiveDoc("packaging-standards")}
-              role="tab"
-              type="button"
-            >
-              {tx(
-                "Tiêu chuẩn đóng gói kiểm hàng",
-                "Packaging & Inspection Standards",
-              )}
-            </button>
+            {POLICY_TAB_LABELS.map((tab) => (
+              <button
+                aria-selected={activeDoc === tab.key}
+                className={`seller-policy-tab ${activeDoc === tab.key ? "is-active" : ""}`}
+                key={tab.key}
+                onClick={() => setActiveDoc(tab.key)}
+                role="tab"
+                type="button"
+              >
+                {tab[lang]}
+              </button>
+            ))}
           </div>
         </div>
 

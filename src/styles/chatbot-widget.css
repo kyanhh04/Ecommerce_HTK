@@ -219,7 +219,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: #ecf7f5;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   font-weight: 600;
 }
 

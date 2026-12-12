@@ -37,7 +37,7 @@
   position: fixed;
   bottom: 24px;
   right: 24px;
-  background: #0d6e63;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   padding: 10px 18px;
   border-radius: 10px;
@@ -66,7 +66,7 @@
 }
 
 .sf-breadcrumb a:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   text-decoration: underline;
 }
 
@@ -146,7 +146,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #0d9488;
+  background: var(--brand, #0f766e);
 }
 
 .sf-report-btn {
@@ -190,7 +190,7 @@
   height: 84px;
   border-radius: 50%;
   border: 3px solid #ffffff;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   overflow: hidden;
   flex-shrink: 0;
@@ -242,8 +242,8 @@
   height: 40px;
   padding: 0 16px;
   border-radius: 10px;
-  border: 1px solid #0d9488;
-  background: #0f766e;
+  border: 1px solid var(--brand, #0f766e);
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 13px;
   font-weight: 700;
@@ -255,7 +255,7 @@
 }
 
 .sf-follow-btn:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 .sf-follow-btn.is-following {
@@ -314,7 +314,7 @@
   height: 34px;
   border-radius: 9px;
   background: #f0fdfa;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -402,7 +402,7 @@
   border-radius: 10px;
   background: #f0fdfa;
   border: 1px dashed #99f6e4;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -412,7 +412,7 @@
 .sf-voucher-badge.is-shipping {
   background: #fff7ed;
   border-color: #fed7aa;
-  color: #c2410c;
+  color: var(--buy, #c2410c);
 }
 
 .sf-voucher-headline {
@@ -439,7 +439,7 @@
 
 .sf-voucher-code-pill.is-shipping {
   background: #ffedd5;
-  color: #9a3412;
+  color: var(--buy-hover, #9a3412);
 }
 
 .sf-voucher-desc {
@@ -453,7 +453,7 @@
   padding: 0 14px;
   border-radius: 8px;
   border: none;
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   font-size: 12px;
   font-weight: 700;
@@ -462,7 +462,7 @@
 }
 
 .sf-voucher-save-btn:hover {
-  background: #115e59;
+  background: var(--brand-hover, #115e59);
 }
 
 .sf-voucher-save-btn.is-saved {
@@ -508,7 +508,7 @@
 
 .sf-cat-tab.is-active {
   background: #e6f7f2;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .sf-inshop-search {
@@ -567,8 +567,8 @@
 }
 
 .sf-sort-pill.is-active {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -684,7 +684,7 @@
 }
 
 .sf-prod-title:hover {
-  color: #0f766e;
+  color: var(--brand, #0f766e);
 }
 
 .sf-prod-meta {
@@ -723,7 +723,7 @@
   border-radius: 9px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -732,8 +732,8 @@
 }
 
 .sf-add-cart-btn:hover {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -760,8 +760,8 @@
 }
 
 .sf-page-btn.is-active {
-  background: #0f766e;
-  border-color: #0f766e;
+  background: var(--brand, #0f766e);
+  border-color: var(--brand, #0f766e);
   color: #ffffff;
 }
 
@@ -828,7 +828,7 @@
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  color: #0f766e;
+  color: var(--brand, #0f766e);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -928,7 +928,7 @@
 }
 
 .sf-chat-head {
-  background: #0f766e;
+  background: var(--brand, #0f766e);
   color: #ffffff;
   padding: 12px 16px;
   display: flex;

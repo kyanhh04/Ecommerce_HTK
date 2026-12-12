@@ -23,7 +23,7 @@ import { GatewayError } from "@/lib/api/client";
 import { useI18n } from "@/lib/i18n/client";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
-import { getStoredSession } from "@/features/user/auth-client";
+import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import {
   advanceSimulatorShipment,
   getBuyerShipmentEvents,
@@ -72,7 +72,7 @@ export function CarrierSimulatorView() {
       return;
     }
     const session = getStoredSession();
-    if (!session?.tokens?.accessToken) {
+    if (!hasAuthSession(session)) {
       setIsUnauthenticated(true);
       setLoadingList(false);
       return;

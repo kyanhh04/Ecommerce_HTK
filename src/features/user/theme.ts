@@ -60,6 +60,24 @@ export interface ThemeContrastViolation {
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
+/**
+ * Validates and normalizes theme colors against `#RRGGBB`, falling back to
+ * `DEFAULT_THEME_COLORS` for any missing or potentially unsafe CSS values.
+ */
+export function sanitizeThemeColors(
+  colors: Partial<ThemeColors> = DEFAULT_THEME_COLORS,
+): ThemeColors {
+  const sanitized = { ...DEFAULT_THEME_COLORS };
+  const keys = Object.keys(DEFAULT_THEME_COLORS) as Array<keyof ThemeColors>;
+  for (const key of keys) {
+    const candidate = typeof colors?.[key] === "string" ? colors[key].trim() : "";
+    if (HEX_COLOR_RE.test(candidate)) {
+      sanitized[key] = candidate;
+    }
+  }
+  return sanitized;
+}
+
 function relativeLuminance(hex: string): number {
   const linear = [1, 3, 5].map((offset) => {
     const component = parseInt(hex.slice(offset, offset + 2), 16) / 255;
@@ -104,7 +122,7 @@ export function getThemeContrastViolations(
 export function themeToCssVariables(
   colors: Partial<ThemeColors> = DEFAULT_THEME_COLORS,
 ): Record<string, string> {
-  const merged = { ...DEFAULT_THEME_COLORS, ...colors };
+  const merged = sanitizeThemeColors(colors);
   return {
     "--brand": merged.brandPrimary,
     "--brand-hover": merged.brandPrimaryHover,
@@ -216,7 +234,7 @@ export async function getPublicTheme(options: {
       return {
         theme: {
           version: data.version ?? 1,
-          colors: { ...DEFAULT_THEME_COLORS, ...data.colors },
+          colors: sanitizeThemeColors(data.colors),
         },
         eTag,
       };

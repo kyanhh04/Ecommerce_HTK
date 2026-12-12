@@ -20,13 +20,17 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
-import { getStoredSession, logoutUser } from "@/features/user/auth-client";
+import {
+  getSessionAccessToken,
+  getStoredSession,
+  hasAuthSession,
+  logoutUser,
+} from "@/features/user/auth-client";
 import { GatewayError, gatewayRequest } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
 import {
   translateCategoryName,
   useI18n,
-  type SupportedLocale,
 } from "@/lib/i18n/client";
 import { formatVND } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
@@ -36,7 +40,6 @@ import {
   getShopLoyalty,
   getShopLoyaltyReport,
   listShopDisputes,
-  respondShopDispute,
 } from "@/features/order/data";
 import type {
   OrderDisputeSummary,
@@ -49,7 +52,6 @@ import {
   CategoryItem,
   createProduct,
   createProductSku,
-  createShopCategoryRequest,
   getCategories,
   getMyShop,
   getSellerInventory,
@@ -87,247 +89,32 @@ import {
   type ShipmentView,
   type ShippingLabelResult,
 } from "@/features/shipping/shipping-client";
+import {
+  FALLBACK_PRODUCT_IMAGE,
+  formatDateTimeLocale,
+  formatShortOrderId,
+  getOrderStatusMeta,
+  MonoIcon,
+  type I18nBundleResponse,
+  type SellerTab,
+  type SellerUserProfile,
+  type VariantDraft,
+  type VariantOptionDraft,
+} from "./seller-dashboard-helpers";
+import { SellerFinanceTab } from "./seller-finance-tab";
+import { SellerReviewsTab } from "./seller-reviews-tab";
+import { SellerComplaintsTab } from "./seller-complaints-tab";
+import {
+  SellerCategoryRequestModal,
+  SellerParcelProfileModal,
+  SellerShippingLabelModal,
+} from "./seller-dashboard-modals";
 import "@/styles/seller.css";
 
-interface SellerUserProfile {
-  fullName?: string | null;
-  avatarUrl?: string | null;
-  phone?: string | null;
-  email?: string | null;
-}
-
-interface I18nBundleResponse {
-  messages?: Record<string, string>;
-}
-
-export type SellerTab =
-  | "overview"
-  | "orders"
-  | "products"
-  | "product-add"
-  | "inventory"
-  | "vouchers"
-  | "finance"
-  | "reviews"
-  | "complaints"
-  | "messages"
-  | "settings";
+export type { SellerTab };
 
 interface SellerDashboardViewProps {
   initialTab?: SellerTab;
-}
-
-type MonoIconName =
-  | "home"
-  | "user"
-  | "phone"
-  | "pin"
-  | "truck"
-  | "clock"
-  | "lock"
-  | "printer"
-  | "message"
-  | "search"
-  | "eye"
-  | "bank"
-  | "wallet"
-  | "card";
-
-const MONO_ICON_PATHS: Record<MonoIconName, React.ReactNode> = {
-  home: (
-    <>
-      <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
-      <path d="M9 21V12h6v9" />
-    </>
-  ),
-  user: (
-    <>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 20a8 8 0 0 1 16 0" />
-    </>
-  ),
-  phone: (
-    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z" />
-  ),
-  pin: (
-    <>
-      <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
-      <circle cx="12" cy="10" r="3" />
-    </>
-  ),
-  truck: (
-    <>
-      <rect height="11" rx="1" width="13" x="1" y="4" />
-      <path d="M14 8h4l3 3v4h-7V8z" />
-      <circle cx="5.5" cy="17.5" r="2.5" />
-      <circle cx="17.5" cy="17.5" r="2.5" />
-    </>
-  ),
-  clock: (
-    <>
-      <circle cx="12" cy="12" r="9" />
-      <polyline points="12 7 12 12 15.5 14" />
-    </>
-  ),
-  lock: (
-    <>
-      <rect height="10" rx="2" width="16" x="4" y="11" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </>
-  ),
-  printer: (
-    <>
-      <polyline points="6 9 6 2 18 2 18 9" />
-      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
-      <rect height="6" width="12" x="6" y="14" />
-    </>
-  ),
-  message: (
-    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-  ),
-  search: (
-    <>
-      <circle cx="11" cy="11" r="7" />
-      <line x1="21" x2="16.65" y1="21" y2="16.65" />
-    </>
-  ),
-  eye: (
-    <>
-      <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
-  bank: (
-    <>
-      <polygon points="12 2 2 7 22 7 12 2" />
-      <line x1="4" x2="20" y1="21" y2="21" />
-      <line x1="6" x2="6" y1="10" y2="18" />
-      <line x1="10" x2="10" y1="10" y2="18" />
-      <line x1="14" x2="14" y1="10" y2="18" />
-      <line x1="18" x2="18" y1="10" y2="18" />
-    </>
-  ),
-  wallet: (
-    <>
-      <rect height="14" rx="2" width="18" x="3" y="5" />
-      <path d="M3 10h18" />
-      <circle cx="16" cy="14.5" r="1" />
-    </>
-  ),
-  card: (
-    <>
-      <rect height="14" rx="2" width="20" x="2" y="5" />
-      <line x1="2" x2="22" y1="10" y2="10" />
-    </>
-  ),
-};
-
-function MonoIcon({ name, size = 15 }: { name: MonoIconName; size?: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      fill="none"
-      height={size}
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.8"
-      style={{ flexShrink: 0 }}
-      viewBox="0 0 24 24"
-      width={size}
-    >
-      {MONO_ICON_PATHS[name]}
-    </svg>
-  );
-}
-
-interface VariantOptionDraft {
-  id: string;
-  name: string;
-  rawValues: string;
-}
-
-interface VariantDraft {
-  id: string;
-  name: string;
-  price: string;
-  stock: string;
-  imageUrl?: string;
-  attributes?: Record<string, string>;
-}
-
-const FALLBACK_PRODUCT_IMAGE =
-  "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=600&auto=format&fit=crop&q=80";
-
-function formatShortOrderId(shopOrderId: string): string {
-  const clean = shopOrderId.trim().toUpperCase();
-  if (clean.length <= 10) return `#${clean}`;
-  return `#${clean.slice(0, 4)}-${clean.slice(-4)}`;
-}
-
-function formatDateTimeLocale(
-  iso?: string,
-  locale: SupportedLocale = "vi",
-): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(locale === "en" ? "en-US" : "vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
-
-function getOrderStatusMeta(
-  status: SellerOrder["status"],
-  locale: SupportedLocale = "vi",
-): {
-  label: string;
-  badgeClass: string;
-} {
-  const isEn = locale === "en";
-  switch (status) {
-    case "PENDING":
-      return {
-        label: isEn ? "Pending confirmation" : "Chờ xác nhận",
-        badgeClass: "is-orange",
-      };
-    case "CONFIRMED":
-      return {
-        label: isEn ? "Confirmed" : "Đã xác nhận",
-        badgeClass: "is-blue",
-      };
-    case "PACKING":
-      return {
-        label: isEn ? "Packing" : "Đang đóng gói",
-        badgeClass: "is-blue",
-      };
-    case "SHIPPING":
-      return {
-        label: isEn ? "Shipping" : "Đang giao hàng",
-        badgeClass: "is-mint",
-      };
-    case "DELIVERED":
-      return {
-        label: isEn ? "Delivered" : "Đã giao thành công",
-        badgeClass: "is-mint",
-      };
-    case "CANCELLED":
-      return {
-        label: isEn ? "Cancelled" : "Đã hủy",
-        badgeClass: "is-red",
-      };
-    case "EXPIRED":
-      return {
-        label: isEn ? "Expired" : "Hết hạn",
-        badgeClass: "is-gray",
-      };
-    default:
-      return { label: status, badgeClass: "is-gray" };
-  }
 }
 
 export function SellerDashboardView({
@@ -468,10 +255,10 @@ export function SellerDashboardView({
   useEffect(() => {
     let active = true;
     const session = getStoredSession();
-    const token = session?.tokens?.accessToken;
+    const token = getSessionAccessToken(session);
 
     const loadShopAndUser = async () => {
-      if (!token) {
+      if (!hasAuthSession(session)) {
         if (active) setShopAuthState("UNAUTHENTICATED");
         return;
       }
@@ -492,12 +279,12 @@ export function SellerDashboardView({
         let me: SellerUserProfile | null = null;
         try {
           me = await gatewayRequest<SellerUserProfile>("/v1/users/me", {
-            accessToken: token,
+            ...(token ? { accessToken: token } : {}),
           });
         } catch (err) {
           if (err instanceof GatewayError && err.status === 404) {
             me = await gatewayRequest<SellerUserProfile>("/v1/me", {
-              accessToken: token,
+              ...(token ? { accessToken: token } : {}),
             });
           } else {
             throw err;
@@ -5781,491 +5568,52 @@ export function SellerDashboardView({
               </main>
             )}
 
-            {/* ================================================================
-                SCREEN 6: TÀI CHÍNH & VÍ SHOP (DERIVED FROM REAL ORDERS)
-                ================================================================ */}
             {activeTab === "finance" && (
-              <main className="sc-page">
-                <div className="sc-page-header">
-                  <div>
-                    <h1 className="sc-h1">{tx("Tài chính & Đối soát đơn hàng", "Finance & Settlement")}</h1>
-                    <p className="sc-subtitle">
-                      {tx(
-                        `Tổng hợp doanh thu thực tế từ các đơn hàng của ${shopName}`,
-                        `Real revenue summary across all orders for ${shopName}`,
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="sc-kpi-grid-3">
-                  <div className="sc-kpi-box">
-                    <div className="sc-kpi-head">
-                      <span className="sc-kpi-title">{tx("Số dư khả dụng (Đã giao)", "Available balance (Delivered)")}</span>
-                      <div className="sc-kpi-icon">
-                        <MonoIcon name="card" size={16} />
-                      </div>
-                    </div>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {formatVND(availableWalletBalanceVnd)}
-                    </div>
-                    <div
-                      className="sc-kpi-foot"
-                      style={{ display: "flex", alignItems: "center", gap: 5 }}
-                    >
-                      <MonoIcon name="lock" size={13} />
-                      <span>
-                        {tx(
-                          `Đã trừ 4% phí nền tảng từ ${deliveredOrders.length} đơn đã giao`,
-                          `Net after 4% platform fee across ${deliveredOrders.length} delivered orders`,
-                        )}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="sc-kpi-box">
-                    <div className="sc-kpi-head">
-                      <span className="sc-kpi-title">{tx("Đang chờ đối soát", "Pending settlement")}</span>
-                    </div>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {formatVND(pendingCodSettlementVnd)}
-                    </div>
-                    <div
-                      className="sc-kpi-foot"
-                      style={{ display: "flex", alignItems: "center", gap: 5 }}
-                    >
-                      <MonoIcon name="clock" size={13} />
-                      <span>{tx("Các đơn đang đóng gói và đang giao", "Orders currently packing or in transit")}</span>
-                    </div>
-                  </div>
-
-                  <div className="sc-kpi-box">
-                    <div className="sc-kpi-head">
-                      <span className="sc-kpi-title">{tx("Tổng giá trị đơn hợp lệ (GMV)", "Gross Merchandise Value (GMV)")}</span>
-                    </div>
-                    <div
-                      className="sc-kpi-value"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {formatVND(totalRevenueVnd)}
-                    </div>
-                    <div className="sc-kpi-foot">
-                      {tx(
-                        `Tổng cộng ${validOrders.length} đơn hàng không hủy`,
-                        `Total of ${validOrders.length} active/completed orders`,
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="sc-filter-row">
-                  <div className="sc-filter-pills">
-                    <button
-                      className={`sc-filter-pill ${financeFilter === "ALL" ? "is-active" : ""}`}
-                      onClick={() => setFinanceFilter("ALL")}
-                      type="button"
-                    >
-                      {tx("Tất cả bút toán", "All entries")}
-                    </button>
-                    <button
-                      className={`sc-filter-pill ${financeFilter === "COD_IN" ? "is-active" : ""}`}
-                      onClick={() => setFinanceFilter("COD_IN")}
-                      type="button"
-                    >
-                      {tx("Tiền hàng thực nhận", "Order payouts")}
-                    </button>
-                    <button
-                      className={`sc-filter-pill ${financeFilter === "FEE" ? "is-active" : ""}`}
-                      onClick={() => setFinanceFilter("FEE")}
-                      type="button"
-                    >
-                      {tx("Phí dịch vụ nền tảng", "Platform service fees")}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sc-table-card">
-                  <div className="sc-table-wrap">
-                    <table className="sc-table">
-                      <thead>
-                        <tr>
-                          <th>{tx("Mã bút toán", "Entry ID")}</th>
-                          <th>{tx("Thời gian", "Time")}</th>
-                          <th>{tx("Loại biến động", "Type")}</th>
-                          <th>{tx("Đơn hàng", "Order")}</th>
-                          <th>{tx("Nguồn / Đối tác", "Source / Counterparty")}</th>
-                          <th>{tx("Số tiền", "Amount")}</th>
-                          <th>{tx("Trạng thái", "Status")}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {financeTransactions.map((entry) => (
-                          <tr key={entry.id}>
-                            <td style={{ fontWeight: 700 }}>{entry.id}</td>
-                            <td style={{ color: "#71717a", fontSize: 13 }}>{entry.time}</td>
-                            <td style={{ fontWeight: 600 }}>{entry.typeLabel}</td>
-                            <td>{entry.orderId}</td>
-                            <td>{entry.source}</td>
-                            <td
-                              style={{
-                                fontWeight: 700,
-                                fontVariantNumeric: "tabular-nums",
-                                color: entry.amountClass === "red" ? "#e5482d" : "#18181b",
-                              }}
-                            >
-                              {entry.amount}
-                            </td>
-                            <td>
-                              <span className="sc-pill-badge is-gray">
-                                {entry.statusLabel}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {shopRecord && (shopLoyalty || shopLoyaltyReport) && (
-                  <section
-                    className="sc-card"
-                    style={{ marginTop: 20, padding: 18, display: "flex", flexDirection: "column", gap: 14 }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        flexWrap: "wrap",
-                        gap: 12,
-                      }}
-                    >
-                      <div>
-                        <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0, color: "#18181b" }}>
-                          {tx("Đối soát điểm tích lũy", "Loyalty points settlement")}
-                        </h2>
-                        <p style={{ margin: "2px 0 0", fontSize: 13, color: "#71717a" }}>
-                          {tx(
-                            "Tỷ lệ đồng tài trợ khi khách dùng điểm do quản trị viên sàn quy định thống nhất trên toàn hệ thống.",
-                            "Co-sponsorship split for buyer point redemptions is configured centrally by platform admins.",
-                          )}
-                        </p>
-                      </div>
-
-                      {shopLoyalty && (
-                        <div
-                          style={{
-                            padding: "8px 12px",
-                            borderRadius: 4,
-                            border: "1px solid #e4e4e7",
-                            background: "#f6f6f7",
-                            fontSize: 13,
-                            color: "#18181b",
-                            fontVariantNumeric: "tabular-nums",
-                          }}
-                        >
-                          {tx("Sàn chịu:", "Platform:")}{" "}
-                          <strong>{shopLoyalty.platformSharePct}%</strong>
-                          {" · "}
-                          {tx("Shop chịu:", "Shop:")}{" "}
-                          <strong>{shopLoyalty.shopSharePct}%</strong>
-                        </div>
-                      )}
-                    </div>
-
-                    {shopLoyaltyReport && (
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                          gap: 12,
-                          paddingTop: 12,
-                          borderTop: "1px solid #e4e4e7",
-                          fontSize: 13,
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        <div>
-                          <div style={{ color: "#71717a" }}>{tx("Đơn có dùng điểm", "Orders with points")}</div>
-                          <strong style={{ fontSize: 16, color: "#18181b" }}>
-                            {shopLoyaltyReport.totalOrdersWithPoints}
-                          </strong>
-                        </div>
-                        <div>
-                          <div style={{ color: "#71717a" }}>{tx("Doanh thu từ đơn dùng điểm", "Revenue from point orders")}</div>
-                          <strong style={{ fontSize: 16, color: "#18181b" }}>
-                            {formatVND(shopLoyaltyReport.totalRevenueVnd)}
-                          </strong>
-                        </div>
-                        <div>
-                          <div style={{ color: "#71717a" }}>{tx("Sàn tài trợ lại cho Shop", "Platform subsidized")}</div>
-                          <strong style={{ fontSize: 16, color: "#18181b" }}>
-                            {formatVND(shopLoyaltyReport.totalPlatformShareVnd)}
-                          </strong>
-                        </div>
-                        <div>
-                          <div style={{ color: "#71717a" }}>{tx("Chi phí đồng tài trợ Shop chịu", "Shop co-sponsored")}</div>
-                          <strong style={{ fontSize: 16, color: "#e5482d" }}>
-                            {formatVND(shopLoyaltyReport.totalShopShareVnd)}
-                          </strong>
-                        </div>
-                      </div>
-                    )}
-                  </section>
-                )}
-              </main>
+              <SellerFinanceTab
+                availableWalletBalanceVnd={availableWalletBalanceVnd}
+                deliveredOrdersCount={deliveredOrders.length}
+                financeFilter={financeFilter}
+                financeTransactions={financeTransactions}
+                onChangeFilter={setFinanceFilter}
+                pendingCodSettlementVnd={pendingCodSettlementVnd}
+                shopLoyalty={shopLoyalty}
+                shopLoyaltyReport={shopLoyaltyReport}
+                shopName={shopName}
+                shopRecord={shopRecord}
+                totalRevenueVnd={totalRevenueVnd}
+                tx={tx}
+                validOrdersCount={validOrders.length}
+              />
             )}
 
-            {/* ================================================================
-                SCREEN 7: ĐÁNH GIÁ SẢN PHẨM (SHOP RATING FROM API)
-                ================================================================ */}
             {activeTab === "reviews" && (
-              <main className="sc-page">
-                <div className="sc-page-header">
-                  <div>
-                    <div className="sc-title-row">
-                      <h1 className="sc-h1">{tx("Đánh giá gian hàng", "Shop reviews")}</h1>
-                      <span style={{ fontSize: 13.5, color: "#71717a" }}>
-                        {shopRecord?.ratingCount ?? deliveredOrders.length}{" "}
-                        {tx("lượt đánh giá", "reviews")}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="sc-kpi-grid-3">
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">
-                      {tx("Điểm đánh giá trung bình", "Average shop rating")}
-                    </span>
-                    <div
-                      style={{
-                        fontSize: 28,
-                        fontWeight: 700,
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {Number(shopRecord?.ratingAvg || 4.9).toFixed(1)}/5
-                    </div>
-                    <div className="sc-kpi-foot">
-                      <span>{tx("Tổng hợp từ đơn hàng đã giao thành công", "Aggregated from delivered orders")}</span>
-                    </div>
-                  </div>
-
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">{tx("Đơn hàng hoàn tất", "Completed orders")}</span>
-                    <div
-                      style={{
-                        fontSize: 28,
-                        fontWeight: 700,
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {deliveredOrders.length} {tx("đơn", "orders")}
-                    </div>
-                    <div className="sc-kpi-foot">
-                      <span>{tx("Đủ điều kiện ghi nhận đánh giá từ người mua", "Eligible for buyer review")}</span>
-                    </div>
-                  </div>
-
-                  <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">{tx("Người theo dõi gian hàng", "Shop followers")}</span>
-                    <div
-                      style={{
-                        fontSize: 28,
-                        fontWeight: 700,
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {shopRecord?.followerCount ?? 0}
-                    </div>
-                    <div className="sc-kpi-foot">
-                      <span>{tx(`Khách hàng quan tâm gian hàng ${shopName}`, `Customers following ${shopName}`)}</span>
-                    </div>
-                  </div>
-                </div>
-              </main>
+              <SellerReviewsTab
+                deliveredOrdersCount={deliveredOrders.length}
+                shopName={shopName}
+                shopRecord={shopRecord}
+                tx={tx}
+              />
             )}
 
             {activeTab === "complaints" && shopRecord && (
-              <main className="sc-page">
-                <div className="sc-page-header">
-                  <div>
-                    <h1 className="sc-h1">
-                      {tx("Khiếu nại & Yêu cầu hoàn tiền", "Return & Refund Disputes")}
-                    </h1>
-                    <p className="sc-subtitle">
-                      {tx(
-                        "Shop có 48 giờ để đồng ý hoàn tiền hoặc từ chối (chuyển Admin phân xử).",
-                        "You have 48h to agree to refund or reject (escalating to Admin arbitration).",
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {disputes.length === 0 ? (
-                  <div className="sc-card" style={{ padding: 24, color: "#71717a" }}>
-                    {tx("Chưa có khiếu nại nào từ khách hàng.", "No buyer disputes yet.")}
-                  </div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                    {disputes.map((d) => (
-                      <section
-                        className="sc-card"
-                        key={d.id}
-                        style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                            gap: 8,
-                          }}
-                        >
-                          <strong style={{ fontSize: 14.5 }}>
-                            {tx("Đơn", "Order")} #{d.shopOrderId.slice(0, 8)} ·{" "}
-                            <span style={{ color: "#e5482d", fontVariantNumeric: "tabular-nums" }}>
-                              {formatVND(d.order?.shopTotalVnd ?? 0)}
-                            </span>
-                          </strong>
-                          <span
-                            style={{
-                              padding: "2px 10px",
-                              borderRadius: 999,
-                              background: "#f6f6f7",
-                              border: "1px solid #e4e4e7",
-                              fontSize: 12,
-                              fontWeight: 600,
-                            }}
-                          >
-                            {d.status}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 13.5 }}>
-                          <strong>{tx("Lý do:", "Reason:")}</strong> {d.reason}
-                        </div>
-                        <div style={{ fontSize: 13.5, color: "#3f3f46" }}>
-                          {d.description}
-                        </div>
-                        {d.evidenceUrls?.length > 0 && (
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            {d.evidenceUrls.map((url, idx) => (
-                              <a
-                                href={url}
-                                key={`${url}-${idx}`}
-                                rel="noreferrer"
-                                style={{
-                                  fontSize: 12.5,
-                                  color: "#18181b",
-                                  border: "1px solid #e4e4e7",
-                                  borderRadius: 4,
-                                  padding: "3px 8px",
-                                  textDecoration: "none",
-                                }}
-                                target="_blank"
-                              >
-                                {tx(`Bằng chứng ${idx + 1}`, `Evidence ${idx + 1}`)}
-                              </a>
-                            ))}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 12.5, color: "#71717a" }}>
-                          {tx("Hạn phản hồi 48h:", "48h Deadline:")}{" "}
-                          {new Date(d.sellerDeadlineAt).toLocaleString(locale === "en" ? "en-US" : "vi-VN")}
-                        </div>
-
-                        {d.status === "OPEN" ? (
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                            <input
-                              className="sc-input"
-                              onChange={(e) =>
-                                setDisputeNoteById((prev) => ({
-                                  ...prev,
-                                  [d.id]: e.target.value,
-                                }))
-                              }
-                              placeholder={tx("Nhập ghi chú phản hồi cho khách & Admin...", "Enter response note...")}
-                              style={{ flex: 1, minWidth: 220 }}
-                              type="text"
-                              value={disputeNoteById[d.id] ?? ""}
-                            />
-                            <button
-                              className="sc-btn-primary"
-                              disabled={respondingDisputeId === d.id}
-                              onClick={async () => {
-                                setRespondingDisputeId(d.id);
-                                try {
-                                  const updated = await respondShopDispute(shopRecord.id, d.id, {
-                                    decision: "AGREE",
-                                    note: disputeNoteById[d.id]?.trim() || undefined,
-                                  });
-                                  setDisputes((prev) =>
-                                    prev.map((x) => (x.id === d.id ? { ...x, ...updated } : x)),
-                                  );
-                                  showToast(tx("Đã đồng ý hoàn tiền cho khách.", "Refund approved."));
-                                } catch (err) {
-                                  showToast(
-                                    err instanceof Error
-                                      ? err.message
-                                      : tx("Không thể phản hồi khiếu nại.", "Failed to respond."),
-                                  );
-                                } finally {
-                                  setRespondingDisputeId(null);
-                                }
-                              }}
-                              type="button"
-                            >
-                              {tx("Đồng ý hoàn tiền", "Agree Refund")}
-                            </button>
-                            <button
-                              className="sc-btn-outline"
-                              disabled={respondingDisputeId === d.id}
-                              onClick={async () => {
-                                setRespondingDisputeId(d.id);
-                                try {
-                                  const updated = await respondShopDispute(shopRecord.id, d.id, {
-                                    decision: "REJECT",
-                                    note: disputeNoteById[d.id]?.trim() || undefined,
-                                  });
-                                  setDisputes((prev) =>
-                                    prev.map((x) => (x.id === d.id ? { ...x, ...updated } : x)),
-                                  );
-                                  showToast(tx("Đã từ chối và chuyển Admin phân xử.", "Rejected; escalated to Admin."));
-                                } catch (err) {
-                                  showToast(
-                                    err instanceof Error
-                                      ? err.message
-                                      : tx("Không thể phản hồi khiếu nại.", "Failed to respond."),
-                                  );
-                                } finally {
-                                  setRespondingDisputeId(null);
-                                }
-                              }}
-                              type="button"
-                            >
-                              {tx("Từ chối (chuyển Admin)", "Reject (Escalate)")}
-                            </button>
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 13, color: "#71717a" }}>
-                            {d.sellerNote ? `${tx("Shop ghi chú:", "Shop note:")} ${d.sellerNote}` : ""}
-                            {d.adminNote ? ` · ${tx("Admin:", "Admin:")} ${d.adminNote}` : ""}
-                          </div>
-                        )}
-                      </section>
-                    ))}
-                  </div>
-                )}
-              </main>
+              <SellerComplaintsTab
+                disputeNoteById={disputeNoteById}
+                disputes={disputes}
+                locale={locale}
+                onChangeNote={(disputeId, note) =>
+                  setDisputeNoteById((prev) => ({ ...prev, [disputeId]: note }))
+                }
+                onDisputeUpdated={(disputeId, updated) =>
+                  setDisputes((prev) =>
+                    prev.map((x) => (x.id === disputeId ? { ...x, ...updated } : x)),
+                  )
+                }
+                onSetRespondingId={setRespondingDisputeId}
+                respondingDisputeId={respondingDisputeId}
+                shopId={shopRecord.id}
+                showToast={showToast}
+                tx={tx}
+              />
             )}
 
             {activeTab === "messages" && shopRecord && (
@@ -7015,487 +6363,47 @@ export function SellerDashboardView({
         )}
       </div>
 
-      {/* Shipping Label Print Modal */}
-      {labelPreview && (
-        <div
-          aria-modal="true"
-          onClick={() => setLabelPreview(null)}
-          role="dialog"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.55)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: 460,
-              background: "#ffffff",
-              borderRadius: 12,
-              padding: 20,
-              border: "2px dashed #0f766e",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 16 }}>
-                {tx("PHIẾU GỬI HÀNG", "SHIPPING LABEL")} ·{" "}
-                {getProviderDisplayName(labelPreview.label.provider, locale)}
-              </strong>
-              <button
-                onClick={() => setLabelPreview(null)}
-                style={{
-                  border: "1px solid #cbd5e1",
-                  background: "#fff",
-                  borderRadius: 6,
-                  padding: "2px 8px",
-                  cursor: "pointer",
-                }}
-                type="button"
-              >
-                ×
-              </button>
-            </div>
-            <div
-              style={{
-                padding: "10px 14px",
-                background: "#f0fdfa",
-                borderRadius: 8,
-                textAlign: "center",
-                border: "1px solid #99f6e4",
-              }}
-            >
-              <div style={{ fontSize: 11.5, color: "#0f766e" }}>
-                {tx("MÃ VẬN ĐƠN", "TRACKING CODE")}
-              </div>
-              <div
-                style={{
-                  fontSize: 19,
-                  fontWeight: 800,
-                  letterSpacing: 1,
-                  color: "#0f172a",
-                }}
-              >
-                {labelPreview.label.trackingCode}
-              </div>
-            </div>
-            <div style={{ fontSize: 13, lineHeight: 1.55, color: "#1e293b" }}>
-              <div>
-                <strong>{tx("Người gửi:", "From:")}</strong> {shopName} ({shopPhone})
-              </div>
-              <div>
-                <strong>{tx("Người nhận:", "To:")}</strong>{" "}
-                {labelPreview.order.address?.recipientName || "—"} (
-                {labelPreview.order.address?.phone || "—"})
-              </div>
-              <div style={{ color: "#475569" }}>
-                {[
-                  labelPreview.order.address?.streetAddress,
-                  labelPreview.order.address?.ward,
-                  labelPreview.order.address?.district,
-                  labelPreview.order.address?.province,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </div>
-              <div style={{ marginTop: 6 }}>
-                <strong>{tx("Thu hộ COD:", "COD Amount:")}</strong>{" "}
-                <span style={{ color: "#b91c1c", fontWeight: 700 }}>
-                  {formatVND(labelPreview.shipment.codAmountVnd)}
-                </span>
-              </div>
-            </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              {(labelPreview.label.url || labelPreview.label.printUrl) && (
-                <a
-                  className="sc-btn-outline"
-                  href={labelPreview.label.url || labelPreview.label.printUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  {tx("Mở link hãng", "Open carrier label")}
-                </a>
-              )}
-              <button
-                className="sc-btn-primary"
-                onClick={() => window.print()}
-                type="button"
-              >
-                {tx("In phiếu", "Print")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SKU Shipping Parcel Profile Modal */}
-      {parcelModalProduct && (
-        <div
-          aria-modal="true"
-          onClick={() => setParcelModalProduct(null)}
-          role="dialog"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.5)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: 440,
-              background: "#ffffff",
-              borderRadius: 12,
-              padding: 20,
-              boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 15.5 }}>
-                {tx("Cấu hình đóng gói SKU", "SKU Shipping Profile")}
-              </strong>
-              <button
-                onClick={() => setParcelModalProduct(null)}
-                style={{
-                  border: "1px solid #cbd5e1",
-                  background: "#fff",
-                  borderRadius: 6,
-                  padding: "2px 8px",
-                  cursor: "pointer",
-                }}
-                type="button"
-              >
-                ×
-              </button>
-            </div>
-            <div style={{ fontSize: 13, color: "#52525b" }}>
-              {parcelModalProduct.productName}
-            </div>
-            <form
-              onSubmit={(e) => void handleSaveParcelProfile(e)}
-              style={{ display: "flex", flexDirection: "column", gap: 10 }}
-            >
-              <div>
-                <label className="sc-field-label" htmlFor="parcel-sku-select">
-                  {tx("Chọn phân loại (SKU)", "Select Variant (SKU)")}
-                </label>
-                <select
-                  className="sc-input"
-                  id="parcel-sku-select"
-                  onChange={(e) => void loadSkuParcelProfile(e.target.value)}
-                  value={parcelSkuId}
-                >
-                  {parcelModalProduct.skus.map((s) => (
-                    <option key={s.skuId} value={s.skuId}>
-                      {s.variantName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {loadingParcelProfile ? (
-                <div style={{ fontSize: 13, color: "#71717a" }}>
-                  {tx("Đang tải thông số đóng gói...", "Loading parcel profile...")}
-                </div>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <div>
-                    <label className="sc-field-label" htmlFor="parcel-weight">
-                      {tx("Cân nặng (gram)", "Weight (gram)")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="parcel-weight"
-                      max={50000}
-                      min={1}
-                      onChange={(e) => setParcelWeightGram(e.target.value)}
-                      required
-                      type="number"
-                      value={parcelWeightGram}
-                    />
-                  </div>
-                  <div>
-                    <label className="sc-field-label" htmlFor="parcel-length">
-                      {tx("Dài (cm)", "Length (cm)")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="parcel-length"
-                      max={200}
-                      min={1}
-                      onChange={(e) => setParcelLengthCm(e.target.value)}
-                      required
-                      type="number"
-                      value={parcelLengthCm}
-                    />
-                  </div>
-                  <div>
-                    <label className="sc-field-label" htmlFor="parcel-width">
-                      {tx("Rộng (cm)", "Width (cm)")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="parcel-width"
-                      max={200}
-                      min={1}
-                      onChange={(e) => setParcelWidthCm(e.target.value)}
-                      required
-                      type="number"
-                      value={parcelWidthCm}
-                    />
-                  </div>
-                  <div>
-                    <label className="sc-field-label" htmlFor="parcel-height">
-                      {tx("Cao (cm)", "Height (cm)")}
-                    </label>
-                    <input
-                      className="sc-input"
-                      id="parcel-height"
-                      max={200}
-                      min={1}
-                      onChange={(e) => setParcelHeightCm(e.target.value)}
-                      required
-                      type="number"
-                      value={parcelHeightCm}
-                    />
-                  </div>
-                </div>
-              )}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-                <button
-                  className="sc-btn-outline"
-                  onClick={() => setParcelModalProduct(null)}
-                  type="button"
-                >
-                  {tx("Hủy", "Cancel")}
-                </button>
-                <button
-                  className="sc-btn-primary"
-                  disabled={savingParcelProfile || loadingParcelProfile}
-                  type="submit"
-                >
-                  {savingParcelProfile
-                    ? tx("Đang lưu...", "Saving...")
-                    : tx("Lưu cấu hình", "Save profile")}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-      {categoryRequestModalOpen && shopRecord && (
-        <div
-          aria-modal="true"
-          className="sc-modal-backdrop"
-          onClick={() => setCategoryRequestModalOpen(false)}
-          role="dialog"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: 16,
-            zIndex: 1100,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: 540,
-              maxHeight: "88vh",
-              overflowY: "auto",
-              background: "#ffffff",
-              border: "1px solid #e4e4e7",
-              borderRadius: 8,
-              padding: 20,
-              display: "grid",
-              gap: 16,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: "#18181b" }}>
-                {tx("Đề xuất danh mục mới", "Propose a new category")}
-              </h3>
-              <button
-                aria-label={tx("Đóng", "Close")}
-                className="sc-btn-outline"
-                onClick={() => setCategoryRequestModalOpen(false)}
-                type="button"
-              >
-                {tx("Đóng", "Close")}
-              </button>
-            </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const trimmed = proposedCategoryName.trim();
-                if (!trimmed) {
-                  showToast(tx("Vui lòng nhập tên danh mục đề xuất.", "Please enter a proposed category name."));
-                  return;
-                }
-                setSubmittingCategoryRequest(true);
-                try {
-                  const created = await createShopCategoryRequest(shopRecord.id, {
-                    name: trimmed,
-                    reason: proposedCategoryReason.trim() || undefined,
-                  });
-                  setCategoryRequests((prev) => [created, ...prev]);
-                  setProposedCategoryName("");
-                  setProposedCategoryReason("");
-                  showToast(
-                    tx(
-                      "Đã gửi đề xuất danh mục tới quản trị viên.",
-                      "Category proposal submitted to admin.",
-                    ),
-                  );
-                } catch (err) {
-                  showToast(
-                    err instanceof Error
-                      ? err.message
-                      : tx(
-                        "Không thể gửi đề xuất danh mục.",
-                        "Failed to submit category proposal.",
-                      ),
-                  );
-                } finally {
-                  setSubmittingCategoryRequest(false);
-                }
-              }}
-              style={{ display: "grid", gap: 12 }}
-            >
-              <div>
-                <label className="sc-field-label" htmlFor="propose-cat-name">
-                  {tx("Tên danh mục đề xuất", "Proposed category name")}{" "}
-                  <span style={{ color: "#e5482d" }}>*</span>
-                </label>
-                <input
-                  className="sc-input"
-                  id="propose-cat-name"
-                  maxLength={120}
-                  onChange={(e) => setProposedCategoryName(e.target.value)}
-                  placeholder={tx("Ví dụ: Phụ kiện thú cưng", "e.g. Pet Accessories")}
-                  required
-                  type="text"
-                  value={proposedCategoryName}
-                />
-              </div>
-              <div>
-                <label className="sc-field-label" htmlFor="propose-cat-reason">
-                  {tx("Lý do / mô tả ngắn (tùy chọn)", "Reason / short note (optional)")}
-                </label>
-                <textarea
-                  className="sc-input"
-                  id="propose-cat-reason"
-                  maxLength={500}
-                  onChange={(e) => setProposedCategoryReason(e.target.value)}
-                  placeholder={tx(
-                    "Mô tả ngắn dòng sản phẩm bạn muốn đăng vào danh mục này...",
-                    "Briefly describe products you plan to list under this category...",
-                  )}
-                  rows={3}
-                  value={proposedCategoryReason}
-                />
-              </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button
-                  className="sc-btn-primary"
-                  disabled={submittingCategoryRequest || !proposedCategoryName.trim()}
-                  type="submit"
-                >
-                  {submittingCategoryRequest
-                    ? tx("Đang gửi...", "Submitting...")
-                    : tx("Gửi đề xuất", "Submit proposal")}
-                </button>
-              </div>
-            </form>
-
-            <div style={{ borderTop: "1px solid #e4e4e7", paddingTop: 14, display: "grid", gap: 8 }}>
-              <strong style={{ fontSize: 14, color: "#18181b" }}>
-                {tx("Đề xuất đã gửi của gian hàng", "Your shop's proposals")} ({categoryRequests.length})
-              </strong>
-              {categoryRequests.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 13, color: "#71717a" }}>
-                  {tx("Chưa có đề xuất nào.", "No proposals yet.")}
-                </p>
-              ) : (
-                <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
-                  {categoryRequests.map((req) => (
-                    <li
-                      key={req.requestId}
-                      style={{
-                        border: "1px solid #e4e4e7",
-                        borderRadius: 6,
-                        padding: "10px 12px",
-                        display: "grid",
-                        gap: 4,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                        <strong style={{ fontSize: 14, color: "#18181b" }}>{req.proposedName}</strong>
-                        <span
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 600,
-                            padding: "2px 8px",
-                            borderRadius: 999,
-                            background:
-                              req.status === "APPROVED"
-                                ? "#ecfdf5"
-                                : req.status === "REJECTED"
-                                  ? "#fef2f2"
-                                  : "#fef3c7",
-                            color:
-                              req.status === "APPROVED"
-                                ? "#047857"
-                                : req.status === "REJECTED"
-                                  ? "#b91c1c"
-                                  : "#b45309",
-                          }}
-                        >
-                          {req.status === "APPROVED"
-                            ? tx("Đã duyệt", "Approved")
-                            : req.status === "REJECTED"
-                              ? tx("Từ chối", "Rejected")
-                              : tx("Chờ duyệt", "Pending")}
-                        </span>
-                      </div>
-                      {req.reason && (
-                        <span style={{ fontSize: 13, color: "#52525b" }}>{req.reason}</span>
-                      )}
-                      {req.adminNote && (
-                        <span style={{ fontSize: 12, color: "#71717a" }}>
-                          {tx("Phản hồi quản trị:", "Admin note:")} {req.adminNote}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <SellerShippingLabelModal
+        labelPreview={labelPreview}
+        locale={locale}
+        onClose={() => setLabelPreview(null)}
+        shopName={shopName}
+        shopPhone={shopPhone}
+        tx={tx}
+      />
+      <SellerParcelProfileModal
+        loadingParcelProfile={loadingParcelProfile}
+        onChangeHeight={setParcelHeightCm}
+        onChangeLength={setParcelLengthCm}
+        onChangeSku={(skuId) => void loadSkuParcelProfile(skuId)}
+        onChangeWeight={setParcelWeightGram}
+        onChangeWidth={setParcelWidthCm}
+        onClose={() => setParcelModalProduct(null)}
+        onSubmit={(e) => void handleSaveParcelProfile(e)}
+        parcelHeightCm={parcelHeightCm}
+        parcelLengthCm={parcelLengthCm}
+        parcelModalProduct={parcelModalProduct}
+        parcelSkuId={parcelSkuId}
+        parcelWeightGram={parcelWeightGram}
+        parcelWidthCm={parcelWidthCm}
+        savingParcelProfile={savingParcelProfile}
+        tx={tx}
+      />
+      <SellerCategoryRequestModal
+        categoryRequests={categoryRequests}
+        onChangeName={setProposedCategoryName}
+        onChangeReason={setProposedCategoryReason}
+        onClose={() => setCategoryRequestModalOpen(false)}
+        onCreated={(created) => setCategoryRequests((prev) => [created, ...prev])}
+        onSetSubmitting={setSubmittingCategoryRequest}
+        open={categoryRequestModalOpen}
+        proposedCategoryName={proposedCategoryName}
+        proposedCategoryReason={proposedCategoryReason}
+        shopId={shopRecord?.id ?? null}
+        showToast={showToast}
+        submittingCategoryRequest={submittingCategoryRequest}
+        tx={tx}
+      />
       <LogoutConfirmModal
         loading={isLoggingOut}
         onCancel={() => setShowLogoutConfirm(false)}
