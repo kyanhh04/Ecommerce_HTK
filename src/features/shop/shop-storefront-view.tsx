@@ -20,6 +20,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Category, ProductSummary } from "@/features/catalog/types";
+import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
 import { addProductSummaryToCart } from "@/features/order/cart-client";
 import { CartAddedToast, useCartToast } from "@/features/order/cart-toast";
 import {
@@ -335,6 +336,11 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
   };
 
   const handleAddToCart = async (product: ProductSummary) => {
+    trackProductBehaviorEvent({
+      type: "cart.add-clicked.v1",
+      productId: product.productId,
+      skuId: product.defaultSkuId,
+    });
     try {
       const added = await addProductSummaryToCart(product, {
         shop: shop
@@ -898,6 +904,13 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
                       <Link
                         className="sf-prod-img-link"
                         href={`/products/${product.productId}`}
+                        onClick={() =>
+                          trackProductBehaviorEvent({
+                            type: "product.clicked.v1",
+                            productId: product.productId,
+                            skuId: product.defaultSkuId,
+                          })
+                        }
                       >
                         {product.originBadge && (
                           <span className="sf-prod-badge">
@@ -927,6 +940,13 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
                         <Link
                           className="sf-prod-title"
                           href={`/products/${product.productId}`}
+                          onClick={() =>
+                            trackProductBehaviorEvent({
+                              type: "product.clicked.v1",
+                              productId: product.productId,
+                              skuId: product.defaultSkuId,
+                            })
+                          }
                           title={product.name}
                         >
                           {product.name}

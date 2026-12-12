@@ -20,10 +20,14 @@ import {
   getStoredSession,
   hasAuthSession,
 } from "@/features/user/auth-client";
+import { isAdminSession } from "@/features/user/role-policy";
 import type { RecommendedProductItem } from "./types";
 
 export const PERSONALIZATION_PREF_STORAGE_KEY =
   "app_personalized_recommendations";
+export const MAX_BEHAVIOR_BATCH_SIZE = 20;
+export const MAX_TRACE_POSITION = 49;
+export const DEFAULT_BEHAVIOR_RETRY_DELAYS_MS = [400, 1200] as const;
 const PERSONALIZATION_EVENT_NAME = "app:personalization-change";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,13 +46,36 @@ export interface TrackBehaviorEventInput {
   position?: number | null;
 }
 
+export interface BehaviorEventWireRecord {
+  eventId: string;
+  type: BehaviorEventType;
+  occurredAt: string;
+  productId: string;
+  skuId?: string;
+  recommendationRequestId?: string;
+  position?: number;
+}
+
+export interface RecommendationTraceMeta {
+  recommendationRequestId?: string | null;
+  traceable?: boolean;
+  expiresAt?: string | null;
+}
+
 export interface RecommendationResponsePayload {
   recommendationRequestId?: string;
   context?: "similar" | "category" | "popular" | "personalized";
   algorithmVersion?: string;
   traceable?: boolean;
+  expiresAt?: string;
   fallbackReason?: string | null;
   items: RecommendedProductItem[];
+}
+
+export interface BehaviorDeliveryOptions {
+  retryDelaysMs?: readonly number[];
+  wait?: (ms: number) => Promise<void>;
+  fetchFn?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 }
 
 function generateUuidV4(): string {
@@ -117,20 +144,51 @@ export function getPersonalizationServerSnapshot(): boolean {
   return true;
 }
 
-/**
- * Fires a behavior signal batch to /v1/behavior-events when the user is
- * signed in and has not opted out of personalized recommendations.
- */
-export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void {
-  if (typeof window === "undefined" || useMockData) return;
-  if (!isPersonalizationEnabled()) return;
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function canTrackClientBehavior(): boolean {
+  if (typeof window === "undefined" || useMockData) return false;
+  if (!isPersonalizationEnabled()) return false;
 
   const session = getStoredSession();
   const accessToken = session?.tokens?.accessToken;
-  if (!hasAuthSession(session) || accessToken?.startsWith("mock_")) return;
+  if (!hasAuthSession(session) || isAdminSession(session)) return false;
+  if (accessToken?.startsWith("mock_")) return false;
+  return true;
+}
 
+/**
+ * Checks whether a recommendation response carries a valid, non-expired trace
+ * created for the current authenticated user.
+ */
+export function isRecommendationTraceActive(
+  meta?: RecommendationTraceMeta | null,
+  nowMs = Date.now(),
+): boolean {
+  if (!meta?.traceable) return false;
+  const reqId = meta.recommendationRequestId?.trim().toLowerCase();
+  if (!reqId || !UUID_REGEX.test(reqId)) return false;
+  if (meta.expiresAt) {
+    const expiresAtMs = Date.parse(meta.expiresAt);
+    if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) return false;
+  }
+  return true;
+}
+
+/**
+ * Builds a validated wire record for `/v1/behavior-events` or returns `null`
+ * if required fields or trace attribution bounds are incomplete.
+ */
+export function buildBehaviorEventRecord(
+  input: TrackBehaviorEventInput,
+  occurredAt = new Date().toISOString(),
+): BehaviorEventWireRecord | null {
   const productId = input.productId?.trim().toLowerCase();
-  if (!productId || !UUID_REGEX.test(productId)) return;
+  if (!productId || !UUID_REGEX.test(productId)) return null;
 
   const skuId = input.skuId?.trim().toLowerCase();
   const recReqId = input.recommendationRequestId?.trim().toLowerCase();
@@ -139,18 +197,20 @@ export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void 
     typeof input.position === "number" &&
     Number.isInteger(input.position) &&
     input.position >= 0 &&
-    input.position <= 9;
+    input.position <= MAX_TRACE_POSITION;
 
   if (input.type === "recommendation.impressed.v1" && !hasCompleteTrace) {
-    return;
+    return null;
   }
 
-  const eventPayload: Record<string, string | number> = {
+  return {
     eventId: generateUuidV4(),
     type: input.type,
-    occurredAt: new Date().toISOString(),
+    occurredAt,
     productId,
-    ...(skuId && UUID_REGEX.test(skuId) ? { skuId } : {}),
+    // Backend recommendation traces store productId + position only, so
+    // attaching skuId to a traced event triggers a trace validation mismatch.
+    ...(!hasCompleteTrace && skuId && UUID_REGEX.test(skuId) ? { skuId } : {}),
     ...(hasCompleteTrace && recReqId
       ? {
           recommendationRequestId: recReqId,
@@ -158,17 +218,93 @@ export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void 
         }
       : {}),
   };
+}
 
-  void authFetch("/v1/behavior-events", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ events: [eventPayload] }),
-    keepalive: true,
-  }).catch(() => {
-    // Non-blocking telemetry: ignore transient failures without disrupting UX
-  });
+async function shouldRetryBehaviorResponse(response: Response): Promise<boolean> {
+  if (response.status === 502 || response.status === 504) return true;
+  if (response.status !== 503) return false;
+  try {
+    const body = (await response.clone().json()) as { code?: string } | null;
+    return body?.code !== "INTEGRATION_NOT_CONFIGURED";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Posts a prepared `{ events }` batch to `/v1/behavior-events` and retries
+ * bounded times on network/transient gateway errors with the exact same
+ * serialized body (`eventId` + `occurredAt` + payload) so replays dedup cleanly.
+ */
+export async function sendBehaviorEventsWithRetry(
+  events: BehaviorEventWireRecord[],
+  options: BehaviorDeliveryOptions = {},
+): Promise<Response | null> {
+  if (events.length === 0) return null;
+
+  const fetchImpl = options.fetchFn ?? authFetch;
+  const waitImpl = options.wait ?? delayMs;
+  const retryDelays = options.retryDelaysMs ?? DEFAULT_BEHAVIOR_RETRY_DELAYS_MS;
+  const requestBody = JSON.stringify({ events });
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    try {
+      const response = await fetchImpl("/v1/behavior-events", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: requestBody,
+        keepalive: true,
+      });
+
+      if (response.ok) return response;
+      if (
+        attempt < retryDelays.length &&
+        (await shouldRetryBehaviorResponse(response))
+      ) {
+        await waitImpl(retryDelays[attempt]);
+        continue;
+      }
+      return response;
+    } catch {
+      if (attempt < retryDelays.length) {
+        await waitImpl(retryDelays[attempt]);
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Fires a batch of behavior signals to `/v1/behavior-events` when the user is
+ * signed in as a shopper and has personalization enabled.
+ */
+export async function trackProductBehaviorEventsBatch(
+  inputs: TrackBehaviorEventInput[],
+  options: BehaviorDeliveryOptions = {},
+): Promise<void> {
+  if (!canTrackClientBehavior()) return;
+
+  const nowIso = new Date().toISOString();
+  const records = inputs
+    .map((item) => buildBehaviorEventRecord(item, nowIso))
+    .filter((item): item is BehaviorEventWireRecord => item !== null);
+
+  for (let i = 0; i < records.length; i += MAX_BEHAVIOR_BATCH_SIZE) {
+    const chunk = records.slice(i, i + MAX_BEHAVIOR_BATCH_SIZE);
+    await sendBehaviorEventsWithRetry(chunk, options);
+  }
+}
+
+/**
+ * Fires a single behavior signal to /v1/behavior-events when the user is
+ * signed in and has not opted out of personalized recommendations.
+ */
+export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void {
+  void trackProductBehaviorEventsBatch([input]);
 }
 
 export async function requestRecommendations(options: {

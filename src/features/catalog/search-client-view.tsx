@@ -32,10 +32,16 @@ import {
   getPublicShops,
   searchCatalogProducts,
 } from "@/features/catalog/data";
-import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
+import {
+  isRecommendationTraceActive,
+  trackProductBehaviorEvent,
+  type RecommendationTraceMeta,
+} from "@/features/catalog/recommendation-client";
+import { useRecommendationImpressions } from "@/features/catalog/use-recommendation-impressions";
 import {
   deleteImageSearchSession,
   describeImageSearchError,
+  extractImageSearchRelatedItems,
   getImageSearchPage,
   readCachedImageSearchResult,
 } from "@/features/catalog/image-search-client";
@@ -47,6 +53,7 @@ import {
   type ImageSearchProduct,
   type ProductSummary,
   type PublicShopInfo,
+  type RecommendedProductItem,
 } from "@/features/catalog/types";
 import "@/styles/search.css";
 
@@ -67,6 +74,8 @@ export interface SearchProductItem {
   discountBadge?: string;
   similarityScore?: number;
   createdAt?: string;
+  defaultSkuId?: string;
+  recommendationPosition?: number;
 }
 
 interface SearchClientViewProps {
@@ -172,6 +181,11 @@ export function SearchClientView({
     initialImageMode && !initialImageQueryId,
   );
   const [imageSearchItems, setImageSearchItems] = useState<ImageSearchProduct[]>([]);
+  const [relatedRecommendationItems, setRelatedRecommendationItems] = useState<
+    RecommendedProductItem[]
+  >([]);
+  const [relatedRecommendationMeta, setRelatedRecommendationMeta] =
+    useState<RecommendationTraceMeta | null>(null);
   const [imageNextCursor, setImageNextCursor] = useState<string | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [isLoadingImageSearch, setIsLoadingImageSearch] = useState<boolean>(
@@ -213,6 +227,8 @@ export function SearchClientView({
       } else {
         setActiveImageQueryId(null);
         setImageSearchItems([]);
+        setRelatedRecommendationItems([]);
+        setRelatedRecommendationMeta(null);
         setImageNextCursor(null);
         setImagePreviewUrl(null);
         setImageSearchError(null);
@@ -240,6 +256,8 @@ export function SearchClientView({
       }
       if (cached.page) {
         setImageSearchItems(cached.page.items || []);
+        setRelatedRecommendationItems(extractImageSearchRelatedItems(cached.page));
+        setRelatedRecommendationMeta(cached.page.relatedRecommendations ?? null);
         setImageNextCursor(cached.page.nextCursor ?? null);
         setImageSearchError(null);
         setImageSearchNeedsLogin(false);
@@ -248,17 +266,25 @@ export function SearchClientView({
       }
 
       setIsLoadingImageSearch(true);
+      setImageSearchItems([]);
+      setRelatedRecommendationItems([]);
+      setRelatedRecommendationMeta(null);
+      setImageNextCursor(null);
       setImageSearchError(null);
       setImageSearchNeedsLogin(false);
       try {
         const result = await getImageSearchPage(activeImageQueryId, { limit: 10 });
         if (!active) return;
         setImageSearchItems(result.items || []);
+        setRelatedRecommendationItems(extractImageSearchRelatedItems(result));
+        setRelatedRecommendationMeta(result.relatedRecommendations ?? null);
         setImageNextCursor(result.nextCursor ?? null);
       } catch (err) {
         if (!active) return;
         const info = describeImageSearchError(err);
         setImageSearchItems([]);
+        setRelatedRecommendationItems([]);
+        setRelatedRecommendationMeta(null);
         setImageNextCursor(null);
         setImageSearchError(info.message);
         setImageSearchNeedsLogin(info.requiresAuth);
@@ -481,6 +507,7 @@ export function SearchClientView({
         discountBadge: discountPct >= 5 ? `-${discountPct}%` : undefined,
         similarityScore,
         createdAt: p.createdAt,
+        defaultSkuId: p.defaultSkuId,
       };
     },
     [categoryMap, isImageSearchActive, locale, shopMap],
@@ -509,6 +536,52 @@ export function SearchClientView({
       );
     });
   }, [imageSearchItems, mapProductToSearchItem, rawProductMap]);
+
+  // Category-based recommendations shown when visual search matches are empty (keeps BE order)
+  const canTraceRelated = isRecommendationTraceActive(relatedRecommendationMeta);
+  const getRelatedImpressionRef = useRecommendationImpressions({
+    requestId: relatedRecommendationMeta?.recommendationRequestId,
+    traceable: relatedRecommendationMeta?.traceable,
+    expiresAt: relatedRecommendationMeta?.expiresAt,
+    enabled:
+      isImageSearchActive &&
+      imageSearchItems.length === 0 &&
+      relatedRecommendationItems.length > 0 &&
+      !useMockData,
+  });
+
+  const mappedRelatedProducts = useMemo<SearchProductItem[]>(() => {
+    if (!isImageSearchActive || imageSearchItems.length > 0) {
+      return [];
+    }
+    return relatedRecommendationItems.map((item) => {
+      const extra = rawProductMap.get(item.productId);
+      const mapped = mapProductToSearchItem({
+        ...extra,
+        productId: item.productId,
+        shopId: item.shopId,
+        categoryId: item.categoryId,
+        name: item.name,
+        imageUrls: item.imageUrls,
+        minPriceVnd: item.minPriceVnd,
+        originalPriceVnd: item.originalPriceVnd ?? extra?.originalPriceVnd,
+        soldCount: item.soldCount ?? extra?.soldCount,
+        ratingAvg: item.ratingAvg ?? extra?.ratingAvg,
+        originBadge: item.originBadge ?? extra?.originBadge,
+      });
+      return {
+        ...mapped,
+        recommendationPosition:
+          typeof item.position === "number" ? item.position : undefined,
+      };
+    });
+  }, [
+    imageSearchItems.length,
+    isImageSearchActive,
+    mapProductToSearchItem,
+    rawProductMap,
+    relatedRecommendationItems,
+  ]);
 
   // Products matching current text query (server-filtered in catalog mode) or image search
   const queryMatchedProducts = useMemo(() => {
@@ -716,8 +789,12 @@ export function SearchClientView({
 
   const handleImageSearchSuccess = useCallback(
     (result: ImageSearchPage, previewUrl: string | null) => {
+      const nextItems = result.items || [];
+      const nextRelated = extractImageSearchRelatedItems(result);
       setActiveImageQueryId(result.queryId);
-      setImageSearchItems(result.items || []);
+      setImageSearchItems(nextItems);
+      setRelatedRecommendationItems(nextRelated);
+      setRelatedRecommendationMeta(result.relatedRecommendations ?? null);
       setImageNextCursor(result.nextCursor ?? null);
       setImagePreviewUrl(previewUrl);
       setImageSearchError(null);
@@ -734,15 +811,20 @@ export function SearchClientView({
       setPage(1);
       router.replace(`/search?imageQueryId=${encodeURIComponent(result.queryId)}`);
       showToast(
-        (result.items?.length ?? 0) > 0
+        nextItems.length > 0
           ? tx(
               "Đã tìm thấy sản phẩm tương tự theo hình ảnh",
               "Found similar products from your image",
             )
-          : tx(
-              "Không tìm thấy sản phẩm tương đồng phù hợp với hình ảnh này",
-              "No matching similar products found for this image",
-            ),
+          : nextRelated.length > 0
+            ? tx(
+                "Chưa thấy sản phẩm khớp ảnh, đã gợi ý sản phẩm liên quan",
+                "No exact visual matches; showing related products",
+              )
+            : tx(
+                "Không tìm thấy sản phẩm tương đồng phù hợp với hình ảnh này",
+                "No matching similar products found for this image",
+              ),
       );
     },
     [router, tx],
@@ -783,6 +865,8 @@ export function SearchClientView({
     const queryIdToDelete = activeImageQueryId;
     setActiveImageQueryId(null);
     setImageSearchItems([]);
+    setRelatedRecommendationItems([]);
+    setRelatedRecommendationMeta(null);
     setImageNextCursor(null);
     setImagePreviewUrl(null);
     setImageSearchError(null);
@@ -851,12 +935,158 @@ export function SearchClientView({
     router.push(`/products?categoryId=${encodeURIComponent(categoryId)}`);
   };
 
-  const handleBuyNow = (prod: SearchProductItem) => {
-    trackProductBehaviorEvent({
-      type: "product.clicked.v1",
+  const buildProductClickPayload = (prod: SearchProductItem) => {
+    const hasTrace =
+      canTraceRelated && typeof prod.recommendationPosition === "number";
+    return {
+      type: "product.clicked.v1" as const,
       productId: prod.id,
-    });
+      skuId: hasTrace ? undefined : prod.defaultSkuId,
+      recommendationRequestId: hasTrace
+        ? relatedRecommendationMeta?.recommendationRequestId
+        : undefined,
+      position: hasTrace ? prod.recommendationPosition : undefined,
+    };
+  };
+
+  const handleBuyNow = (prod: SearchProductItem) => {
+    trackProductBehaviorEvent(buildProductClickPayload(prod));
     router.push(`/products/${encodeURIComponent(prod.id)}`);
+  };
+
+  const renderProductCard = (prod: SearchProductItem) => {
+    const impressionRef =
+      canTraceRelated && typeof prod.recommendationPosition === "number"
+        ? getRelatedImpressionRef(prod.id, prod.recommendationPosition)
+        : undefined;
+    return (
+    <div className="search-product-card" key={prod.id} ref={impressionRef}>
+      <Link
+        href={`/products/${encodeURIComponent(prod.id)}`}
+        onClick={() => trackProductBehaviorEvent(buildProductClickPayload(prod))}
+        style={{ textDecoration: "none", color: "inherit" }}
+      >
+        <div className="product-image-container">
+          {prod.imageUrl && !failedImageIds[prod.id] ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              alt={prod.name}
+              className="product-card-img"
+              loading="lazy"
+              onError={() =>
+                setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))
+              }
+              src={prod.imageUrl}
+            />
+          ) : (
+            <div
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 12,
+                textAlign: "center",
+                fontSize: 12,
+                color: "#71717a",
+                background: "#f6f6f7",
+              }}
+            >
+              {prod.name}
+            </div>
+          )}
+
+          {/* Top float badges (strictly from real API fields) */}
+          {(prod.similarityScore !== undefined ||
+            prod.specialBadge ||
+            prod.discountBadge) && (
+            <div className="product-badge-float-left">
+              {prod.similarityScore !== undefined && (
+                <span
+                  className="badge-tag-similarity"
+                  title={tx(
+                    "Điểm tương đồng hình ảnh tham khảo",
+                    "Visual similarity reference score",
+                  )}
+                >
+                  {tx("Tương đồng", "Match")}{" "}
+                  {Math.max(
+                    0,
+                    Math.min(100, Math.round(prod.similarityScore * 100)),
+                  )}
+                  %
+                </span>
+              )}
+              {prod.specialBadge && (
+                <span className="badge-tag-sub-shop">{prod.specialBadge}</span>
+              )}
+              {prod.discountBadge && (
+                <span className="badge-tag-discount-red">
+                  {prod.discountBadge}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </Link>
+
+      <div className="product-card-body">
+        <div className="product-info-top">
+          <Link
+            href={`/products/${encodeURIComponent(prod.id)}`}
+            onClick={() =>
+              trackProductBehaviorEvent(buildProductClickPayload(prod))
+            }
+            style={{ textDecoration: "none", color: "inherit" }}
+          >
+            <h3 className="product-title-clamp" title={prod.name}>
+              {prod.name}
+            </h3>
+          </Link>
+
+          {prod.shopName && (
+            <div className="product-shop-origin">
+              <span>{prod.shopName}</span>
+            </div>
+          )}
+
+          <div className="product-rating-sales-row">
+            {prod.rating !== null && (
+              <>
+                <span className="rating-star-highlight">
+                  {prod.rating.toFixed(1)}/5
+                </span>
+                <span>•</span>
+              </>
+            )}
+            <span>
+              {tx("Đã bán", "Sold")} {prod.salesCount}
+            </span>
+          </div>
+
+          <div className="product-pricing-row">
+            <span className="product-price-current">
+              {formatVnd(prod.currentPrice)}
+            </span>
+            {prod.originalPrice > prod.currentPrice && (
+              <span className="product-price-original">
+                {formatVnd(prod.originalPrice)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="btn-product-buy-now"
+          onClick={() => handleBuyNow(prod)}
+        >
+          <span>{tx("Mua ngay", "Buy Now")}</span>
+        </button>
+      </div>
+    </div>
+    );
   };
 
   const priceRangeLabel = useMemo(() => {
@@ -1714,147 +1944,7 @@ export function SearchClientView({
               /* STATE 3: HAS DATA */
               <>
                 <div className="search-products-grid">
-                  {pagedProducts.map((prod) => (
-                    <div className="search-product-card" key={prod.id}>
-                      <Link
-                        href={`/products/${encodeURIComponent(prod.id)}`}
-                        onClick={() =>
-                          trackProductBehaviorEvent({
-                            type: "product.clicked.v1",
-                            productId: prod.id,
-                          })
-                        }
-                        style={{ textDecoration: "none", color: "inherit" }}
-                      >
-                        <div className="product-image-container">
-                          {prod.imageUrl && !failedImageIds[prod.id] ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              alt={prod.name}
-                              className="product-card-img"
-                              loading="lazy"
-                              onError={() =>
-                                setFailedImageIds((prev) => ({ ...prev, [prod.id]: true }))
-                              }
-                              src={prod.imageUrl}
-                            />
-                          ) : (
-                            <div
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                padding: 12,
-                                textAlign: "center",
-                                fontSize: 12,
-                                color: "#71717a",
-                                background: "#f6f6f7",
-                              }}
-                            >
-                              {prod.name}
-                            </div>
-                          )}
-
-                          {/* Top float badges (strictly from real API fields) */}
-                          {(prod.similarityScore !== undefined ||
-                            prod.specialBadge ||
-                            prod.discountBadge) && (
-                            <div className="product-badge-float-left">
-                              {prod.similarityScore !== undefined && (
-                                <span
-                                  className="badge-tag-similarity"
-                                  title={tx(
-                                    "Điểm tương đồng hình ảnh tham khảo",
-                                    "Visual similarity reference score",
-                                  )}
-                                >
-                                  {tx("Tương đồng", "Match")}{" "}
-                                  {Math.max(
-                                    0,
-                                    Math.min(100, Math.round(prod.similarityScore * 100)),
-                                  )}
-                                  %
-                                </span>
-                              )}
-                              {prod.specialBadge && (
-                                <span className="badge-tag-sub-shop">
-                                  {prod.specialBadge}
-                                </span>
-                              )}
-                              {prod.discountBadge && (
-                                <span className="badge-tag-discount-red">
-                                  {prod.discountBadge}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </Link>
-
-                      <div className="product-card-body">
-                        <div className="product-info-top">
-                          <Link
-                            href={`/products/${encodeURIComponent(prod.id)}`}
-                            onClick={() =>
-                              trackProductBehaviorEvent({
-                                type: "product.clicked.v1",
-                                productId: prod.id,
-                              })
-                            }
-                            style={{ textDecoration: "none", color: "inherit" }}
-                          >
-                            <h3
-                              className="product-title-clamp"
-                              title={prod.name}
-                            >
-                              {prod.name}
-                            </h3>
-                          </Link>
-
-                          {prod.shopName && (
-                            <div className="product-shop-origin">
-                              <span>{prod.shopName}</span>
-                            </div>
-                          )}
-
-                          <div className="product-rating-sales-row">
-                            {prod.rating !== null && (
-                              <>
-                                <span className="rating-star-highlight">
-                                  {prod.rating.toFixed(1)}/5
-                                </span>
-                                <span>•</span>
-                              </>
-                            )}
-                            <span>
-                              {tx("Đã bán", "Sold")} {prod.salesCount}
-                            </span>
-                          </div>
-
-                          <div className="product-pricing-row">
-                            <span className="product-price-current">
-                              {formatVnd(prod.currentPrice)}
-                            </span>
-                            {prod.originalPrice > prod.currentPrice && (
-                              <span className="product-price-original">
-                                {formatVnd(prod.originalPrice)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          className="btn-product-buy-now"
-                          onClick={() => handleBuyNow(prod)}
-                        >
-                          <span>{tx("Mua ngay", "Buy Now")}</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                  {pagedProducts.map(renderProductCard)}
                 </div>
 
                 {/* Cursor Pagination for Image Search OR Numbered Pagination for Catalog */}
@@ -1910,6 +2000,29 @@ export function SearchClientView({
                   )
                 )}
               </>
+            ) : isImageSearchActive &&
+              imageSearchItems.length === 0 &&
+              mappedRelatedProducts.length > 0 ? (
+              /* STATE 3B: IMAGE SEARCH EMPTY BUT HAS CATEGORY RECOMMENDATIONS */
+              <section
+                aria-label={tx("Sản phẩm liên quan", "Related products")}
+                className="search-related-section"
+              >
+                <div className="search-related-header">
+                  <h2 className="search-related-title">
+                    {tx("Sản phẩm liên quan", "Related products")}
+                  </h2>
+                  <p className="search-related-subtitle">
+                    {tx(
+                      "Chưa có sản phẩm khớp trực tiếp với hình ảnh. Gợi ý các sản phẩm cùng danh mục dành cho bạn:",
+                      "No direct visual matches found. Suggested products in the same category:",
+                    )}
+                  </p>
+                </div>
+                <div className="search-products-grid">
+                  {mappedRelatedProducts.map(renderProductCard)}
+                </div>
+              </section>
             ) : (
               /* STATE 4: EMPTY STATE */
               <div className="search-empty-state-card">

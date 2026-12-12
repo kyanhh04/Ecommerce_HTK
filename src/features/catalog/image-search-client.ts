@@ -18,7 +18,7 @@ import { authFetch } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
 import { getStoredLocale } from "@/lib/i18n/client";
 import { mockProducts } from "./mock";
-import type { ImageSearchPage } from "./types";
+import type { ImageSearchPage, RecommendedProductItem } from "./types";
 
 export const MAX_IMAGE_SEARCH_BYTES = 4 * 1024 * 1024;
 export const ALLOWED_IMAGE_SEARCH_TYPES = [
@@ -46,6 +46,16 @@ export class ImageSearchApiError extends Error {
 
 export function isValidImageSearchQueryId(value: string | null | undefined): boolean {
   return typeof value === "string" && UUID_REGEX.test(value.trim());
+}
+
+/**
+ * Safely extracts category-based related recommendations attached to an upload response.
+ */
+export function extractImageSearchRelatedItems(
+  page?: Pick<ImageSearchPage, "relatedRecommendations"> | null,
+): RecommendedProductItem[] {
+  const items = page?.relatedRecommendations?.items;
+  return Array.isArray(items) ? items : [];
 }
 
 export function validateImageSearchFile(file: File): string | null {
