@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Be_Vietnam_Pro } from "next/font/google";
 import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -7,6 +8,14 @@ import { ToastHost } from "@/components/toast-host";
 import { generateThemeCss, getPublicTheme } from "@/features/user/theme";
 import { ThemeProvider } from "@/features/user/theme-provider";
 import "./globals.css";
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700", "800", "900"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-sans",
+});
 
 export const metadata: Metadata = {
   title: "HTK · Sàn thương mại điện tử",
@@ -20,7 +29,10 @@ export default async function RootLayout({
   const themeCss = generateThemeCss(theme.colors);
 
   return (
-    <html lang="vi">
+    <html
+      lang="vi"
+      className={`${beVietnamPro.className} ${beVietnamPro.variable}`}
+    >
       <head>
         <style
           id="dynamic-ui-theme"

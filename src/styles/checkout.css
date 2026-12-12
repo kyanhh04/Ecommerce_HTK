@@ -67,7 +67,7 @@
 }
 
 .checkout-brand-logo {
-  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-family: inherit;
   font-size: 19px;
   font-weight: 700;
   color: var(--brand, #0f766e);
