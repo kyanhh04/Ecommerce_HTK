@@ -331,7 +331,7 @@ export async function listShopDisputes(
 export async function respondShopDispute(
   shopId: string,
   disputeId: string,
-  input: { decision: "AGREE" | "REJECT"; note?: string },
+  input: { decision: "AGREE" | "REJECT"; note?: string; evidenceUrls?: string[] },
   accessToken?: string,
 ): Promise<OrderDisputeSummary> {
   return gatewayRequest<OrderDisputeSummary>(

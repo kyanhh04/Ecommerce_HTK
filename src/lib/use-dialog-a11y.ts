@@ -32,6 +32,7 @@ interface UseDialogA11yOptions {
   busy?: boolean;
   onClose: () => void;
   dialogRef: RefObject<HTMLElement | null>;
+  initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -43,6 +44,7 @@ export function useDialogA11y({
   busy = false,
   onClose,
   dialogRef,
+  initialFocusRef,
 }: UseDialogA11yOptions): void {
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
@@ -52,6 +54,10 @@ export function useDialogA11y({
 
     const focusTimer = window.setTimeout(() => {
       if (!dialogNode) return;
+      if (initialFocusRef?.current && dialogNode.contains(initialFocusRef.current)) {
+        initialFocusRef.current.focus();
+        return;
+      }
       const focusables = dialogNode.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
       if (focusables.length > 0) {
         focusables[0].focus();
@@ -99,5 +105,5 @@ export function useDialogA11y({
         previouslyFocused.focus();
       }
     };
-  }, [open, busy, onClose, dialogRef]);
+  }, [open, busy, onClose, dialogRef, initialFocusRef]);
 }

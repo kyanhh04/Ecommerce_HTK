@@ -17,6 +17,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { EvidenceGallery } from "@/components/evidence-gallery";
 import { listAdminDisputes, resolveAdminDispute } from "@/features/order/data";
 import type { OrderDisputeSummary } from "@/features/order/types";
 import { formatVnd } from "@/lib/format";
@@ -24,13 +25,14 @@ import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
 export default function AdminDisputesPage() {
-  const { tx } = useI18n();
+  const { locale, tx } = useI18n();
   const [disputes, setDisputes] = useState<OrderDisputeSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(0);
 
   const loadDisputes = useCallback(
     async (status: string) => {
@@ -39,6 +41,7 @@ export default function AdminDisputesPage() {
       try {
         const res = await listAdminDisputes(status || undefined);
         setDisputes(res.items ?? []);
+        setNowMs(Date.now());
       } catch (err) {
         const msg =
           err instanceof Error
@@ -143,8 +146,14 @@ export default function AdminDisputesPage() {
           <option value="SELLER_REJECTED">
             {tx("Shop từ chối (Chờ Admin)", "Seller rejected (Awaiting Admin)")}
           </option>
-          <option value="OPEN">
-            {tx("Mới mở (Trong 48h của Shop)", "Open (Within Shop's 48h window)")}
+          <option value="OPEN_EXPIRED">
+            {tx("Shop quá hạn 48h (Chờ Admin)", "Shop overdue 48h (Awaiting Admin)")}
+          </option>
+          <option value="OPEN_WITHIN_WINDOW">
+            {tx("Chờ Shop phản hồi (Trong 48h)", "Awaiting Shop response (Within 48h)")}
+          </option>
+          <option value="SELLER_AGREED">
+            {tx("Shop đồng ý hoàn tiền", "Seller agreed to refund")}
           </option>
           <option value="ADMIN_REFUND_BUYER">
             {tx("Đã hoàn tiền Khách", "Refunded Buyer")}
@@ -195,7 +204,16 @@ export default function AdminDisputesPage() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {disputes.map((d) => {
-            const canResolve = d.status === "OPEN" || d.status === "SELLER_REJECTED";
+            const deadlineMs = Date.parse(d.sellerDeadlineAt);
+            const sellerWindowExpired =
+              d.status === "OPEN" &&
+              Number.isFinite(deadlineMs) &&
+              nowMs > 0 &&
+              deadlineMs <= nowMs;
+            const canResolve =
+              d.status === "SELLER_REJECTED" || sellerWindowExpired;
+            const waitingForSeller =
+              d.status === "OPEN" && !sellerWindowExpired;
             return (
               <section
                 key={d.id}
@@ -236,37 +254,91 @@ export default function AdminDisputesPage() {
                       color: "#18181b",
                     }}
                   >
-                    {d.status}
+                    {sellerWindowExpired
+                      ? tx("OPEN · Quá hạn 48h", "OPEN · Overdue 48h")
+                      : d.status}
                   </span>
                 </div>
+
+                {d.order?.items && d.order.items.length > 0 && (
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: "#475569",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    <strong>{tx("Sản phẩm:", "Items:")}</strong>{" "}
+                    {d.order.items
+                      .map(
+                        (item) =>
+                          `${item.productName}${item.variantName ? ` (${item.variantName})` : ""} × ${item.quantity}`,
+                      )
+                      .join(" · ")}
+                  </div>
+                )}
 
                 <div style={{ fontSize: 13.5 }}>
                   <strong>{tx("Lý do:", "Reason:")}</strong> {d.reason}
                 </div>
                 <div style={{ fontSize: 13.5, color: "#3f3f46" }}>{d.description}</div>
 
-                {d.evidenceUrls?.length > 0 && (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {d.evidenceUrls.map((url, idx) => (
-                      <a
-                        href={url}
-                        key={`${url}-${idx}`}
-                        rel="noreferrer"
-                        style={{
-                          padding: "4px 8px",
-                          border: "1px solid #e4e4e7",
-                          borderRadius: 4,
-                          fontSize: 12.5,
-                          color: "#18181b",
-                          textDecoration: "none",
-                        }}
-                        target="_blank"
-                      >
-                        {tx("Bằng chứng", "Evidence")} {idx + 1}
-                      </a>
-                    ))}
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: 10,
+                      border: "1px solid #e4e4e7",
+                      borderRadius: 4,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
+                      {tx("Bằng chứng Khách hàng", "Buyer evidence")}
+                    </div>
+                    {d.evidenceUrls?.length > 0 ? (
+                      <EvidenceGallery urls={d.evidenceUrls} />
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: "#71717a" }}>
+                        {tx("Khách chưa đính kèm ảnh/video.", "No buyer evidence provided.")}
+                      </div>
+                    )}
                   </div>
-                )}
+
+                  <div
+                    style={{
+                      padding: 10,
+                      border: "1px solid #e4e4e7",
+                      borderRadius: 4,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
+                      {tx("Bằng chứng Shop phản biện", "Shop counter-evidence")}
+                    </div>
+                    {d.sellerEvidenceUrls && d.sellerEvidenceUrls.length > 0 ? (
+                      <EvidenceGallery urls={d.sellerEvidenceUrls} />
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: "#71717a" }}>
+                        {d.sellerDecision === "AGREE"
+                          ? tx("Shop đã đồng ý hoàn tiền.", "Shop agreed to refund.")
+                          : tx(
+                              "Chưa có bằng chứng phản biện từ Shop.",
+                              "No counter-evidence from Shop yet.",
+                            )}
+                      </div>
+                    )}
+                  </div>
+                </div>
 
                 {d.sellerNote && (
                   <div
@@ -285,15 +357,23 @@ export default function AdminDisputesPage() {
                 )}
 
                 {canResolve ? (
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 10,
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      marginTop: 4,
-                    }}
-                  >
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
+                    {sellerWindowExpired && (
+                      <div style={{ fontSize: 12.5, color: "#71717a" }}>
+                        {tx(
+                          "Shop đã quá hạn phản hồi 48 giờ — Admin có thể phân xử.",
+                          "Shop missed the 48h response deadline — Admin arbitration enabled.",
+                        )}
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                      }}
+                    >
                     <input
                       onChange={(e) =>
                         setNotes((prev) => ({ ...prev, [d.id]: e.target.value }))
@@ -350,6 +430,31 @@ export default function AdminDisputesPage() {
                     >
                       {tx("Giải ngân cho Shop", "Release to Shop")}
                     </button>
+                    </div>
+                  </div>
+                ) : waitingForSeller ? (
+                  <div
+                    style={{
+                      padding: 10,
+                      borderRadius: 4,
+                      background: "#f6f6f7",
+                      fontSize: 13,
+                      color: "#52525b",
+                    }}
+                  >
+                    {tx(
+                      "Đang trong thời hạn 48 giờ để Shop phản hồi (hạn:",
+                      "Within the 48h Shop response window (deadline:",
+                    )}{" "}
+                    {Number.isFinite(deadlineMs)
+                      ? new Date(deadlineMs).toLocaleString(
+                          locale === "en" ? "en-US" : "vi-VN",
+                        )
+                      : d.sellerDeadlineAt}
+                    {tx(
+                      "). Admin chỉ phân xử khi Shop từ chối hoặc quá hạn.",
+                      "). Admin arbitrates only if the Shop rejects or misses the deadline.",
+                    )}
                   </div>
                 ) : (
                   <div style={{ fontSize: 13, color: "#71717a" }}>

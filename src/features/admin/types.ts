@@ -397,6 +397,12 @@ export interface AdminSettlementReceipt {
   actorId: string;
 }
 
+export type AdminSettlementAllocationKind =
+  | "RECEIVABLE"
+  | "FUNDING"
+  | "CARRIER_REFUND"
+  | "SHOP_DEBT";
+
 export interface AdminSettlementPosition {
   shopOrderId: string;
   checkoutId: string;
@@ -404,6 +410,9 @@ export interface AdminSettlementPosition {
   shopId: string;
   channel: string;
   provider?: string;
+  sourceAccountKey?: string;
+  carrierProvider?: string;
+  carrierAccountKey?: string;
   state: string;
   manualHold: boolean;
   deliveryEligible?: boolean;
@@ -415,14 +424,19 @@ export interface AdminSettlementPosition {
   commissionVnd?: number;
   grossReceivedVnd: number;
   netReceivedVnd: number;
+  carrierWithheldVnd?: number;
   providerFeeVnd: number;
   platformFundedVnd: number;
+  approvedVnd?: number;
   sellerPaidVnd: number;
   carrierPaidVnd: number;
+  carrierRefundedVnd?: number;
+  shopDebtRecoveredVnd?: number;
   sellerDueVnd?: number;
   carrierOutstandingVnd?: number;
   cashAvailableVnd?: number;
   eligible?: boolean;
+  basis?: Record<string, unknown>;
   updatedAt?: string;
 }
 

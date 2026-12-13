@@ -159,6 +159,7 @@ export interface OrderDisputeSummary {
   sellerDeadlineAt: string;
   sellerDecision?: string | null;
   sellerNote?: string | null;
+  sellerEvidenceUrls?: string[];
   sellerRespondedAt?: string | null;
   adminId?: string | null;
   adminDecision?: string | null;

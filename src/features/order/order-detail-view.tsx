@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { EvidenceGallery } from "@/components/evidence-gallery";
 import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import { authFetch, GatewayError } from "@/lib/api/client";
 import { uploadMedia } from "@/lib/api/media";
@@ -843,28 +844,7 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
                     <div style={{ color: "#3f3f46", lineHeight: 1.5 }}>
                       {order.dispute.description}
                     </div>
-                    {order.dispute.evidenceUrls?.length > 0 && (
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                        {order.dispute.evidenceUrls.map((url, idx) => (
-                          <a
-                            href={url}
-                            key={`${url}-${idx}`}
-                            rel="noreferrer"
-                            style={{
-                              fontSize: 12.5,
-                              color: "#18181b",
-                              border: "1px solid #e4e4e7",
-                              borderRadius: 4,
-                              padding: "4px 8px",
-                              textDecoration: "none",
-                            }}
-                            target="_blank"
-                          >
-                            {tx(`Bằng chứng ${idx + 1}`, `Evidence ${idx + 1}`)}
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                    <EvidenceGallery urls={order.dispute.evidenceUrls} />
                     <div style={{ color: "#71717a", fontSize: 12.5 }}>
                       {tx("Hạn phản hồi của Shop:", "Shop response deadline:")}{" "}
                       {formatDateTimeLocale(order.dispute.sellerDeadlineAt, locale)}
@@ -875,10 +855,16 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
                           padding: "10px 12px",
                           background: "#f6f6f7",
                           borderRadius: 4,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
                         }}
                       >
-                        <strong>{tx("Phản hồi của Shop:", "Shop note:")}</strong>{" "}
-                        {order.dispute.sellerNote}
+                        <div>
+                          <strong>{tx("Phản hồi của Shop:", "Shop note:")}</strong>{" "}
+                          {order.dispute.sellerNote}
+                        </div>
+                        <EvidenceGallery urls={order.dispute.sellerEvidenceUrls} />
                       </div>
                     )}
                     {order.dispute.adminNote && (

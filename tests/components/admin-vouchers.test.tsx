@@ -19,9 +19,11 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminVouchersPage from "@/app/admin/vouchers/page";
+import { toast } from "@/lib/toast";
 
 const adminGetPlatformVouchersMock = vi.fn();
 const adminGetShopVouchersMock = vi.fn();
+const adminSuspendShopVoucherMock = vi.fn();
 const adminDeleteVoucherMock = vi.fn();
 const adminDeleteShopVoucherMock = vi.fn();
 
@@ -33,7 +35,8 @@ vi.mock("@/features/admin/admin-api", () => ({
   adminGetShopVouchers: (...args: unknown[]) =>
     adminGetShopVouchersMock(...args),
   adminGetShopVoucherModeration: vi.fn(async () => ({ moderationHistory: [] })),
-  adminSuspendShopVoucher: vi.fn(),
+  adminSuspendShopVoucher: (...args: unknown[]) =>
+    adminSuspendShopVoucherMock(...args),
   adminTransitionVoucher: vi.fn(),
   adminDeleteVoucher: (...args: unknown[]) => adminDeleteVoucherMock(...args),
   adminDeleteShopVoucher: (...args: unknown[]) =>
@@ -201,5 +204,47 @@ describe("AdminVouchersPage delete buttons", () => {
     );
     await screen.findByText("SHOP20K");
     expect(screen.queryByText("OLDSHOP")).toBeNull();
+  });
+
+  it("shows validation message when locking or unlocking without a reason", async () => {
+    adminGetShopVouchersMock.mockResolvedValue({
+      total: 2,
+      page: 1,
+      pageSize: 50,
+      items: [
+        shopVoucher,
+        {
+          ...shopVoucher,
+          id: "66666666-6666-6666-6666-666666666666",
+          code: "LOCKEDSHOP",
+          adminSuspended: true,
+        },
+      ],
+    });
+
+    render(<AdminVouchersPage />);
+
+    await screen.findByText("PLAT50K");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Voucher Gian Hàng/i }),
+    );
+    await screen.findByText("SHOP20K");
+
+    fireEvent.click(screen.getByRole("button", { name: "Khóa" }));
+    expect(
+      await screen.findByText("Vui lòng nhập lý do trước khi khóa voucher."),
+    ).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Vui lòng nhập lý do trước khi khóa voucher.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Mở khóa" }));
+    expect(
+      await screen.findByText("Vui lòng nhập lý do trước khi mở khóa voucher."),
+    ).toBeTruthy();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Vui lòng nhập lý do trước khi mở khóa voucher.",
+    );
+    expect(adminSuspendShopVoucherMock).not.toHaveBeenCalled();
   });
 });

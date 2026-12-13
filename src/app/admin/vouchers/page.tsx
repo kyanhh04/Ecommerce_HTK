@@ -209,6 +209,7 @@ export default function AdminVouchersPage() {
   const [endsAt, setEndsAt] = useState(() => defaultDates().endsAt);
 
   const [suspendReasons, setSuspendReasons] = useState<Record<string, string>>({});
+  const [suspendErrors, setSuspendErrors] = useState<Record<string, string>>({});
   const [deleteTarget, setDeleteTarget] = useState<{
     voucher: AdminVoucher;
     kind: VoucherTab;
@@ -370,9 +371,29 @@ export default function AdminVouchersPage() {
   };
 
   const handleSuspendShopVoucher = async (voucher: AdminVoucher) => {
+    if (busyId !== null) return;
     const blocked = !voucher.adminSuspended;
     const reason = suspendReasons[voucher.id]?.trim();
-    if (!reason || busyId !== null) return;
+    if (!reason) {
+      const msg = blocked
+        ? tx(
+            "Vui lòng nhập lý do trước khi khóa voucher.",
+            "Please enter a reason before locking this voucher.",
+          )
+        : tx(
+            "Vui lòng nhập lý do trước khi mở khóa voucher.",
+            "Please enter a reason before unlocking this voucher.",
+          );
+      setSuspendErrors((prev) => ({ ...prev, [voucher.id]: msg }));
+      toast.error(msg);
+      return;
+    }
+    setSuspendErrors((prev) => {
+      if (!prev[voucher.id]) return prev;
+      const next = { ...prev };
+      delete next[voucher.id];
+      return next;
+    });
     setBusyId(voucher.id);
     try {
       const updated = await adminSuspendShopVoucher(
@@ -903,35 +924,59 @@ export default function AdminVouchersPage() {
                       ) : (
                         <div style={{ display: "grid", gap: 8, minWidth: 180 }}>
                           {(v.status === "ACTIVE" || v.status === "PAUSED") && (
-                          <form onSubmit={(event) => {
-                            event.preventDefault();
-                            void handleSuspendShopVoucher(v);
-                          }}>
+                          <form
+                            noValidate
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void handleSuspendShopVoucher(v);
+                            }}
+                          >
                           <label>
                             {v.adminSuspended ? tx("Lý do mở khóa", "Reason for unlocking") : tx("Lý do khóa", "Reason for locking")}
                           <textarea
+                            aria-invalid={Boolean(suspendErrors[v.id])}
                             className="admin-input"
-                            required
                             maxLength={500}
                             rows={2}
                             disabled={busyId === v.id}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextValue = e.target.value;
                               setSuspendReasons((prev) => ({
                                 ...prev,
-                                [v.id]: e.target.value,
-                              }))
-                            }
+                                [v.id]: nextValue,
+                              }));
+                              if (suspendErrors[v.id]) {
+                                setSuspendErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next[v.id];
+                                  return next;
+                                });
+                              }
+                            }}
                             style={{
                               display: "block", width: "100%", minHeight: 44, marginBlock: 4,
+                              borderColor: suspendErrors[v.id] ? "var(--error, #b91c1c)" : undefined,
                             }}
                             value={suspendReasons[v.id] ?? ""}
                           />
                           </label>
+                          {suspendErrors[v.id] && (
+                            <p
+                              role="alert"
+                              style={{
+                                margin: "0 0 6px",
+                                fontSize: 12.5,
+                                color: "var(--error, #b91c1c)",
+                              }}
+                            >
+                              {suspendErrors[v.id]}
+                            </p>
+                          )}
                           <button
                             className={`admin-btn ${
                               v.adminSuspended ? "admin-btn-primary" : "admin-btn-secondary"
                             }`}
-                            disabled={busyId !== null || !suspendReasons[v.id]?.trim()}
+                            disabled={busyId !== null}
                             type="submit"
                           >
                             {v.adminSuspended

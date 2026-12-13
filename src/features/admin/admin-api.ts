@@ -13,6 +13,7 @@ import type {
   AdminI18nMessage,
   AdminPaymentTransaction,
   AdminPaymentTransactionsResponse,
+  AdminSettlementAllocationKind,
   AdminSettlementPosition,
   AdminSettlementReceipt,
   AdminShop,
@@ -682,6 +683,26 @@ export function adminCreateSettlementReceipt(input: {
     headers: { "Idempotency-Key": crypto.randomUUID() },
     body: JSON.stringify({ ...input, currency: "VND" }),
   });
+}
+
+export function adminAllocateSettlementReceipt(
+  receiptId: string,
+  input: {
+    shopOrderId: string;
+    kind: AdminSettlementAllocationKind;
+    grossVnd: number;
+    feeWithheldVnd: number;
+    netVnd: number;
+  },
+): Promise<{ allocationId: string }> {
+  return adminRequest<{ allocationId: string }>(
+    `/v1/admin/settlements/receipts/${encodeURIComponent(receiptId)}/allocations`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export function adminSettlementShopOrderAction(

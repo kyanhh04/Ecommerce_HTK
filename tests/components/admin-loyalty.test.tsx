@@ -16,7 +16,7 @@
 
 // @vitest-environment jsdom
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminLoyaltyPage from "@/app/admin/loyalty/page";
 
@@ -210,6 +210,7 @@ describe("<AdminLoyaltyPage /> management flows", () => {
     });
 
     // 2. Toggle reward active status directly from table
+    const reportLoads = getAdminLoyaltyReportMock.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Tạm dừng" }));
     await waitFor(() => {
       expect(upsertAdminLoyaltyRewardMock).toHaveBeenCalledWith(
@@ -219,6 +220,30 @@ describe("<AdminLoyaltyPage /> management flows", () => {
         }),
       );
     });
+    expect(
+      await screen.findByRole("button", { name: "Kích hoạt" }),
+    ).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sửa" }));
+    const editDialog = await screen.findByRole("dialog", {
+      name: "Chỉnh sửa ưu đãi đổi điểm",
+    });
+    const titleInput = within(editDialog).getByLabelText(
+      "Tên ưu đãi hiển thị cho khách",
+    );
+    expect(titleInput).toHaveFocus();
+    expect(titleInput).toHaveValue("Giảm 20k toàn sàn");
+    fireEvent.change(titleInput, { target: { value: "Ưu đãi mới" } });
+    fireEvent.click(
+      within(editDialog).getByRole("button", { name: "Cập nhật ưu đãi" }),
+    );
+    expect(
+      await screen.findByRole("cell", { name: "Ưu đãi mới" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Chỉnh sửa ưu đãi đổi điểm" }),
+    ).not.toBeInTheDocument();
+    expect(getAdminLoyaltyReportMock).toHaveBeenCalledTimes(reportLoads);
 
     // 3. Filter adjustment log by direction
     fireEvent.change(screen.getByLabelText("Lọc loại biến động"), {

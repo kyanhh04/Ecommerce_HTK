@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   adminGetPlatformVouchers,
   adminGetUsers,
@@ -37,6 +37,7 @@ import type {
 import { formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 
 const TIER_DEFINITIONS = [
   { code: "NEW", labelVi: "Thành viên mới", labelEn: "New Member", defaultThreshold: 0 },
@@ -112,14 +113,26 @@ export default function AdminLoyaltyPage() {
   const [adjustDelta, setAdjustDelta] = useState("10");
   const [adjustReason, setAdjustReason] = useState("");
 
-  // Reward create / edit state
-  const [editingRewardId, setEditingRewardId] = useState<string | null>(null);
+  // Reward create state
   const [rewardVoucherId, setRewardVoucherId] = useState("");
   const [rewardTitle, setRewardTitle] = useState("");
   const [rewardPointsCost, setRewardPointsCost] = useState("20");
   const [rewardStock, setRewardStock] = useState("100");
   const [rewardPerUserLimit, setRewardPerUserLimit] = useState("3");
   const [rewardActive, setRewardActive] = useState(true);
+
+  // Reward edit popup state
+  const editDialogRef = useRef<HTMLDivElement>(null);
+  const editTitleInputRef = useRef<HTMLInputElement>(null);
+  const [editingReward, setEditingReward] = useState<
+    AdminLoyaltyReport["rewards"][number] | null
+  >(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editPointsCost, setEditPointsCost] = useState("20");
+  const [editStock, setEditStock] = useState("");
+  const [editPerUserLimit, setEditPerUserLimit] = useState("3");
+  const [editActive, setEditActive] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Adjustment history filter
   const [adjSearch, setAdjSearch] = useState("");
@@ -334,7 +347,6 @@ export default function AdminLoyaltyPage() {
   };
 
   const resetRewardForm = () => {
-    setEditingRewardId(null);
     const first = vouchers[0];
     setRewardVoucherId(first?.id ?? "");
     setRewardTitle(
@@ -349,18 +361,45 @@ export default function AdminLoyaltyPage() {
     setRewardActive(true);
   };
 
+  useDialogA11y({
+    open: Boolean(editingReward),
+    busy: savingEdit,
+    onClose: () => setEditingReward(null),
+    dialogRef: editDialogRef,
+    initialFocusRef: editTitleInputRef,
+  });
+
+  useEffect(() => {
+    if (!editingReward) return;
+    editTitleInputRef.current?.focus();
+  }, [editingReward]);
+
   const handleStartEditReward = (
     rw: AdminLoyaltyReport["rewards"][number],
   ) => {
-    setEditingRewardId(rw.id);
-    setRewardVoucherId(rw.voucherId);
-    setRewardTitle(rw.title);
-    setRewardPointsCost(String(rw.pointsCost));
-    setRewardStock(
+    setEditingReward(rw);
+    setEditTitle(rw.title);
+    setEditPointsCost(String(rw.pointsCost));
+    setEditStock(
       rw.stock !== null && rw.stock !== undefined ? String(rw.stock) : "",
     );
-    setRewardPerUserLimit(String(rw.perUserLimit ?? 3));
-    setRewardActive(Boolean(rw.active));
+    setEditPerUserLimit(String(rw.perUserLimit ?? 3));
+    setEditActive(Boolean(rw.active));
+  };
+
+  const updateRewardRow = (
+    id: string,
+    changes: Partial<AdminLoyaltyReport["rewards"][number]>,
+  ) => {
+    setReport(
+      (current) =>
+        current && {
+          ...current,
+          rewards: current.rewards.map((reward) =>
+            reward.id === id ? { ...reward, ...changes } : reward,
+          ),
+        },
+    );
   };
 
   const handleToggleRewardActive = async (
@@ -377,6 +416,8 @@ export default function AdminLoyaltyPage() {
         perUserLimit: rw.perUserLimit ?? 3,
         active: !rw.active,
       });
+      updateRewardRow(rw.id, { active: !rw.active });
+      if (editingReward?.id === rw.id) setEditActive(!rw.active);
       toast.success(
         !rw.active
           ? tx(
@@ -388,7 +429,6 @@ export default function AdminLoyaltyPage() {
               `Paused reward ${rw.voucherCode}.`,
             ),
       );
-      await loadAll();
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -407,7 +447,7 @@ export default function AdminLoyaltyPage() {
     e.preventDefault();
     const chosenVoucher = vouchers.find((v) => v.id === rewardVoucherId);
     const existingReward = report?.rewards?.find(
-      (r) => r.id === editingRewardId || r.voucherId === rewardVoucherId,
+      (r) => r.voucherId === rewardVoucherId,
     );
     const voucherId = chosenVoucher?.id || existingReward?.voucherId;
     const voucherCode = chosenVoucher?.code || existingReward?.voucherCode;
@@ -429,7 +469,7 @@ export default function AdminLoyaltyPage() {
 
     setSavingReward(true);
     try {
-      await upsertAdminLoyaltyReward({
+      const reward = {
         voucherId,
         voucherCode,
         title: rewardTitle.trim() || voucherCode,
@@ -437,20 +477,20 @@ export default function AdminLoyaltyPage() {
         stock: rewardStock.trim() !== "" ? Number(rewardStock) : null,
         perUserLimit,
         active: rewardActive,
-      });
+      };
+      await upsertAdminLoyaltyReward(reward);
       toast.success(
-        editingRewardId
-          ? tx(
-              `Đã cập nhật ưu đãi đổi điểm ${voucherCode}.`,
-              `Updated reward ${voucherCode}.`,
-            )
-          : tx(
-              `Đã thêm ưu đãi đổi điểm ${voucherCode}.`,
-              `Added reward ${voucherCode}.`,
-            ),
+        tx(
+          `Đã thêm ưu đãi đổi điểm ${voucherCode}.`,
+          `Added reward ${voucherCode}.`,
+        ),
       );
-      setEditingRewardId(null);
-      await loadAll();
+      resetRewardForm();
+      if (existingReward) {
+        updateRewardRow(existingReward.id, reward);
+      } else {
+        await loadAll();
+      }
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -459,6 +499,48 @@ export default function AdminLoyaltyPage() {
       );
     } finally {
       setSavingReward(false);
+    }
+  };
+
+  const handleUpdateEditingReward = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReward) return;
+    const pointsCost = Number(editPointsCost);
+    const perUserLimit = Math.max(1, Number(editPerUserLimit) || 1);
+    if (!Number.isFinite(pointsCost) || pointsCost <= 0) {
+      toast.error(
+        tx("Số điểm cần đổi phải lớn hơn 0.", "Points cost must be greater than 0."),
+      );
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const patch = {
+        voucherId: editingReward.voucherId,
+        voucherCode: editingReward.voucherCode,
+        title: editTitle.trim() || editingReward.voucherCode,
+        pointsCost,
+        stock: editStock.trim() !== "" ? Number(editStock) : null,
+        perUserLimit,
+        active: editActive,
+      };
+      await upsertAdminLoyaltyReward(patch);
+      updateRewardRow(editingReward.id, patch);
+      toast.success(
+        tx(
+          `Đã cập nhật ưu đãi đổi điểm ${editingReward.voucherCode}.`,
+          `Updated reward ${editingReward.voucherCode}.`,
+        ),
+      );
+      setEditingReward(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : tx("Không thể cập nhật ưu đãi.", "Unable to update reward."),
+      );
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -1012,7 +1094,7 @@ export default function AdminLoyaltyPage() {
               </button>
             </form>
 
-            {/* Reward Create / Edit Form */}
+            {/* Reward Create Form */}
             <form
               onSubmit={handleSaveReward}
               style={{
@@ -1025,46 +1107,16 @@ export default function AdminLoyaltyPage() {
                 gap: 12,
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 8,
-                }}
-              >
-                <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
-                  {editingRewardId
-                    ? tx("Chỉnh sửa ưu đãi đổi điểm", "Edit Point Reward")
-                    : tx(
-                        "Thêm ưu đãi đổi điểm lấy voucher",
-                        "Add Point-to-Voucher Reward",
-                      )}
-                </h2>
-                {editingRewardId && (
-                  <button
-                    onClick={resetRewardForm}
-                    style={{
-                      minHeight: 36,
-                      padding: "0 10px",
-                      borderRadius: 4,
-                      border: "1px solid #e4e4e7",
-                      background: "#ffffff",
-                      color: "#71717a",
-                      fontSize: 12.5,
-                      cursor: "pointer",
-                    }}
-                    type="button"
-                  >
-                    {tx("Hủy sửa", "Cancel edit")}
-                  </button>
+              <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
+                {tx(
+                  "Thêm ưu đãi đổi điểm lấy voucher",
+                  "Add Point-to-Voucher Reward",
                 )}
-              </div>
+              </h2>
 
               <label style={{ fontSize: 13 }}>
                 {tx("Chọn voucher", "Select voucher")}
                 <select
-                  disabled={Boolean(editingRewardId)}
                   onChange={(e) => {
                     const v = vouchers.find((x) => x.id === e.target.value);
                     setRewardVoucherId(e.target.value);
@@ -1076,10 +1128,7 @@ export default function AdminLoyaltyPage() {
                       );
                     }
                   }}
-                  style={{
-                    ...INPUT_STYLE,
-                    background: editingRewardId ? "#f6f6f7" : "#ffffff",
-                  }}
+                  style={INPUT_STYLE}
                   value={rewardVoucherId}
                 >
                   <option value="">
@@ -1099,7 +1148,7 @@ export default function AdminLoyaltyPage() {
                     </option>
                   ))}
                 </select>
-                {!editingRewardId && vouchers.length === 0 && (
+                {vouchers.length === 0 && (
                   <span
                     style={{
                       display: "block",
@@ -1205,7 +1254,7 @@ export default function AdminLoyaltyPage() {
               </label>
 
               <button
-                disabled={savingReward}
+                disabled={savingReward || togglingRewardId !== null}
                 style={{
                   minHeight: 44,
                   borderRadius: 4,
@@ -1220,9 +1269,7 @@ export default function AdminLoyaltyPage() {
               >
                 {savingReward
                   ? tx("Đang lưu...", "Saving...")
-                  : editingRewardId
-                    ? tx("Cập nhật ưu đãi", "Update reward")
-                    : tx("Lưu ưu đãi đổi điểm", "Save reward")}
+                  : tx("Lưu ưu đãi đổi điểm", "Save reward")}
               </button>
             </form>
           </div>
@@ -1317,6 +1364,7 @@ export default function AdminLoyaltyPage() {
                             <td>
                               <div style={{ display: "flex", gap: 6 }}>
                                 <button
+                                  disabled={savingReward || togglingRewardId !== null}
                                   onClick={() => handleStartEditReward(rw)}
                                   style={{
                                     minHeight: 34,
@@ -1334,7 +1382,7 @@ export default function AdminLoyaltyPage() {
                                   {tx("Sửa", "Edit")}
                                 </button>
                                 <button
-                                  disabled={togglingRewardId === rw.id}
+                                  disabled={savingReward || togglingRewardId !== null}
                                   onClick={() =>
                                     void handleToggleRewardActive(rw)
                                   }
@@ -1509,6 +1557,239 @@ export default function AdminLoyaltyPage() {
               </section>
             </div>
           )}
+        </div>
+      )}
+
+      {editingReward && (
+        <div
+          aria-labelledby="edit-loyalty-reward-title"
+          aria-modal="true"
+          onClick={() => {
+            if (!savingEdit) setEditingReward(null);
+          }}
+          role="dialog"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            background: "rgba(15, 23, 42, 0.45)",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            ref={editDialogRef}
+            style={{
+              width: "100%",
+              maxWidth: 480,
+              background: "#ffffff",
+              borderRadius: 4,
+              border: "1px solid #e4e4e7",
+              padding: 20,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <h2
+                id="edit-loyalty-reward-title"
+                style={{ margin: 0, fontSize: 18, fontWeight: 600 }}
+              >
+                {tx("Chỉnh sửa ưu đãi đổi điểm", "Edit Point Reward")}
+              </h2>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                disabled={savingEdit}
+                onClick={() => setEditingReward(null)}
+                style={{
+                  minWidth: 44,
+                  minHeight: 44,
+                  borderRadius: 4,
+                  border: "1px solid #e4e4e7",
+                  background: "#ffffff",
+                  color: "#18181b",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleUpdateEditingReward}
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              <div style={{ fontSize: 13, color: "#475569" }}>
+                {tx("Mã voucher:", "Voucher code:")}{" "}
+                <strong style={{ color: "#18181b" }}>
+                  {editingReward.voucherCode}
+                </strong>
+              </div>
+
+              <label style={{ fontSize: 13 }}>
+                {tx(
+                  "Tên ưu đãi hiển thị cho khách",
+                  "Customer-facing reward title",
+                )}
+                <input
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  ref={editTitleInputRef}
+                  required
+                  style={INPUT_STYLE}
+                  type="text"
+                  value={editTitle}
+                />
+              </label>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+                  gap: 8,
+                }}
+              >
+                <label style={{ fontSize: 12.5 }}>
+                  {tx("Điểm cần đổi", "Points cost")}
+                  <input
+                    min={1}
+                    onChange={(e) => setEditPointsCost(e.target.value)}
+                    required
+                    style={{
+                      ...INPUT_STYLE,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                    type="number"
+                    value={editPointsCost}
+                  />
+                </label>
+                <label style={{ fontSize: 12.5 }}>
+                  {tx("Tồn kho (trống = ∞)", "Stock (blank = ∞)")}
+                  <input
+                    min={0}
+                    onChange={(e) => setEditStock(e.target.value)}
+                    placeholder={tx("Không giới hạn", "Unlimited")}
+                    style={{
+                      ...INPUT_STYLE,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                    type="number"
+                    value={editStock}
+                  />
+                </label>
+                <label style={{ fontSize: 12.5 }}>
+                  {tx("Giới hạn / khách", "Limit / user")}
+                  <input
+                    min={1}
+                    onChange={(e) => setEditPerUserLimit(e.target.value)}
+                    required
+                    style={{
+                      ...INPUT_STYLE,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                    type="number"
+                    value={editPerUserLimit}
+                  />
+                </label>
+              </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 13.5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  checked={editActive}
+                  onChange={(e) => setEditActive(e.target.checked)}
+                  type="checkbox"
+                />
+                <span>
+                  {tx(
+                    "Đang hoạt động (hiển thị cho khách đổi điểm)",
+                    "Active (visible for customers to redeem)",
+                  )}
+                </span>
+              </label>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: 8,
+                  marginTop: 4,
+                }}
+              >
+                <button
+                  disabled={savingEdit}
+                  onClick={() => setEditingReward(null)}
+                  style={{
+                    minHeight: 44,
+                    padding: "0 14px",
+                    borderRadius: 4,
+                    border: "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#0f172a",
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                  type="button"
+                >
+                  {tx("Hủy", "Cancel")}
+                </button>
+                <button
+                  disabled={savingEdit}
+                  style={{
+                    minHeight: 44,
+                    padding: "0 16px",
+                    borderRadius: 4,
+                    border: "none",
+                    background: "var(--buy, #c2410c)",
+                    color: "#ffffff",
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: savingEdit ? "wait" : "pointer",
+                  }}
+                  type="submit"
+                >
+                  {savingEdit
+                    ? tx("Đang lưu...", "Saving...")
+                    : tx("Cập nhật ưu đãi", "Update reward")}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </main>

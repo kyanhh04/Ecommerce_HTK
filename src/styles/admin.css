@@ -1171,6 +1171,54 @@
   color: var(--error, #b91c1c);
 }
 
+.admin-reconciliation .admin-reconciliation-note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.admin-reconciliation .admin-reconciliation-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d97706;
+  border-radius: 4px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
+}
+
+.admin-reconciliation-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(24, 24, 27, 0.5);
+}
+
+.admin-reconciliation-modal {
+  width: min(100%, 680px);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.18);
+}
+
+.admin-reconciliation-summary-box {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  font-size: 13.5px;
+}
+
 .admin-reconciliation-loading {
   padding: 16px;
   background: var(--surface);
