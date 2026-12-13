@@ -23,6 +23,7 @@ import { getShopInfo } from "@/features/catalog/types";
 import { useIsAdminSession } from "@/features/user/use-role-policy";
 import { useI18n } from "@/lib/i18n/client";
 import { toast as globalToast } from "@/lib/toast";
+import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
 import { addToCart } from "./cart-client";
 import { CartAddedToast, useCartToast } from "./cart-toast";
 
@@ -78,6 +79,11 @@ export function ProductAddToCart({
     };
 
     try {
+      trackProductBehaviorEvent({
+        type: "cart.add-clicked.v1",
+        productId,
+        skuId: selectedSkuId,
+      });
       await addToCart(selectedSkuId, quantity, meta);
 
       if (goToCart) {

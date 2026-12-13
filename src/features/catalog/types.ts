@@ -231,6 +231,17 @@ export interface ImageSearchProduct {
   similarityScore: number;
 }
 
+export interface ImageSearchRelatedRecommendations {
+  recommendationRequestId?: string;
+  context?: string;
+  algorithmVersion?: string;
+  traceable?: boolean;
+  expiresAt?: string;
+  fallbackReasonKey?: string | null;
+  fallbackReason?: string | null;
+  items: RecommendedProductItem[];
+}
+
 export interface ImageSearchPage {
   queryId: string;
   expiresAt: string;
@@ -239,6 +250,7 @@ export interface ImageSearchPage {
   modelVersion: string;
   indexGeneration: string;
   policyVersion: string;
+  relatedRecommendations?: ImageSearchRelatedRecommendations | null;
 }
 
 export type ProductPage = Page<ProductSummary>;

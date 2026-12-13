@@ -28,12 +28,14 @@
 }
 
 html {
-  font-family: Arial, "Helvetica Neue", sans-serif;
+  font-family:
+    var(--font-sans), "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
   overflow-x: clip;
 }
 
 body {
   margin: 0;
+  font-family: inherit;
   background: var(--background);
   color: var(--text);
   line-height: 1.5;
@@ -50,7 +52,9 @@ a:hover {
 }
 
 button,
-input {
+input,
+textarea,
+select {
   font: inherit;
 }
 

@@ -20,7 +20,7 @@
   min-height: 100vh;
   background: #f6f8f8;
   color: #0f172a;
-  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  font-family: inherit;
 }
 
 /* ==========================================================================
