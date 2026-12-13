@@ -311,6 +311,9 @@ export interface AdminLoyaltyReport {
     stock?: number | null;
     perUserLimit: number;
     active: boolean;
+    voucherStatus?: string | null;
+    voucherAdminSuspended?: boolean;
+    voucherEndsAt?: string | null;
   }>;
 }
 

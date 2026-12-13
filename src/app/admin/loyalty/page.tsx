@@ -45,6 +45,35 @@ const TIER_DEFINITIONS = [
   { code: "DIAMOND", labelVi: "Hạng Kim Cương", labelEn: "Diamond Tier", defaultThreshold: 30_000_000 },
 ] as const;
 
+function isSelectableActiveVoucher(v: {
+  status?: string;
+  adminSuspended?: boolean;
+  endsAt?: string;
+}): boolean {
+  if (v.adminSuspended) return false;
+  if (v.status && v.status !== "ACTIVE") return false;
+  if (v.endsAt) {
+    const endMs = Date.parse(v.endsAt);
+    if (Number.isFinite(endMs) && endMs <= Date.now()) return false;
+  }
+  return true;
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isRewardVoucherUnavailable(
+  rw: AdminLoyaltyReport["rewards"][number],
+): boolean {
+  if (rw.voucherAdminSuspended) return true;
+  if (rw.voucherStatus && rw.voucherStatus !== "ACTIVE") return true;
+  if (rw.voucherEndsAt) {
+    const endMs = Date.parse(rw.voucherEndsAt);
+    if (Number.isFinite(endMs) && endMs <= Date.now()) return true;
+  }
+  return false;
+}
+
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%",
   minHeight: 44,
@@ -76,6 +105,8 @@ export default function AdminLoyaltyPage() {
   const [userSearchQuery, setUserSearchQuery] = useState("");
   const [userSearchResults, setUserSearchResults] = useState<AdminUser[]>([]);
   const [isSearchingUsers, setIsSearchingUsers] = useState(false);
+  const [hasSearchedUsers, setHasSearchedUsers] = useState(false);
+  const [userSearchError, setUserSearchError] = useState<string | null>(null);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const [adjustUserId, setAdjustUserId] = useState("");
   const [adjustDelta, setAdjustDelta] = useState("10");
@@ -110,14 +141,27 @@ export default function AdminLoyaltyPage() {
           return { items: fallback.items };
         }),
       ]);
+      const rawVouchers = (vRes.items ?? []) as Array<{
+        id: string;
+        code: string;
+        title?: Record<string, string>;
+        status?: string;
+        adminSuspended?: boolean;
+        endsAt?: string;
+      }>;
+      const activeVouchers = rawVouchers.filter(isSelectableActiveVoucher);
       setConfig(cfg);
       setReport(rep);
-      setVouchers(vRes.items ?? []);
-      if (vRes.items?.[0]) {
-        setRewardVoucherId((cur) => cur || vRes.items[0].id);
-        setRewardTitle(
-          (cur) => cur || vRes.items[0].title?.vi || vRes.items[0].code,
+      setVouchers(activeVouchers);
+      if (activeVouchers[0]) {
+        setRewardVoucherId((cur) =>
+          activeVouchers.some((v) => v.id === cur) ? cur : activeVouchers[0].id,
         );
+        setRewardTitle(
+          (cur) => cur || activeVouchers[0].title?.vi || activeVouchers[0].code,
+        );
+      } else {
+        setRewardVoucherId("");
       }
     } catch (err) {
       const msg =
@@ -153,6 +197,8 @@ export default function AdminLoyaltyPage() {
       const clearTimer = setTimeout(() => {
         setUserSearchResults([]);
         setIsSearchingUsers(false);
+        setHasSearchedUsers(false);
+        setUserSearchError(null);
       }, 0);
       return () => clearTimeout(clearTimer);
     }
@@ -160,13 +206,27 @@ export default function AdminLoyaltyPage() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearchingUsers(true);
+      setHasSearchedUsers(false);
+      setUserSearchError(null);
       try {
         const res = await adminGetUsers({ search: q, limit: 8, page: 1 });
         if (!cancelled) {
           setUserSearchResults(res.items ?? []);
+          setHasSearchedUsers(true);
         }
-      } catch {
-        if (!cancelled) setUserSearchResults([]);
+      } catch (err) {
+        if (!cancelled) {
+          setUserSearchResults([]);
+          setHasSearchedUsers(true);
+          setUserSearchError(
+            err instanceof Error
+              ? err.message
+              : tx(
+                  "Không thể tìm kiếm danh sách người dùng.",
+                  "Unable to search users.",
+                ),
+          );
+        }
       } finally {
         if (!cancelled) setIsSearchingUsers(false);
       }
@@ -176,7 +236,7 @@ export default function AdminLoyaltyPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [userSearchQuery, selectedUser]);
+  }, [userSearchQuery, selectedUser, tx]);
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,10 +281,29 @@ export default function AdminLoyaltyPage() {
       );
       return;
     }
-    const delta = Number(adjustDelta);
-    if (!Number.isFinite(delta) || delta === 0) {
+    if (!selectedUser && !UUID_PATTERN.test(targetId)) {
       toast.error(
-        tx("Số điểm điều chỉnh phải khác 0.", "Adjustment points must be non-zero."),
+        tx(
+          "Vui lòng bấm chọn người dùng từ danh sách gợi ý hoặc dán đúng UUID.",
+          "Please select a user from the search suggestions or paste a valid UUID.",
+        ),
+      );
+      return;
+    }
+    const delta = Number(adjustDelta);
+    if (!Number.isSafeInteger(delta) || delta === 0) {
+      toast.error(
+        tx(
+          "Số điểm điều chỉnh phải là số nguyên khác 0.",
+          "Adjustment points must be a non-zero integer.",
+        ),
+      );
+      return;
+    }
+    const reason = adjustReason.trim();
+    if (!reason) {
+      toast.error(
+        tx("Vui lòng nhập lý do điều chỉnh.", "Please enter an adjustment reason."),
       );
       return;
     }
@@ -233,7 +312,7 @@ export default function AdminLoyaltyPage() {
       await adjustAdminUserPoints({
         userId: targetId,
         deltaPoints: delta,
-        reason: adjustReason.trim(),
+        reason,
       });
       setAdjustReason("");
       toast.success(
@@ -789,6 +868,35 @@ export default function AdminLoyaltyPage() {
                         {tx("Đang tìm người dùng...", "Searching users...")}
                       </div>
                     )}
+                    {userSearchError && !isSearchingUsers && (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "#e5482d",
+                          marginTop: 4,
+                        }}
+                      >
+                        {userSearchError}
+                      </div>
+                    )}
+                    {hasSearchedUsers &&
+                      !isSearchingUsers &&
+                      !userSearchError &&
+                      userSearchResults.length === 0 &&
+                      !UUID_PATTERN.test(userSearchQuery.trim()) && (
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: "#71717a",
+                            marginTop: 4,
+                          }}
+                        >
+                          {tx(
+                            "Không tìm thấy người dùng phù hợp.",
+                            "No matching users found.",
+                          )}
+                        </div>
+                      )}
                     {userSearchResults.length > 0 && (
                       <div
                         style={{
@@ -975,7 +1083,12 @@ export default function AdminLoyaltyPage() {
                   value={rewardVoucherId}
                 >
                   <option value="">
-                    {tx("-- Chọn voucher --", "-- Select voucher --")}
+                    {vouchers.length === 0
+                      ? tx(
+                          "-- Không có voucher đang hoạt động --",
+                          "-- No active vouchers available --",
+                        )
+                      : tx("-- Chọn voucher --", "-- Select voucher --")}
                   </option>
                   {vouchers.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -986,6 +1099,21 @@ export default function AdminLoyaltyPage() {
                     </option>
                   ))}
                 </select>
+                {!editingRewardId && vouchers.length === 0 && (
+                  <span
+                    style={{
+                      display: "block",
+                      marginTop: 4,
+                      fontSize: 12,
+                      color: "#71717a",
+                    }}
+                  >
+                    {tx(
+                      "Chỉ voucher đang hoạt động (ACTIVE) mới được thêm vào danh mục đổi điểm.",
+                      "Only ACTIVE vouchers can be added to the point reward catalog.",
+                    )}
+                  </span>
+                )}
               </label>
 
               <label style={{ fontSize: 13 }}>
@@ -1142,7 +1270,9 @@ export default function AdminLoyaltyPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {report.rewards.map((rw) => (
+                        {report.rewards.map((rw) => {
+                          const voucherUnavailable = isRewardVoucherUnavailable(rw);
+                          return (
                           <tr key={rw.id}>
                             <td>
                               <strong>{rw.voucherCode}</strong>
@@ -1166,13 +1296,22 @@ export default function AdminLoyaltyPage() {
                                   fontSize: 12,
                                   fontWeight: 600,
                                   background: "#f6f6f7",
-                                  color: rw.active ? "#18181b" : "#71717a",
+                                  color: voucherUnavailable
+                                    ? "#e5482d"
+                                    : rw.active
+                                      ? "#18181b"
+                                      : "#71717a",
                                   border: "1px solid #e4e4e7",
                                 }}
                               >
-                                {rw.active
-                                  ? tx("Đang hoạt động", "Active")
-                                  : tx("Tạm dừng", "Paused")}
+                                {voucherUnavailable
+                                  ? tx(
+                                      "Voucher tạm dừng (đã ẩn)",
+                                      "Voucher unavailable (hidden)",
+                                    )
+                                  : rw.active
+                                    ? tx("Đang hoạt động", "Active")
+                                    : tx("Tạm dừng", "Paused")}
                               </span>
                             </td>
                             <td>
@@ -1224,7 +1363,8 @@ export default function AdminLoyaltyPage() {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

@@ -76,6 +76,15 @@ beforeEach(() => {
         id: "11111111-1111-1111-1111-111111111111",
         code: "HTK20K",
         title: { vi: "Giảm 20k" },
+        status: "ACTIVE",
+        adminSuspended: false,
+      },
+      {
+        id: "22222222-2222-2222-2222-222222222222",
+        code: "PAUSED50K",
+        title: { vi: "Mã đang tạm dừng" },
+        status: "PAUSED",
+        adminSuspended: false,
       },
     ],
   });
@@ -145,6 +154,8 @@ describe("<AdminLoyaltyPage /> management flows", () => {
     expect(
       await screen.findByText("Quản lý điểm tích lũy và hạng thành viên"),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/PAUSED50K/)).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /HTK20K/ })).toBeInTheDocument();
     expect(
       screen.queryByLabelText(/Tỷ lệ tích cơ bản/),
     ).not.toBeInTheDocument();
@@ -215,6 +226,28 @@ describe("<AdminLoyaltyPage /> management flows", () => {
     });
     expect(screen.getByText("Thu hồi điểm lỗi")).toBeInTheDocument();
     expect(screen.queryByText("Bồi thường giao chậm")).not.toBeInTheDocument();
+  });
+
+  it("blocks submission when user text is not a UUID or selected option, and surfaces search errors", async () => {
+    adminGetUsersMock.mockRejectedValueOnce(new Error("Search service down"));
+    render(<AdminLoyaltyPage />);
+
+    const searchInput = await screen.findByLabelText(
+      /Tìm người dùng \(email, SĐT hoặc tên\)/,
+    );
+    fireEvent.change(searchInput, { target: { value: "not-a-uuid" } });
+
+    expect(await screen.findByText("Search service down")).toBeInTheDocument();
+
+    fireEvent.change(
+      screen.getByPlaceholderText(/Bồi thường sự cố giao hàng/),
+      { target: { value: "Test" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Thực hiện điều chỉnh" }),
+    );
+
+    expect(adjustAdminUserPointsMock).not.toHaveBeenCalled();
   });
 });
 

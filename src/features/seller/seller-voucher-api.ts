@@ -98,7 +98,7 @@ export async function updateSellerVoucher(
 export async function transitionSellerVoucher(
   voucherId: string,
   expectedVersion: number,
-  status: Extract<VoucherStatus, "ACTIVE" | "PAUSED" | "ARCHIVED">,
+  status: Extract<VoucherStatus, "ACTIVE" | "PAUSED">,
   idempotencyKey = createIdempotencyKey(),
 ): Promise<VoucherRecord> {
   return gatewayRequest<VoucherRecord>(

@@ -220,5 +220,32 @@ describe("<LoyaltyWalletView /> component flows", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Đã tiêu / Đổi" }));
     expect(screen.getByText("6 giao dịch")).toBeInTheDocument();
   });
+
+  it("resets cycle progress on day 1 after a 7-day check-in streak", async () => {
+    getDailyCheckinStatusMock.mockResolvedValueOnce({
+      streakDays: 7,
+      lastCheckinDate: "2026-11-28",
+      checkedInToday: false,
+      todayRewardPoints: 100,
+      schedule: [100, 100, 200, 200, 300, 300, 500],
+    });
+
+    render(
+      <LoyaltyWalletView
+        error={null}
+        loading={false}
+        onRefresh={vi.fn(async () => undefined)}
+        rewards={sampleRewards}
+        showToast={vi.fn()}
+        wallet={makeWallet(2)}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /Điểm danh nhận \+100 điểm/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Đã nhận")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Hôm nay")).toHaveLength(1);
+  });
 });
 

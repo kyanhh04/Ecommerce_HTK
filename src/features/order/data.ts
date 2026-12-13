@@ -472,7 +472,14 @@ export async function getAdminLoyaltyReport(
 export async function listAdminLoyaltyVouchers(
   accessToken?: string,
 ): Promise<{
-  items: Array<{ id: string; code: string; title?: Record<string, string> }>;
+  items: Array<{
+    id: string;
+    code: string;
+    title?: Record<string, string>;
+    status?: string;
+    adminSuspended?: boolean;
+    endsAt?: string;
+  }>;
 }> {
   return gatewayRequest("/v1/admin/loyalty/vouchers", {
     accessToken: resolveAccessToken(accessToken),

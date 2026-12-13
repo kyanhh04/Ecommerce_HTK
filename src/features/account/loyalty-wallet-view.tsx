@@ -559,13 +559,22 @@ export function LoyaltyWalletView({
               gap: 8,
             }}
           >
-            {(checkinState.schedule ?? CHECKIN_REWARD_SCHEDULE).map(
-              (pts, idx) => {
+            {(() => {
+              const schedule =
+                checkinState.schedule ?? CHECKIN_REWARD_SCHEDULE;
+              const cycleLength = Math.max(1, schedule.length);
+              const completedInCycle = checkinState.checkedInToday
+                ? checkinState.streakDays > 0
+                  ? ((checkinState.streakDays - 1) % cycleLength) + 1
+                  : 0
+                : checkinState.streakDays % cycleLength;
+              const todayTargetDay = !checkinState.checkedInToday
+                ? (checkinState.streakDays % cycleLength) + 1
+                : -1;
+              return schedule.map((pts, idx) => {
                 const dayNum = idx + 1;
-                const completed = dayNum <= checkinState.streakDays;
-                const isTodayTarget =
-                  !checkinState.checkedInToday &&
-                  dayNum === (checkinState.streakDays % 7) + 1;
+                const completed = dayNum <= completedInCycle;
+                const isTodayTarget = dayNum === todayTargetDay;
                 return (
                   <div
                     key={dayNum}
@@ -604,8 +613,8 @@ export function LoyaltyWalletView({
                     </div>
                   </div>
                 );
-              },
-            )}
+              });
+            })()}
           </div>
         </section>
       )}

@@ -65,8 +65,8 @@ function getStatusLabel(status: VoucherStatus, locale: SupportedLocale): string 
       return isEn ? "Active" : "Đang phát hành";
     case "PAUSED":
       return isEn ? "Paused" : "Tạm dừng";
-    case "ARCHIVED":
-      return isEn ? "Archived" : "Đã lưu trữ";
+    default:
+      return isEn ? "Paused" : "Tạm dừng";
   }
 }
 
@@ -125,7 +125,7 @@ export function SellerVoucherPanel({
     setLoading(true);
     try {
       const page = await getSellerVouchers(1, 50);
-      setVouchers(page.items ?? []);
+      setVouchers((page.items ?? []).filter((v) => v.status !== "ARCHIVED"));
     } catch (err) {
       showToast(
         err instanceof Error
@@ -337,7 +337,7 @@ export function SellerVoucherPanel({
 
   const handleTransition = async (
     v: VoucherRecord,
-    status: "ACTIVE" | "PAUSED" | "ARCHIVED",
+    status: "ACTIVE" | "PAUSED",
   ) => {
     setSaving(true);
     try {
@@ -444,12 +444,6 @@ export function SellerVoucherPanel({
           </span>
           <div className="sc-kpi-value">
             {vouchers.length} {tx("mã", "codes")}
-          </div>
-          <div className="sc-kpi-foot">
-            {tx(
-              "Bao gồm nháp, đang chạy và đã lưu trữ",
-              "Includes drafts, active, and archived vouchers",
-            )}
           </div>
         </div>
         <div className="sc-kpi-box">
@@ -1079,7 +1073,7 @@ export function SellerVoucherPanel({
                             {tx("Tạm dừng", "Pause")}
                           </button>
                         )}
-                        {!v.adminSuspended && v.status !== "ARCHIVED" && (
+                        {!v.adminSuspended && (
                           <button
                             className="sc-btn-outline"
                             onClick={() => setGrantTarget(v)}
@@ -1092,21 +1086,6 @@ export function SellerVoucherPanel({
                             type="button"
                           >
                             {tx("Phát cho khách", "Grant")}
-                          </button>
-                        )}
-                        {v.status !== "ARCHIVED" && (
-                          <button
-                            className="sc-btn-outline"
-                            disabled={saving}
-                            onClick={() => void handleTransition(v, "ARCHIVED")}
-                            style={{
-                              padding: "4px 8px",
-                              fontSize: 12,
-                              color: "#dc2626",
-                            }}
-                            type="button"
-                          >
-                            {tx("Lưu trữ", "Archive")}
                           </button>
                         )}
                       </div>

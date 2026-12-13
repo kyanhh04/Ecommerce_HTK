@@ -1048,6 +1048,159 @@
   overflow-x: auto;
 }
 
+.admin-reconciliation {
+  width: 100%;
+  max-width: 1200px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.admin-reconciliation-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-reconciliation .admin-btn {
+  min-height: 44px;
+  border-radius: 4px;
+}
+
+.admin-reconciliation-tabs .admin-btn {
+  justify-content: flex-start;
+  color: var(--muted);
+  background: none;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.admin-reconciliation-tabs .admin-btn[aria-pressed="true"] {
+  color: var(--text);
+  border-bottom-color: var(--text);
+}
+
+.admin-reconciliation-receipt {
+  display: grid;
+  gap: 24px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.admin-reconciliation-receipt h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.admin-reconciliation-receipt fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-reconciliation-receipt legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.admin-reconciliation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+}
+
+.admin-reconciliation-receipt label {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.admin-reconciliation-receipt input,
+.admin-reconciliation-receipt select,
+.admin-reconciliation-receipt textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.admin-reconciliation :focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.admin-reconciliation-paste {
+  margin-bottom: 16px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.admin-reconciliation-paste[open] {
+  padding-bottom: 12px;
+}
+
+.admin-reconciliation-paste summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.admin-reconciliation-paste p {
+  max-width: 70ch;
+  margin-block: 8px;
+  font-size: 13px;
+}
+
+.admin-reconciliation .admin-reconciliation-error {
+  color: var(--error, #b91c1c);
+}
+
+.admin-reconciliation-loading {
+  padding: 16px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.admin-reconciliation-loading::after {
+  content: "";
+  display: block;
+  width: 70%;
+  height: 12px;
+  margin-top: 12px;
+  background: var(--background);
+  border-radius: 4px;
+}
+
+.admin-reconciliation .admin-table {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 768px) {
+  .admin-reconciliation-receipt {
+    padding: 24px;
+  }
+
+  .admin-reconciliation-receipt h2 {
+    font-size: 20px;
+  }
+}
+
 .admin-table {
   width: 100%;
   border-collapse: collapse;

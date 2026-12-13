@@ -526,10 +526,21 @@ export function adminCreateVoucher(
   });
 }
 
+export function adminGrantVoucher(voucherId: string, email: string) {
+  return adminRequest<{ grantedCount: number; skippedCount: number; notFoundEmails: string[] }>(
+    `/v1/admin/vouchers/${encodeURIComponent(voucherId)}/grants`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ emails: [email] }),
+    },
+  );
+}
+
 export function adminTransitionVoucher(
   voucherId: string,
   expectedVersion: number,
-  status: "ACTIVE" | "PAUSED" | "ARCHIVED",
+  status: "ACTIVE" | "PAUSED",
 ): Promise<AdminVoucher> {
   return adminRequest<AdminVoucher>(
     `/v1/admin/vouchers/${encodeURIComponent(voucherId)}/transitions`,
@@ -537,6 +548,16 @@ export function adminTransitionVoucher(
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({ expectedVersion, status }),
+    },
+  );
+}
+
+export function adminDeleteVoucher(voucherId: string): Promise<AdminVoucher> {
+  return adminRequest<AdminVoucher>(
+    `/v1/admin/vouchers/${encodeURIComponent(voucherId)}`,
+    {
+      method: "DELETE",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
     },
   );
 }
@@ -551,6 +572,17 @@ export function adminGetShopVouchers(
   );
 }
 
+export function adminGetShopVoucherModeration(voucherId: string) {
+  return adminRequest<{
+    moderationHistory: {
+      id: string;
+      action: "ADMIN_SUSPENDED" | "ADMIN_UNSUSPENDED";
+      reason: string | null;
+      createdAt: string;
+    }[];
+  }>(`/v1/admin/shop-vouchers/${encodeURIComponent(voucherId)}`);
+}
+
 export function adminSuspendShopVoucher(
   voucherId: string,
   expectedVersion: number,
@@ -563,6 +595,18 @@ export function adminSuspendShopVoucher(
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({ expectedVersion, blocked, reason }),
+    },
+  );
+}
+
+export function adminDeleteShopVoucher(
+  voucherId: string,
+): Promise<AdminVoucher> {
+  return adminRequest<AdminVoucher>(
+    `/v1/admin/shop-vouchers/${encodeURIComponent(voucherId)}`,
+    {
+      method: "DELETE",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
     },
   );
 }
