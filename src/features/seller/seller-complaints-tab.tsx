@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { EvidenceGallery } from "@/components/evidence-gallery";
 import { respondShopDispute } from "@/features/order/data";
 import type { OrderDisputeSummary } from "@/features/order/types";
@@ -37,6 +37,21 @@ interface SellerComplaintsTabProps {
   tx: (vi: string, en: string) => string;
 }
 
+const MAX_EVIDENCE_FILES = 8;
+const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_SIZE_BYTES = 25 * 1024 * 1024;
+const ALLOWED_EVIDENCE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+]);
+const EVIDENCE_FILE_ACCEPT =
+  "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime";
+
 export function SellerComplaintsTab({
   shopId,
   locale,
@@ -50,23 +65,92 @@ export function SellerComplaintsTab({
   tx,
 }: SellerComplaintsTabProps) {
   const [evidenceById, setEvidenceById] = useState<Record<string, string[]>>({});
-  const [urlDraftById, setUrlDraftById] = useState<Record<string, string>>({});
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectErrorById, setRejectErrorById] = useState<
+    Record<string, string | null>
+  >({});
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  const handleUploadEvidence = async (disputeId: string, file: File) => {
+  const handleUploadEvidence = async (disputeId: string, fileList: FileList) => {
+    const existingCount = evidenceById[disputeId]?.length ?? 0;
+    const remainingSlots = MAX_EVIDENCE_FILES - existingCount;
+    if (remainingSlots <= 0) {
+      showToast(
+        tx(
+          `Chỉ được đính kèm tối đa ${MAX_EVIDENCE_FILES} ảnh hoặc video.`,
+          `You can attach up to ${MAX_EVIDENCE_FILES} photos or videos.`,
+        ),
+      );
+      return;
+    }
+
+    const pickedFiles = Array.from(fileList).slice(0, remainingSlots);
+    const validFiles: File[] = [];
+    for (const file of pickedFiles) {
+      const mime = file.type.toLowerCase();
+      if (!ALLOWED_EVIDENCE_MIME_TYPES.has(mime)) {
+        showToast(
+          tx(
+            "Chỉ hỗ trợ ảnh (JPG, PNG, WebP, GIF) hoặc video (MP4, WebM, MOV).",
+            "Only images (JPG, PNG, WebP, GIF) or videos (MP4, WebM, MOV) are supported.",
+          ),
+        );
+        continue;
+      }
+      const isVideo = mime.startsWith("video/");
+      const maxSize = isVideo ? MAX_VIDEO_SIZE_BYTES : MAX_IMAGE_SIZE_BYTES;
+      if (file.size > maxSize) {
+        showToast(
+          isVideo
+            ? tx(
+                "Video vượt quá giới hạn 25MB. Vui lòng chọn video ngắn hơn.",
+                "Video exceeds the 25MB limit. Please choose a smaller video.",
+              )
+            : tx(
+                "Ảnh vượt quá giới hạn 10MB. Vui lòng chọn ảnh nhẹ hơn.",
+                "Image exceeds the 10MB limit. Please choose a smaller image.",
+              ),
+        );
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (validFiles.length === 0) return;
+
     setUploadingId(disputeId);
+    const uploadedUrls: string[] = [];
+    let failedCount = 0;
     try {
-      const uploaded = await uploadMedia(file, "dispute-evidence");
-      if (uploaded?.url) {
+      for (const file of validFiles) {
+        try {
+          const uploaded = await uploadMedia(file, "dispute-evidence");
+          if (uploaded?.url) {
+            uploadedUrls.push(uploaded.url);
+          }
+        } catch {
+          failedCount += 1;
+        }
+      }
+      if (uploadedUrls.length > 0) {
         setEvidenceById((prev) => ({
           ...prev,
-          [disputeId]: [...(prev[disputeId] ?? []), uploaded.url].slice(0, 8),
+          [disputeId]: [...(prev[disputeId] ?? []), ...uploadedUrls].slice(
+            0,
+            MAX_EVIDENCE_FILES,
+          ),
         }));
+        setRejectErrorById((prev) => ({ ...prev, [disputeId]: null }));
       }
-    } catch {
-      showToast(
-        tx("Không thể tải tệp bằng chứng lên.", "Unable to upload evidence file."),
-      );
+      if (failedCount > 0) {
+        showToast(
+          tx(
+            "Một số tệp bằng chứng không thể tải lên. Vui lòng thử lại.",
+            "Some evidence files could not be uploaded. Please try again.",
+          ),
+        );
+      }
     } finally {
       setUploadingId(null);
     }
@@ -79,22 +163,49 @@ export function SellerComplaintsTab({
     const trimmedNote = disputeNoteById[disputeId]?.trim() ?? "";
     const evidenceUrls = evidenceById[disputeId] ?? [];
 
-    if (decision === "REJECT" && (!trimmedNote || evidenceUrls.length === 0)) {
-      showToast(
-        tx(
-          "Khi từ chối hoàn tiền, vui lòng nhập lý do giải trình và đính kèm ít nhất 1 ảnh/video bằng chứng.",
-          "To reject, enter an explanation and attach at least 1 photo/video evidence.",
-        ),
-      );
-      return;
+    if (decision === "REJECT") {
+      if (!trimmedNote && evidenceUrls.length === 0) {
+        setRejectErrorById((prev) => ({
+          ...prev,
+          [disputeId]: tx(
+            "Vui lòng nhập lý do giải trình và đính kèm ít nhất 1 ảnh hoặc video bằng chứng.",
+            "Please enter an explanation and attach at least 1 photo or video.",
+          ),
+        }));
+        return;
+      }
+      if (!trimmedNote) {
+        setRejectErrorById((prev) => ({
+          ...prev,
+          [disputeId]: tx(
+            "Vui lòng nhập lý do giải trình cho Khách & Admin.",
+            "Please enter an explanation for the buyer and Admin.",
+          ),
+        }));
+        return;
+      }
+      if (evidenceUrls.length === 0) {
+        setRejectErrorById((prev) => ({
+          ...prev,
+          [disputeId]: tx(
+            "Vui lòng đính kèm ít nhất 1 ảnh hoặc video bằng chứng.",
+            "Please attach at least 1 photo or video as evidence.",
+          ),
+        }));
+        return;
+      }
     }
 
+    setRejectErrorById((prev) => ({ ...prev, [disputeId]: null }));
     onSetRespondingId(disputeId);
     try {
       const updated = await respondShopDispute(shopId, disputeId, {
         decision,
-        note: trimmedNote || undefined,
-        evidenceUrls: evidenceUrls.length > 0 ? evidenceUrls : undefined,
+        note: decision === "REJECT" ? trimmedNote : undefined,
+        evidenceUrls:
+          decision === "REJECT" && evidenceUrls.length > 0
+            ? evidenceUrls
+            : undefined,
       });
       onDisputeUpdated(disputeId, updated);
       setEvidenceById((prev) => {
@@ -102,6 +213,7 @@ export function SellerComplaintsTab({
         delete next[disputeId];
         return next;
       });
+      setRejectingId((prev) => (prev === disputeId ? null : prev));
       showToast(
         decision === "AGREE"
           ? tx("Đã đồng ý hoàn tiền cho khách.", "Refund approved.")
@@ -219,64 +331,7 @@ export function SellerComplaintsTab({
               </div>
 
               {d.status === "OPEN" ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
-                      {tx(
-                        "Bằng chứng phản biện của Shop (bắt buộc nếu từ chối):",
-                        "Shop counter-evidence (required if rejecting):",
-                      )}
-                    </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      <input
-                        accept="image/*,video/*"
-                        disabled={uploadingId === d.id || (evidenceById[d.id]?.length ?? 0) >= 8}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = "";
-                          if (file) void handleUploadEvidence(d.id, file);
-                        }}
-                        type="file"
-                      />
-                      <input
-                        className="sc-input"
-                        onChange={(e) =>
-                          setUrlDraftById((prev) => ({ ...prev, [d.id]: e.target.value }))
-                        }
-                        placeholder={tx("Hoặc dán URL ảnh/video đóng gói...", "Or paste evidence URL...")}
-                        style={{ flex: 1, minWidth: 200 }}
-                        type="url"
-                        value={urlDraftById[d.id] ?? ""}
-                      />
-                      <button
-                        className="sc-btn-outline"
-                        disabled={(evidenceById[d.id]?.length ?? 0) >= 8}
-                        onClick={() => {
-                          const trimmed = (urlDraftById[d.id] ?? "").trim();
-                          if (!trimmed) return;
-                          setEvidenceById((prev) => ({
-                            ...prev,
-                            [d.id]: [...(prev[d.id] ?? []), trimmed].slice(0, 8),
-                          }));
-                          setUrlDraftById((prev) => ({ ...prev, [d.id]: "" }));
-                        }}
-                        type="button"
-                      >
-                        {tx("Thêm URL", "Add URL")}
-                      </button>
-                    </div>
-                    {(evidenceById[d.id]?.length ?? 0) > 0 && (
-                      <EvidenceGallery
-                        onRemove={(idx) =>
-                          setEvidenceById((prev) => ({
-                            ...prev,
-                            [d.id]: (prev[d.id] ?? []).filter((_, i) => i !== idx),
-                          }))
-                        }
-                        urls={evidenceById[d.id]}
-                      />
-                    )}
-                  </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   <div
                     style={{
                       display: "flex",
@@ -285,34 +340,231 @@ export function SellerComplaintsTab({
                       alignItems: "center",
                     }}
                   >
-                    <input
-                      className="sc-input"
-                      onChange={(e) => onChangeNote(d.id, e.target.value)}
-                      placeholder={tx(
-                        "Nhập giải trình cho Khách & Admin (bắt buộc nếu từ chối)...",
-                        "Enter explanation (required when rejecting)...",
-                      )}
-                      style={{ flex: 1, minWidth: 220 }}
-                      type="text"
-                      value={disputeNoteById[d.id] ?? ""}
-                    />
                     <button
                       className="sc-btn-primary"
                       disabled={respondingDisputeId === d.id || uploadingId === d.id}
                       onClick={() => void handleDecision(d.id, "AGREE")}
+                      style={{ minHeight: 44, borderRadius: 4 }}
                       type="button"
                     >
-                      {tx("Đồng ý hoàn tiền", "Agree Refund")}
+                      {respondingDisputeId === d.id && rejectingId !== d.id
+                        ? tx("Đang xử lý...", "Processing...")
+                        : tx("Đồng ý hoàn tiền", "Agree Refund")}
                     </button>
                     <button
+                      aria-expanded={rejectingId === d.id}
                       className="sc-btn-outline"
                       disabled={respondingDisputeId === d.id || uploadingId === d.id}
-                      onClick={() => void handleDecision(d.id, "REJECT")}
+                      onClick={() => {
+                        setRejectErrorById((prev) => ({ ...prev, [d.id]: null }));
+                        setRejectingId((prev) => (prev === d.id ? null : d.id));
+                      }}
+                      style={{
+                        minHeight: 44,
+                        borderRadius: 4,
+                        borderColor:
+                          rejectingId === d.id
+                            ? "var(--text, #0f172a)"
+                            : "var(--border, #cbd5e1)",
+                      }}
                       type="button"
                     >
                       {tx("Từ chối (chuyển Admin)", "Reject (Escalate)")}
                     </button>
                   </div>
+
+                  {rejectingId === d.id && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 12,
+                        padding: 16,
+                        borderRadius: 4,
+                        border: "1px solid var(--border, #cbd5e1)",
+                        background: "var(--background, #f8fafc)",
+                      }}
+                    >
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <label
+                          htmlFor={`reject-reason-${d.id}`}
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: "var(--text, #0f172a)",
+                          }}
+                        >
+                          {tx(
+                            "Lý do từ chối hoàn tiền *",
+                            "Reason for rejecting refund *",
+                          )}
+                        </label>
+                        <textarea
+                          className="sc-input"
+                          id={`reject-reason-${d.id}`}
+                          onChange={(e) => {
+                            onChangeNote(d.id, e.target.value);
+                            if (rejectErrorById[d.id]) {
+                              setRejectErrorById((prev) => ({
+                                ...prev,
+                                [d.id]: null,
+                              }));
+                            }
+                          }}
+                          placeholder={tx(
+                            "Nhập giải trình chi tiết gửi Khách & Admin...",
+                            "Enter detailed explanation for buyer and Admin...",
+                          )}
+                          rows={3}
+                          style={{
+                            width: "100%",
+                            minHeight: 76,
+                            padding: "8px 12px",
+                            borderRadius: 4,
+                            resize: "vertical",
+                            lineHeight: 1.5,
+                          }}
+                          value={disputeNoteById[d.id] ?? ""}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            color: "var(--text, #0f172a)",
+                          }}
+                        >
+                          {tx(
+                            "Bằng chứng phản biện của Shop *",
+                            "Shop counter-evidence *",
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 12,
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                          }}
+                        >
+                          <input
+                            accept={EVIDENCE_FILE_ACCEPT}
+                            disabled={
+                              uploadingId === d.id ||
+                              (evidenceById[d.id]?.length ?? 0) >= MAX_EVIDENCE_FILES
+                            }
+                            multiple
+                            onChange={(e) => {
+                              const files = e.target.files;
+                              if (files && files.length > 0) {
+                                void handleUploadEvidence(d.id, files);
+                              }
+                              e.target.value = "";
+                            }}
+                            ref={(el) => {
+                              fileInputRefs.current[d.id] = el;
+                            }}
+                            style={{ display: "none" }}
+                            type="file"
+                          />
+                          <button
+                            className="sc-btn-outline"
+                            disabled={
+                              uploadingId === d.id ||
+                              (evidenceById[d.id]?.length ?? 0) >= MAX_EVIDENCE_FILES
+                            }
+                            onClick={() => fileInputRefs.current[d.id]?.click()}
+                            style={{
+                              minHeight: 44,
+                              borderRadius: 4,
+                              borderColor: "var(--border, #cbd5e1)",
+                              background: "var(--surface, #ffffff)",
+                              color: "var(--text, #0f172a)",
+                              padding: "0 16px",
+                            }}
+                            type="button"
+                          >
+                            {uploadingId === d.id
+                              ? tx("Đang tải tệp lên...", "Uploading...")
+                              : tx("Chọn ảnh hoặc video", "Choose photo or video")}
+                          </button>
+                          <span
+                            style={{
+                              fontSize: 12.5,
+                              color: "var(--muted, #475569)",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {tx(
+                              `Đã chọn ${evidenceById[d.id]?.length ?? 0}/${MAX_EVIDENCE_FILES} · JPG, PNG, WebP, GIF (≤ 10MB) hoặc MP4, WebM, MOV (≤ 25MB)`,
+                              `Selected ${evidenceById[d.id]?.length ?? 0}/${MAX_EVIDENCE_FILES} · JPG, PNG, WebP, GIF (≤ 10MB) or MP4, WebM, MOV (≤ 25MB)`,
+                            )}
+                          </span>
+                        </div>
+                        {(evidenceById[d.id]?.length ?? 0) > 0 && (
+                          <EvidenceGallery
+                            onRemove={(idx) =>
+                              setEvidenceById((prev) => ({
+                                ...prev,
+                                [d.id]: (prev[d.id] ?? []).filter((_, i) => i !== idx),
+                              }))
+                            }
+                            urls={evidenceById[d.id]}
+                          />
+                        )}
+                      </div>
+
+                      {rejectErrorById[d.id] && (
+                        <div
+                          role="alert"
+                          style={{
+                            fontSize: 13,
+                            color: "var(--error, #b91c1c)",
+                          }}
+                        >
+                          {rejectErrorById[d.id]}
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                        }}
+                      >
+                        <button
+                          className="sc-btn-primary"
+                          disabled={respondingDisputeId === d.id || uploadingId === d.id}
+                          onClick={() => void handleDecision(d.id, "REJECT")}
+                          style={{ minHeight: 44, borderRadius: 4 }}
+                          type="button"
+                        >
+                          {respondingDisputeId === d.id
+                            ? tx("Đang gửi...", "Submitting...")
+                            : tx(
+                                "Gửi từ chối (chuyển Admin)",
+                                "Submit rejection (escalate)",
+                              )}
+                        </button>
+                        <button
+                          className="sc-btn-outline"
+                          disabled={respondingDisputeId === d.id || uploadingId === d.id}
+                          onClick={() => {
+                            setRejectErrorById((prev) => ({ ...prev, [d.id]: null }));
+                            setRejectingId(null);
+                          }}
+                          style={{ minHeight: 44, borderRadius: 4 }}
+                          type="button"
+                        >
+                          {tx("Hủy", "Cancel")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

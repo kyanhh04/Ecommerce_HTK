@@ -19,13 +19,40 @@
 import React from "react";
 import type { ShopLoyaltyConfig, ShopLoyaltyReport } from "@/features/order/types";
 import type { ShopDetail } from "@/features/seller/seller-api";
+import type { SupportedLocale } from "@/lib/i18n/client";
 import { formatVND } from "@/lib/format";
-import { MonoIcon } from "./seller-dashboard-helpers";
+import {
+  formatDateTimeLocale,
+  formatShortOrderId,
+  MonoIcon,
+} from "./seller-dashboard-helpers";
+
+function formatLoyaltyOrderStatus(
+  status: string,
+  tx: (vi: string, en: string) => string,
+): string {
+  switch (status) {
+    case "PENDING":
+      return tx("Chờ xác nhận", "Pending");
+    case "CONFIRMED":
+      return tx("Đã xác nhận", "Confirmed");
+    case "PACKING":
+      return tx("Đang đóng gói", "Packing");
+    case "SHIPPING":
+      return tx("Đang giao", "Shipping");
+    case "DELIVERED":
+      return tx("Đã giao", "Delivered");
+    case "CANCELLATION_PENDING":
+      return tx("Chờ duyệt hủy", "Cancellation pending");
+    default:
+      return status;
+  }
+}
 
 export interface SellerFinanceEntry {
   id: string;
   time: string;
-  type: "COD_IN" | "FEE";
+  type: "COD_IN" | "FEE" | "LOYALTY";
   typeLabel: string;
   orderId: string;
   source: string;
@@ -42,11 +69,12 @@ interface SellerFinanceTabProps {
   pendingCodSettlementVnd: number;
   totalRevenueVnd: number;
   validOrdersCount: number;
-  financeFilter: "ALL" | "COD_IN" | "FEE";
-  onChangeFilter: (next: "ALL" | "COD_IN" | "FEE") => void;
+  financeFilter: "ALL" | "COD_IN" | "FEE" | "LOYALTY";
+  onChangeFilter: (next: "ALL" | "COD_IN" | "FEE" | "LOYALTY") => void;
   financeTransactions: SellerFinanceEntry[];
   shopLoyalty: ShopLoyaltyConfig | null;
   shopLoyaltyReport: ShopLoyaltyReport | null;
+  locale?: SupportedLocale;
   tx: (vi: string, en: string) => string;
 }
 
@@ -63,6 +91,7 @@ export function SellerFinanceTab({
   financeTransactions,
   shopLoyalty,
   shopLoyaltyReport,
+  locale = "vi",
   tx,
 }: SellerFinanceTabProps) {
   return (
@@ -172,6 +201,13 @@ export function SellerFinanceTab({
           >
             {tx("Phí dịch vụ nền tảng", "Platform service fees")}
           </button>
+          <button
+            className={`sc-filter-pill ${financeFilter === "LOYALTY" ? "is-active" : ""}`}
+            onClick={() => onChangeFilter("LOYALTY")}
+            type="button"
+          >
+            {tx("Bù điểm tích lũy", "Loyalty subsidy")}
+          </button>
         </div>
       </div>
 
@@ -190,27 +226,46 @@ export function SellerFinanceTab({
               </tr>
             </thead>
             <tbody>
-              {financeTransactions.map((entry) => (
-                <tr key={entry.id}>
-                  <td style={{ fontWeight: 700 }}>{entry.id}</td>
-                  <td style={{ color: "#71717a", fontSize: 13 }}>{entry.time}</td>
-                  <td style={{ fontWeight: 600 }}>{entry.typeLabel}</td>
-                  <td>{entry.orderId}</td>
-                  <td>{entry.source}</td>
+              {financeTransactions.length === 0 ? (
+                <tr>
                   <td
+                    colSpan={7}
                     style={{
-                      fontWeight: 700,
-                      fontVariantNumeric: "tabular-nums",
-                      color: entry.amountClass === "red" ? "#e5482d" : "#18181b",
+                      textAlign: "center",
+                      color: "#71717a",
+                      fontSize: 13,
+                      padding: "20px 12px",
                     }}
                   >
-                    {entry.amount}
-                  </td>
-                  <td>
-                    <span className="sc-pill-badge is-gray">{entry.statusLabel}</span>
+                    {tx(
+                      "Chưa có bút toán nào phù hợp với bộ lọc hiện tại.",
+                      "No financial entries match the selected filter.",
+                    )}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                financeTransactions.map((entry) => (
+                  <tr key={entry.id}>
+                    <td style={{ fontWeight: 700 }}>{entry.id}</td>
+                    <td style={{ color: "#71717a", fontSize: 13 }}>{entry.time}</td>
+                    <td style={{ fontWeight: 600 }}>{entry.typeLabel}</td>
+                    <td>{entry.orderId}</td>
+                    <td>{entry.source}</td>
+                    <td
+                      style={{
+                        fontWeight: 700,
+                        fontVariantNumeric: "tabular-nums",
+                        color: entry.amountClass === "red" ? "#e5482d" : "#18181b",
+                      }}
+                    >
+                      {entry.amount}
+                    </td>
+                    <td>
+                      <span className="sc-pill-badge is-gray">{entry.statusLabel}</span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -260,67 +315,243 @@ export function SellerFinanceTab({
                 style={{
                   padding: "8px 12px",
                   borderRadius: 4,
-                  border: "1px solid #e4e4e7",
-                  background: "#f6f6f7",
+                  border:
+                    shopLoyalty.shopSharePct === 0
+                      ? "1px solid #a7f3d0"
+                      : "1px solid #e4e4e7",
+                  background:
+                    shopLoyalty.shopSharePct === 0 ? "#ecfdf5" : "#f6f6f7",
                   fontSize: 13,
-                  color: "#18181b",
+                  color:
+                    shopLoyalty.shopSharePct === 0 ? "#065f46" : "#18181b",
+                  fontWeight: shopLoyalty.shopSharePct === 0 ? 600 : 400,
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {tx("Sàn chịu:", "Platform:")}{" "}
-                <strong>{shopLoyalty.platformSharePct}%</strong>
-                {" · "}
-                {tx("Shop chịu:", "Shop:")}{" "}
-                <strong>{shopLoyalty.shopSharePct}%</strong>
+                {shopLoyalty.shopSharePct === 0 ? (
+                  tx(
+                    "Sàn tài trợ 100% · Shop không mất phí",
+                    "Platform 100% · No shop fee",
+                  )
+                ) : (
+                  <>
+                    {tx("Sàn chịu:", "Platform:")}{" "}
+                    <strong>{shopLoyalty.platformSharePct}%</strong>
+                    {" · "}
+                    {tx("Shop chịu:", "Shop:")}{" "}
+                    <strong>{shopLoyalty.shopSharePct}%</strong>
+                  </>
+                )}
               </div>
             )}
           </div>
 
           {shopLoyaltyReport && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: 12,
-                paddingTop: 12,
-                borderTop: "1px solid #e4e4e7",
-                fontSize: 13,
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              <div>
-                <div style={{ color: "#71717a" }}>
-                  {tx("Đơn có dùng điểm", "Orders with points")}
+            <>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                  gap: 12,
+                  paddingTop: 12,
+                  borderTop: "1px solid #e4e4e7",
+                  fontSize: 13,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                <div>
+                  <div style={{ color: "#71717a" }}>
+                    {tx("Đơn có dùng điểm", "Orders with points")}
+                  </div>
+                  <strong style={{ fontSize: 16, color: "#18181b" }}>
+                    {shopLoyaltyReport.totalOrdersWithPoints}
+                  </strong>
+                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                    {tx("Đơn hợp lệ có khách đổi điểm", "Valid orders using points")}
+                  </div>
                 </div>
-                <strong style={{ fontSize: 16, color: "#18181b" }}>
-                  {shopLoyaltyReport.totalOrdersWithPoints}
-                </strong>
-              </div>
-              <div>
-                <div style={{ color: "#71717a" }}>
-                  {tx("Doanh thu từ đơn dùng điểm", "Revenue from point orders")}
+                <div>
+                  <div style={{ color: "#71717a" }}>
+                    {tx("Doanh thu từ đơn dùng điểm", "Revenue from point orders")}
+                  </div>
+                  <strong style={{ fontSize: 16, color: "#18181b" }}>
+                    {formatVND(shopLoyaltyReport.totalRevenueVnd)}
+                  </strong>
+                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                    {tx("Giá trị đơn trước khi trừ điểm", "Gross value before point discount")}
+                  </div>
                 </div>
-                <strong style={{ fontSize: 16, color: "#18181b" }}>
-                  {formatVND(shopLoyaltyReport.totalRevenueVnd)}
-                </strong>
-              </div>
-              <div>
-                <div style={{ color: "#71717a" }}>
-                  {tx("Sàn tài trợ lại cho Shop", "Platform subsidized")}
+                <div>
+                  <div style={{ color: "#71717a" }}>
+                    {tx("Tổng tiền giảm từ điểm", "Total point discount")}
+                  </div>
+                  <strong style={{ fontSize: 16, color: "#18181b" }}>
+                    {formatVND(shopLoyaltyReport.totalPointsDiscountVnd)}
+                  </strong>
+                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                    {tx("Tổng ưu đãi khách đã áp dụng", "Total buyer point discount")}
+                  </div>
                 </div>
-                <strong style={{ fontSize: 16, color: "#18181b" }}>
-                  {formatVND(shopLoyaltyReport.totalPlatformShareVnd)}
-                </strong>
-              </div>
-              <div>
-                <div style={{ color: "#71717a" }}>
-                  {tx("Chi phí đồng tài trợ Shop chịu", "Shop co-sponsored")}
+                <div>
+                  <div style={{ color: "#71717a" }}>
+                    {tx("Sàn tài trợ lại cho Shop", "Platform subsidized")}
+                  </div>
+                  <strong
+                    style={{
+                      fontSize: 16,
+                      color:
+                        shopLoyaltyReport.totalPlatformShareVnd > 0
+                          ? "#065f46"
+                          : "#18181b",
+                    }}
+                  >
+                    {formatVND(shopLoyaltyReport.totalPlatformShareVnd)}
+                  </strong>
+                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                    {tx("Sàn hoàn bù khi đối soát", "Reimbursed by platform")}
+                  </div>
                 </div>
-                <strong style={{ fontSize: 16, color: "#e5482d" }}>
-                  {formatVND(shopLoyaltyReport.totalShopShareVnd)}
-                </strong>
+                <div>
+                  <div style={{ color: "#71717a" }}>
+                    {tx("Chi phí đồng tài trợ Shop chịu", "Shop co-sponsored")}
+                  </div>
+                  <strong
+                    style={{
+                      fontSize: 16,
+                      color:
+                        shopLoyaltyReport.totalShopShareVnd > 0
+                          ? "#e5482d"
+                          : "#71717a",
+                    }}
+                  >
+                    {formatVND(shopLoyaltyReport.totalShopShareVnd)}
+                  </strong>
+                  <div style={{ fontSize: 11.5, color: "#71717a", marginTop: 2 }}>
+                    {shopLoyalty?.shopSharePct === 0
+                      ? tx("Đang miễn phí (0%)", "Waived (0%)")
+                      : tx("Khấu trừ từ tiền hàng Shop", "Deducted from shop payout")}
+                  </div>
+                </div>
               </div>
-            </div>
+
+              {shopLoyaltyReport.totalPointsDiscountVnd > 0 && (
+                <div
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: 4,
+                    background: "#f6f6f7",
+                    border: "1px solid #e4e4e7",
+                    fontSize: 12.5,
+                    color: "#3f3f46",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {tx(
+                    `Cơ chế đối soát: Tổng giảm từ điểm (${formatVND(shopLoyaltyReport.totalPointsDiscountVnd)}) = Sàn tài trợ lại (${formatVND(shopLoyaltyReport.totalPlatformShareVnd)}) + Shop đồng tài trợ (${formatVND(shopLoyaltyReport.totalShopShareVnd)})`,
+                    `Settlement formula: Total point discount (${formatVND(shopLoyaltyReport.totalPointsDiscountVnd)}) = Platform subsidy (${formatVND(shopLoyaltyReport.totalPlatformShareVnd)}) + Shop share (${formatVND(shopLoyaltyReport.totalShopShareVnd)})`,
+                  )}
+                </div>
+              )}
+
+              <div style={{ paddingTop: 4 }}>
+                <div
+                  style={{
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    color: "#18181b",
+                    marginBottom: 8,
+                  }}
+                >
+                  {tx(
+                    `Chi tiết đơn hàng có dùng điểm (${shopLoyaltyReport.orders.length})`,
+                    `Point-redeemed orders breakdown (${shopLoyaltyReport.orders.length})`,
+                  )}
+                </div>
+
+                {shopLoyaltyReport.orders.length === 0 ? (
+                  <div
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: 4,
+                      border: "1px dashed #d4d4d8",
+                      background: "#fafafa",
+                      fontSize: 13,
+                      color: "#71717a",
+                    }}
+                  >
+                    {tx(
+                      "Chưa có đơn hàng nào áp dụng điểm tích lũy. Số liệu đối soát và chi tiết từng đơn sẽ tự động cập nhật khi khách dùng điểm mua hàng tại gian hàng.",
+                      "No orders have used loyalty points yet. Settlement totals and per-order breakdown will update automatically when buyers redeem points at your shop.",
+                    )}
+                  </div>
+                ) : (
+                  <div className="sc-table-wrap">
+                    <table className="sc-table">
+                      <thead>
+                        <tr>
+                          <th>{tx("Mã đơn", "Order ID")}</th>
+                          <th>{tx("Thời gian", "Time")}</th>
+                          <th>{tx("Trạng thái", "Status")}</th>
+                          <th>{tx("Giá trị đơn (trước điểm)", "Order value (pre-points)")}</th>
+                          <th>{tx("Giảm bằng điểm", "Point discount")}</th>
+                          <th>{tx("Sàn bù cho Shop", "Platform subsidy")}</th>
+                          <th>{tx("Shop chịu", "Shop share")}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shopLoyaltyReport.orders.map((o) => (
+                          <tr key={o.shopOrderId}>
+                            <td style={{ fontWeight: 700 }}>
+                              {formatShortOrderId(o.shopOrderId)}
+                            </td>
+                            <td style={{ color: "#71717a", fontSize: 13 }}>
+                              {formatDateTimeLocale(o.createdAt, locale)}
+                            </td>
+                            <td>
+                              <span className="sc-pill-badge is-gray">
+                                {formatLoyaltyOrderStatus(o.status, tx)}
+                              </span>
+                            </td>
+                            <td style={{ fontVariantNumeric: "tabular-nums" }}>
+                              {formatVND(o.shopTotalVnd + o.pointsDiscountVnd)}
+                            </td>
+                            <td style={{ fontVariantNumeric: "tabular-nums" }}>
+                              -{formatVND(o.pointsDiscountVnd)}
+                            </td>
+                            <td
+                              style={{
+                                fontWeight: 600,
+                                fontVariantNumeric: "tabular-nums",
+                                color:
+                                  o.pointsPlatformShareVnd > 0
+                                    ? "#065f46"
+                                    : "#18181b",
+                              }}
+                            >
+                              {o.pointsPlatformShareVnd > 0
+                                ? `+${formatVND(o.pointsPlatformShareVnd)}`
+                                : formatVND(0)}
+                            </td>
+                            <td
+                              style={{
+                                fontWeight: o.pointsShopShareVnd > 0 ? 600 : 400,
+                                fontVariantNumeric: "tabular-nums",
+                                color:
+                                  o.pointsShopShareVnd > 0 ? "#e5482d" : "#71717a",
+                              }}
+                            >
+                              {o.pointsShopShareVnd > 0
+                                ? `-${formatVND(o.pointsShopShareVnd)}`
+                                : formatVND(0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </section>
       )}

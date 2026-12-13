@@ -98,6 +98,7 @@ export function SellerInboxPanel({
       const totalUnread = list.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
       onUnreadCountChange?.(totalUnread);
       setActiveId((cur) => cur || list[0]?.id || null);
+      if (!silent) setError(null);
     } catch (err) {
       if (!silent) {
         setError(
@@ -114,8 +115,9 @@ export function SellerInboxPanel({
   const loadMessages = useCallback(async (convId: string, silent = false) => {
     if (!silent) setLoadingThread(true);
     try {
-      const items = await listGatewayMessages(convId, 60);
+      const items = await listGatewayMessages(convId, 50);
       setMessages(items);
+      setError(null);
       const lastSeq = items.at(-1)?.sequence ?? 0;
       if (lastSeq > 0) {
         void markGatewayConversationRead(convId, lastSeq);
@@ -213,7 +215,10 @@ export function SellerInboxPanel({
         </div>
         <button
           className="sc-btn-outline"
-          onClick={() => void loadConversations(false)}
+          onClick={() => {
+            void loadConversations(false);
+            if (activeId) void loadMessages(activeId, false);
+          }}
           type="button"
         >
           {tx("Làm mới", "Refresh")}

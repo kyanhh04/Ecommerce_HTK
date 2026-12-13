@@ -36,6 +36,8 @@ export interface ShopDetail {
   ratingCount?: number;
   followerCount?: number;
   verifiedAt?: string | null;
+  autoQrLabel?: boolean;
+  prepTimeHours?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -56,6 +58,8 @@ export interface UpdateShopInput {
   email?: string;
   address?: string;
   logoUrl?: string;
+  autoQrLabel?: boolean;
+  prepTimeHours?: number;
 }
 
 export interface VariantOptionGroup {

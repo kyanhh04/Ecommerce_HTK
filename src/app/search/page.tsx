@@ -26,6 +26,8 @@ export default async function SearchPage({
     category?: string;
     mode?: string;
     imageQueryId?: string;
+    discountedOnly?: string;
+    flashSale?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -34,10 +36,15 @@ export default async function SearchPage({
   const initialImageQueryId = params.imageQueryId ?? null;
   const initialImageMode =
     params.mode === "image" || Boolean(initialImageQueryId);
+  const initialDiscountedOnly =
+    params.discountedOnly === "true" ||
+    params.discountedOnly === "1" ||
+    params.flashSale === "true";
 
   return (
     <SearchClientView
       initialCategoryId={initialCategoryId}
+      initialDiscountedOnly={initialDiscountedOnly}
       initialImageMode={initialImageMode}
       initialImageQueryId={initialImageQueryId}
       initialSearchQuery={initialQuery}

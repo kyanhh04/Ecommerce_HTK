@@ -168,6 +168,9 @@ export function SellerDashboardView({
   const [settingsLogoPreviewError, setSettingsLogoPreviewError] = useState(false);
   const [uploadingShopLogo, setUploadingShopLogo] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [autoQrSlip, setAutoQrSlip] = useState(true);
+  const [prepTime, setPrepTime] = useState("24H");
+  const [savingFulfillment, setSavingFulfillment] = useState(false);
 
   const syncSettingsFromShop = useCallback((shop: ShopDetail, profile?: SellerUserProfile | null) => {
     setSettingsName(shop.name || "");
@@ -177,6 +180,8 @@ export function SellerDashboardView({
     setSettingsDesc(shop.description || "");
     setSettingsLogoUrl(shop.logoUrl || "");
     setSettingsLogoPreviewError(false);
+    setAutoQrSlip(shop.autoQrLabel ?? true);
+    setPrepTime(shop.prepTimeHours === 48 ? "48H" : "24H");
   }, []);
 
   const fetchShopWorkspaceData = useCallback(async (shopId: string) => {
@@ -648,12 +653,9 @@ export function SellerDashboardView({
   }, [orders, orderFilter, orderSearch]);
 
   const selectedOrder = useMemo(() => {
-    if (selectedOrderId) {
-      const found = orders.find((o) => o.shopOrderId === selectedOrderId);
-      if (found) return found;
-    }
-    return filteredOrders[0] || orders[0] || null;
-  }, [orders, filteredOrders, selectedOrderId]);
+    if (!selectedOrderId) return null;
+    return orders.find((o) => o.shopOrderId === selectedOrderId) ?? null;
+  }, [orders, selectedOrderId]);
 
   const handleUpdateOrderStatus = async (
     orderId: string,
@@ -665,12 +667,61 @@ export function SellerDashboardView({
     try {
       await updateOrderStatus(shopRecord.id, orderId, nextStatus);
       const statusLabel = getOrderStatusMeta(nextStatus, locale).label;
-      showToast(
-        tx(
-          `Đã cập nhật đơn ${formatShortOrderId(orderId)} sang: ${statusLabel}`,
-          `Updated order ${formatShortOrderId(orderId)} to: ${statusLabel}`,
-        ),
-      );
+      const targetOrder = orders.find((o) => o.shopOrderId === orderId);
+      const shouldAutoBookQr =
+        nextStatus === "PACKING" &&
+        autoQrSlip &&
+        targetOrder &&
+        targetOrder.shippingMode === "shipping-v1" &&
+        targetOrder.hasShippingQuote &&
+        !sellerShipmentsByOrder[orderId];
+
+      if (shouldAutoBookQr) {
+        try {
+          const shipment = await bookSellerShipment(orderId);
+          setSellerShipmentsByOrder((prev) => ({
+            ...prev,
+            [orderId]: shipment,
+          }));
+          try {
+            const label = await getSellerShipmentLabel(shipment.shipmentId);
+            setLabelPreview({
+              order: { ...targetOrder, status: "PACKING" },
+              shipment,
+              label,
+            });
+          } catch {
+            // Shipment created; user can still open label manually
+          }
+          showToast(
+            tx(
+              `Đã chuyển sang Đang đóng gói và tự động tạo phiếu gửi QR (${shipment.trackingCode || formatShortOrderId(orderId)}).`,
+              `Moved to Packing and auto-generated QR shipping label (${shipment.trackingCode || formatShortOrderId(orderId)}).`,
+            ),
+          );
+        } catch (autoErr) {
+          const autoMsg =
+            autoErr instanceof Error
+              ? autoErr.message
+              : tx(
+                "Không thể tự động tạo phiếu gửi QR.",
+                "Could not auto-generate QR shipping label.",
+              );
+          showToast(
+            tx(
+              `Đã cập nhật đơn sang Đang đóng gói nhưng tự tạo phiếu QR lỗi: ${autoMsg}`,
+              `Moved to Packing, but auto QR label failed: ${autoMsg}`,
+            ),
+          );
+        }
+      } else {
+        showToast(
+          tx(
+            `Đã cập nhật đơn ${formatShortOrderId(orderId)} sang: ${statusLabel}`,
+            `Updated order ${formatShortOrderId(orderId)} to: ${statusLabel}`,
+          ),
+        );
+      }
       await fetchShopWorkspaceData(shopRecord.id);
     } catch (err) {
       const msg =
@@ -719,6 +770,34 @@ export function SellerDashboardView({
   const selectedShipment = selectedOrder
     ? sellerShipmentsByOrder[selectedOrder.shopOrderId] ?? null
     : null;
+
+  const closeOrderDetailModal = useCallback(() => {
+    setSelectedOrderId(null);
+    setSelectedOrderEvents([]);
+    setSelectedOrderSettlement(null);
+  }, []);
+
+  const openOrderDetailModal = useCallback(
+    (orderId: string) => {
+      if (orderId !== selectedOrderId) {
+        setSelectedOrderEvents([]);
+        setSelectedOrderSettlement(null);
+      }
+      setSelectedOrderId(orderId);
+    },
+    [selectedOrderId],
+  );
+
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeOrderDetailModal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedOrder, closeOrderDetailModal]);
 
   useEffect(() => {
     if (!selectedOrder) return;
@@ -869,8 +948,8 @@ export function SellerDashboardView({
       setParcelVersion(saved.version);
       showToast(
         tx(
-          "Đã lưu thông số đóng gói vận chuyển cho SKU.",
-          "Saved SKU shipping parcel profile.",
+          "Đã lưu thông số đóng gói vận chuyển cho phân loại.",
+          "Saved variant shipping parcel profile.",
         ),
       );
       setParcelModalProduct(null);
@@ -977,6 +1056,9 @@ export function SellerDashboardView({
   const [prodImageUrl, setProdImageUrl] = useState("");
   const [prodDesc, setProdDesc] = useState("");
   const [publishMode, setPublishMode] = useState<"NOW" | "HIDDEN">("NOW");
+  const [hasVariants, setHasVariants] = useState(false);
+  const [singlePrice, setSinglePrice] = useState("");
+  const [singleStock, setSingleStock] = useState("");
   const [useMatrixMode, setUseMatrixMode] = useState(false);
   const [optionGroups, setOptionGroups] = useState<VariantOptionDraft[]>([
     { id: "opt-1", name: "Màu sắc", rawValues: "" },
@@ -985,6 +1067,33 @@ export function SellerDashboardView({
   const [variants, setVariants] = useState<VariantDraft[]>([
     { id: "v-init-1", name: "", price: "", stock: "", imageUrl: "" },
   ]);
+
+  const handleEnableVariants = () => {
+    if (
+      variants.length === 1 &&
+      !variants[0].price &&
+      !variants[0].stock &&
+      (singlePrice || singleStock)
+    ) {
+      setVariants([
+        {
+          ...variants[0],
+          price: singlePrice,
+          stock: singleStock,
+        },
+      ]);
+    }
+    setHasVariants(true);
+  };
+
+  const handleDisableVariants = () => {
+    if (!singlePrice && variants[0]?.price) {
+      setSinglePrice(variants[0].price);
+      setSingleStock(variants[0].stock);
+    }
+    setHasVariants(false);
+    setUseMatrixMode(false);
+  };
   const [submittingProduct, setSubmittingProduct] = useState(false);
   const [uploadingProductImage, setUploadingProductImage] = useState(false);
   const [uploadingVariantId, setUploadingVariantId] = useState<string | null>(
@@ -1137,7 +1246,7 @@ export function SellerDashboardView({
     showToast(
       tx(
         `Đã tạo ${combos.length} phân loại hàng!`,
-        `Generated ${combos.length} SKU combinations!`,
+        `Generated ${combos.length} product variants!`,
       ),
     );
   };
@@ -1159,25 +1268,45 @@ export function SellerDashboardView({
       return;
     }
 
-    const validVariants = variants
-      .map((v) => ({
-        variantName: v.name.trim() || tx("Mặc định", "Default"),
-        unitPriceVnd: Number(v.price.replace(/[^\d]/g, "")),
-        stock: Number(v.stock.replace(/[^\d]/g, "")) || 0,
-        imageUrl:
-          v.imageUrl && v.imageUrl.trim().startsWith("https://")
-            ? v.imageUrl.trim()
-            : undefined,
-        attributes: v.attributes,
-      }))
-      .filter((v) => v.unitPriceVnd > 0);
+    const validVariants = hasVariants
+      ? variants
+        .map((v) => ({
+          variantName: v.name.trim() || tx("Mặc định", "Default"),
+          unitPriceVnd: Number(v.price.replace(/[^\d]/g, "")),
+          stock: Number(v.stock.replace(/[^\d]/g, "")) || 0,
+          imageUrl:
+            v.imageUrl && v.imageUrl.trim().startsWith("https://")
+              ? v.imageUrl.trim()
+              : undefined,
+          attributes: v.attributes,
+        }))
+        .filter((v) => v.unitPriceVnd > 0)
+      : (() => {
+        const unitPriceVnd = Number(singlePrice.replace(/[^\d]/g, ""));
+        const stock = Number(singleStock.replace(/[^\d]/g, "")) || 0;
+        if (!Number.isFinite(unitPriceVnd) || unitPriceVnd <= 0) return [];
+        return [
+          {
+            variantName: tx("Mặc định", "Default"),
+            unitPriceVnd,
+            stock,
+            imageUrl: undefined,
+            attributes: undefined,
+          },
+        ];
+      })();
 
     if (validVariants.length === 0) {
       showToast(
-        tx(
-          "Vui lòng nhập giá bán hợp lệ (> 0 ₫) cho ít nhất 1 phân loại hàng.",
-          "Please enter a valid selling price (> 0 ₫) for at least 1 variant.",
-        ),
+        hasVariants
+          ? tx(
+            "Vui lòng nhập giá bán hợp lệ (> 0 ₫) cho ít nhất 1 phân loại hàng.",
+            "Please enter a valid selling price (> 0 ₫) for at least 1 variant.",
+          )
+          : tx(
+            "Vui lòng nhập giá bán hợp lệ (> 0 ₫).",
+            "Please enter a valid selling price (> 0 ₫).",
+          ),
       );
       return;
     }
@@ -1198,21 +1327,22 @@ export function SellerDashboardView({
       imageList.push(FALLBACK_PRODUCT_IMAGE);
     }
 
-    const parsedVariantOptions = useMatrixMode
-      ? optionGroups
-        .map((g) => ({
-          name: g.name.trim(),
-          values: [
-            ...new Set(
-              g.rawValues
-                .split(",")
-                .map((v) => v.trim())
-                .filter(Boolean),
-            ),
-          ],
-        }))
-        .filter((g) => g.name.length > 0 && g.values.length > 0)
-      : undefined;
+    const parsedVariantOptions =
+      hasVariants && useMatrixMode
+        ? optionGroups
+          .map((g) => ({
+            name: g.name.trim(),
+            values: [
+              ...new Set(
+                g.rawValues
+                  .split(",")
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+              ),
+            ],
+          }))
+          .filter((g) => g.name.length > 0 && g.values.length > 0)
+        : undefined;
 
     setSubmittingProduct(true);
     try {
@@ -1262,6 +1392,10 @@ export function SellerDashboardView({
       setProdTitle("");
       setProdImageUrl("");
       setProdDesc("");
+      setHasVariants(false);
+      setUseMatrixMode(false);
+      setSinglePrice("");
+      setSingleStock("");
       setVariants([{ id: `v-${Date.now()}`, name: "", price: "", stock: "" }]);
       await fetchShopWorkspaceData(shopRecord.id);
       setActiveTab("products");
@@ -1359,7 +1493,7 @@ export function SellerDashboardView({
     if (!shopRecord) return;
     const targetSku = adjustSkuId || enrichedSkus[0]?.skuId;
     if (!targetSku) {
-      showToast(tx("Vui lòng chọn mã SKU cần điều chỉnh.", "Please select a SKU to adjust."));
+      showToast(tx("Vui lòng chọn phân loại cần điều chỉnh.", "Please select a variant to adjust."));
       return;
     }
     const qty = Number(adjustDelta);
@@ -1564,14 +1698,14 @@ export function SellerDashboardView({
   };
 
   // Finance states (derived from real orders)
-  const [financeFilter, setFinanceFilter] = useState<"ALL" | "COD_IN" | "FEE">("ALL");
+  const [financeFilter, setFinanceFilter] = useState<"ALL" | "COD_IN" | "FEE" | "LOYALTY">("ALL");
 
   const financeTransactions = useMemo(() => {
     const isEn = locale === "en";
     const txs: Array<{
       id: string;
       time: string;
-      type: "COD_IN" | "FEE";
+      type: "COD_IN" | "FEE" | "LOYALTY";
       typeLabel: string;
       orderId: string;
       source: string;
@@ -1626,9 +1760,55 @@ export function SellerDashboardView({
       });
     }
 
+    for (const lo of shopLoyaltyReport?.orders ?? []) {
+      const shortOrder = formatShortOrderId(lo.shopOrderId);
+      const timeStr = formatDateTimeLocale(lo.createdAt, locale);
+      const isDone = lo.status === "DELIVERED";
+
+      if (lo.pointsPlatformShareVnd > 0) {
+        txs.push({
+          id: `#PTS-${lo.shopOrderId.slice(0, 6).toUpperCase()}`,
+          time: timeStr,
+          type: "LOYALTY",
+          typeLabel: isEn ? "Loyalty platform subsidy" : "Sàn bù điểm tích lũy",
+          orderId: shortOrder,
+          source: isEn ? `${platformName} Loyalty` : `Quỹ điểm ${platformName}`,
+          amount: `+${formatVND(lo.pointsPlatformShareVnd)}`,
+          amountClass: "green",
+          statusLabel: isDone
+            ? isEn
+              ? "Settled"
+              : "Đã cộng đối soát"
+            : isEn
+              ? "Pending settlement"
+              : "Chờ đối soát",
+        });
+      }
+
+      if (lo.pointsShopShareVnd > 0) {
+        txs.push({
+          id: `#PTS-SH-${lo.shopOrderId.slice(0, 6).toUpperCase()}`,
+          time: timeStr,
+          type: "LOYALTY",
+          typeLabel: isEn ? "Loyalty shop co-sponsor" : "Đồng tài trợ điểm (Shop)",
+          orderId: shortOrder,
+          source: isEn ? `${platformName} Loyalty` : `Quỹ điểm ${platformName}`,
+          amount: `-${formatVND(lo.pointsShopShareVnd)}`,
+          amountClass: "red",
+          statusLabel: isDone
+            ? isEn
+              ? "Deducted"
+              : "Đã khấu trừ"
+            : isEn
+              ? "Estimated"
+              : "Tạm tính",
+        });
+      }
+    }
+
     if (financeFilter === "ALL") return txs;
     return txs.filter((t) => t.type === financeFilter);
-  }, [validOrders, financeFilter, platformName, locale]);
+  }, [validOrders, shopLoyaltyReport, financeFilter, platformName, locale]);
 
   const availableWalletBalanceVnd = useMemo(
     () => Math.round(deliveredRevenueVnd * 0.96),
@@ -1651,8 +1831,46 @@ export function SellerDashboardView({
   const [carrierViettel, setCarrierViettel] = useState(true);
   const [carrierVnpost, setCarrierVnpost] = useState(true);
   const [carrierExpress, setCarrierExpress] = useState(false);
-  const [autoQrSlip, setAutoQrSlip] = useState(true);
-  const [prepTime, setPrepTime] = useState("24H");
+
+  const handleUpdateFulfillmentSetting = async (patch: {
+    autoQrLabel?: boolean;
+    prepTimeHours?: number;
+  }) => {
+    if (!shopRecord || savingFulfillment) return;
+    const prevAutoQr = autoQrSlip;
+    const prevPrepTime = prepTime;
+    if (patch.autoQrLabel !== undefined) {
+      setAutoQrSlip(patch.autoQrLabel);
+    }
+    if (patch.prepTimeHours !== undefined) {
+      setPrepTime(patch.prepTimeHours === 48 ? "48H" : "24H");
+    }
+    setSavingFulfillment(true);
+    try {
+      const updated = await updateMyShop(patch);
+      setShopRecord(updated);
+      syncSettingsFromShop(updated, userProfile);
+      showToast(
+        tx(
+          "Đã lưu cài đặt xử lý đơn hàng.",
+          "Order fulfillment setting saved.",
+        ),
+      );
+    } catch (err) {
+      setAutoQrSlip(prevAutoQr);
+      setPrepTime(prevPrepTime);
+      showToast(
+        err instanceof Error
+          ? err.message
+          : tx(
+            "Không thể lưu cài đặt xử lý đơn hàng.",
+            "Failed to save fulfillment setting.",
+          ),
+      );
+    } finally {
+      setSavingFulfillment(false);
+    }
+  };
 
   const settingsNameTrimmed = settingsName.trim();
   const settingsNameInvalid =
@@ -1740,6 +1958,8 @@ export function SellerDashboardView({
         address: settingsAddress.trim() || undefined,
         description: settingsDesc.trim() || undefined,
         logoUrl: settingsLogoUrl.trim() || undefined,
+        autoQrLabel: autoQrSlip,
+        prepTimeHours: prepTime === "48H" ? 48 : 24,
       });
       setShopRecord(updated);
       setLogoLoadError(false);
@@ -2350,7 +2570,7 @@ export function SellerDashboardView({
                                   <button
                                     className="sc-btn-primary"
                                     onClick={() => {
-                                      setSelectedOrderId(o.shopOrderId);
+                                      openOrderDetailModal(o.shopOrderId);
                                       setActiveTab("orders");
                                     }}
                                     style={{ padding: "6px 14px", fontSize: 12 }}
@@ -2389,7 +2609,7 @@ export function SellerDashboardView({
                             {tx("Cảnh báo sắp hết hàng", "Low stock alerts")}
                           </h2>
                           <span className="sc-pill-badge is-red">
-                            {lowStockSkus.length} SKU
+                            {lowStockSkus.length} {tx("phân loại", "variants")}
                           </span>
                         </div>
                       </div>
@@ -2635,7 +2855,7 @@ export function SellerDashboardView({
                             return (
                               <tr
                                 key={order.shopOrderId}
-                                onClick={() => setSelectedOrderId(order.shopOrderId)}
+                                onClick={() => openOrderDetailModal(order.shopOrderId)}
                                 style={{
                                   cursor: "pointer",
                                   background: isSelected ? "#f6f6f7" : undefined,
@@ -2847,7 +3067,7 @@ export function SellerDashboardView({
                                       )}
                                     <button
                                       className="sc-btn-outline"
-                                      onClick={() => setSelectedOrderId(order.shopOrderId)}
+                                      onClick={() => openOrderDetailModal(order.shopOrderId)}
                                       style={{ padding: "5px 10px", fontSize: 12 }}
                                       type="button"
                                     >
@@ -2864,28 +3084,89 @@ export function SellerDashboardView({
                   </div>
                 </div>
 
-                {/* Selected Order Detail View */}
+                {/* Selected Order Detail Popup Modal */}
                 {selectedOrder && (
-                  <>
+                  <div
+                    onClick={closeOrderDetailModal}
+                    role="presentation"
+                    style={{
+                      position: "fixed",
+                      inset: 0,
+                      background: "rgba(24, 24, 27, 0.45)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 16,
+                      zIndex: 100,
+                    }}
+                  >
                     <div
-                      className="sc-page-header"
-                      style={{ marginTop: 12, paddingTop: 16, borderTop: "1px solid #e4e4e7" }}
+                      aria-labelledby="seller-order-detail-modal-title"
+                      aria-modal="true"
+                      onClick={(e) => e.stopPropagation()}
+                      role="dialog"
+                      style={{
+                        width: "100%",
+                        maxWidth: 1040,
+                        maxHeight: "90vh",
+                        overflowY: "auto",
+                        background: "#f8fafc",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 8,
+                        padding: 20,
+                        boxShadow: "0 16px 40px rgba(24, 24, 27, 0.2)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 16,
+                      }}
                     >
-                      <div className="sc-title-row">
-                        <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>
-                          {tx("Chi tiết đơn", "Order details")}{" "}
-                          {formatShortOrderId(selectedOrder.shopOrderId)}
-                        </h2>
-                        <span
-                          className={`sc-pill-badge ${getOrderStatusMeta(selectedOrder.status, locale).badgeClass}`}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 12,
+                          paddingBottom: 12,
+                          borderBottom: "1px solid #e4e4e7",
+                        }}
+                      >
+                        <div className="sc-title-row">
+                          <h2
+                            id="seller-order-detail-modal-title"
+                            style={{ fontSize: 18, fontWeight: 600, margin: 0 }}
+                          >
+                            {tx("Chi tiết đơn", "Order details")}{" "}
+                            {formatShortOrderId(selectedOrder.shopOrderId)}
+                          </h2>
+                          <span
+                            className={`sc-pill-badge ${getOrderStatusMeta(selectedOrder.status, locale).badgeClass}`}
+                          >
+                            {getOrderStatusMeta(selectedOrder.status, locale).label}
+                          </span>
+                          <span className="sc-pill-badge is-gray">
+                            {selectedOrder.paymentMethod || "COD"}
+                          </span>
+                        </div>
+                        <button
+                          aria-label={tx("Đóng", "Close")}
+                          onClick={closeOrderDetailModal}
+                          style={{
+                            width: 36,
+                            height: 36,
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 4,
+                            background: "#ffffff",
+                            color: "#18181b",
+                            fontSize: 18,
+                            lineHeight: 1,
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                          type="button"
                         >
-                          {getOrderStatusMeta(selectedOrder.status, locale).label}
-                        </span>
-                        <span className="sc-pill-badge is-gray">
-                          {selectedOrder.paymentMethod || "COD"}
-                        </span>
+                          ×
+                        </button>
                       </div>
-                    </div>
 
                     <div className="sc-two-col-layout">
                       <div className="sc-stack">
@@ -3425,7 +3706,8 @@ export function SellerDashboardView({
                         </div>
                       </div>
                     </div>
-                  </>
+                    </div>
+                  </div>
                 )}
               </main>
             )}
@@ -3521,7 +3803,7 @@ export function SellerDashboardView({
                       </div>
                       <div>
                         <div style={{ fontSize: 11, color: "#71717a", fontWeight: 600 }}>
-                          {tx("Tổng phân loại SKU", "Total SKU variants")}
+                          {tx("Tổng phân loại hàng", "Total variants")}
                         </div>
                         <div
                           style={{
@@ -3531,7 +3813,7 @@ export function SellerDashboardView({
                             fontVariantNumeric: "tabular-nums",
                           }}
                         >
-                          {enrichedSkus.length} SKU
+                          {enrichedSkus.length} {tx("phân loại", "variants")}
                         </div>
                       </div>
                       <div>
@@ -3562,7 +3844,7 @@ export function SellerDashboardView({
                             fontVariantNumeric: "tabular-nums",
                           }}
                         >
-                          {lowStockSkus.length} SKU
+                          {lowStockSkus.length} {tx("phân loại", "variants")}
                         </div>
                       </div>
                     </div>
@@ -4093,33 +4375,103 @@ export function SellerDashboardView({
                             display: "flex",
                             justifyContent: "space-between",
                             alignItems: "center",
+                            gap: 12,
+                            flexWrap: "wrap",
                             marginBottom: 14,
                           }}
                         >
                           <div>
                             <div style={{ fontSize: 14.5, fontWeight: 600 }}>
-                              {tx("Phân loại hàng & Giá bán", "Variants & Pricing")}
+                              {tx("Giá bán & Phân loại hàng", "Pricing & Variants")}
                             </div>
                             <div style={{ fontSize: 12, color: "#71717a" }}>
-                              {tx(
-                                "Nhập phân loại đơn giản hoặc tạo nhanh theo nhiều thuộc tính (Màu sắc, Kích cỡ...)",
-                                "Add variants manually or generate by multiple attributes (Color, Size...)",
-                              )}
+                              {hasVariants
+                                ? tx(
+                                  "Nhập phân loại đơn giản hoặc tạo nhanh theo nhiều thuộc tính (Màu sắc, Kích cỡ...)",
+                                  "Add variants manually or generate by multiple attributes (Color, Size...)",
+                                )
+                                : tx(
+                                  "Sản phẩm đơn giản chỉ dùng 1 ảnh đại diện, 1 mức giá và tồn kho — không cần nhập màu sắc hay kích cỡ.",
+                                  "Simple product using 1 thumbnail image, 1 price, and stock — no color or size needed.",
+                                )}
                             </div>
                           </div>
-                          <button
-                            className="sc-btn-outline"
-                            onClick={() => setUseMatrixMode((prev) => !prev)}
-                            style={{ padding: "6px 12px", fontSize: 12 }}
-                            type="button"
-                          >
-                            {useMatrixMode
-                              ? tx("Chuyển về nhập đơn giản", "Switch to simple list")
-                              : tx("Phân loại nhiều thuộc tính", "Multi-attribute variants")}
-                          </button>
+                          {!hasVariants ? (
+                            <button
+                              className="sc-btn-outline"
+                              onClick={handleEnableVariants}
+                              style={{ padding: "6px 12px", fontSize: 12 }}
+                              type="button"
+                            >
+                              {tx("+ Thêm phân loại hàng", "+ Enable variants")}
+                            </button>
+                          ) : (
+                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                              <button
+                                className="sc-btn-outline"
+                                onClick={() => setUseMatrixMode((prev) => !prev)}
+                                style={{ padding: "6px 12px", fontSize: 12 }}
+                                type="button"
+                              >
+                                {useMatrixMode
+                                  ? tx("Chuyển về nhập đơn giản", "Switch to simple list")
+                                  : tx("Phân loại nhiều thuộc tính", "Multi-attribute variants")}
+                              </button>
+                              <button
+                                className="sc-btn-outline"
+                                onClick={handleDisableVariants}
+                                style={{ padding: "6px 12px", fontSize: 12 }}
+                                type="button"
+                              >
+                                {tx("Dùng sản phẩm đơn", "Switch to simple product")}
+                              </button>
+                            </div>
+                          )}
                         </div>
 
-                        {useMatrixMode && (
+                        {!hasVariants ? (
+                          <div
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                              gap: 14,
+                            }}
+                          >
+                            <div>
+                              <label className="sc-field-label" htmlFor="prod-single-price">
+                                <span>
+                                  {tx("Giá bán (VND)", "Price (VND)")}{" "}
+                                  <span style={{ color: "#e5482d" }}>*</span>
+                                </span>
+                              </label>
+                              <input
+                                className="sc-input"
+                                id="prod-single-price"
+                                min={1}
+                                onChange={(e) => setSinglePrice(e.target.value)}
+                                placeholder={tx("Ví dụ: 450000", "e.g. 450000")}
+                                type="number"
+                                value={singlePrice}
+                              />
+                            </div>
+                            <div>
+                              <label className="sc-field-label" htmlFor="prod-single-stock">
+                                <span>{tx("Tồn kho ban đầu", "Initial stock")}</span>
+                              </label>
+                              <input
+                                className="sc-input"
+                                id="prod-single-stock"
+                                min={0}
+                                onChange={(e) => setSingleStock(e.target.value)}
+                                placeholder={tx("Ví dụ: 50", "e.g. 50")}
+                                type="number"
+                                value={singleStock}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            {useMatrixMode && (
                           <div
                             style={{
                               background: "#f6f6f7",
@@ -4434,6 +4786,8 @@ export function SellerDashboardView({
                         >
                           {tx("+ Thêm phân loại hàng", "+ Add variant")}
                         </button>
+                          </>
+                        )}
                       </div>
 
                       {/* Description */}
@@ -4582,8 +4936,8 @@ export function SellerDashboardView({
                         className="sc-search-input"
                         onChange={(e) => setInvSearch(e.target.value)}
                         placeholder={tx(
-                          "Tìm tên sản phẩm, phân loại, SKU...",
-                          "Search product, variant, SKU...",
+                          "Tìm tên sản phẩm, phân loại, mã hàng...",
+                          "Search product, variant, item code...",
                         )}
                         type="text"
                         value={invSearch}
@@ -4603,7 +4957,7 @@ export function SellerDashboardView({
 
                 <div className="sc-kpi-grid-4">
                   <div className="sc-kpi-box">
-                    <span className="sc-kpi-title">{tx("Tổng mã SKU", "Total SKUs")}</span>
+                    <span className="sc-kpi-title">{tx("Tổng phân loại", "Total variants")}</span>
                     <div
                       className="sc-kpi-value"
                       style={{ fontVariantNumeric: "tabular-nums" }}
@@ -4657,7 +5011,7 @@ export function SellerDashboardView({
                       onClick={() => setInvFilter("ALL")}
                       type="button"
                     >
-                      {tx("Tất cả SKU", "All SKUs")} ({enrichedSkus.length})
+                      {tx("Tất cả phân loại", "All variants")} ({enrichedSkus.length})
                     </button>
                     <button
                       className={`sc-filter-pill ${invFilter === "SAFE" ? "is-active" : ""}`}
@@ -4926,7 +5280,7 @@ export function SellerDashboardView({
 
                       <div>
                         <label className="sc-field-label" htmlFor="inv-sku-select">
-                          {tx("Phân loại sản phẩm (SKU)", "Product variant (SKU)")}
+                          {tx("Phân loại sản phẩm", "Product variant")}
                         </label>
                         <select
                           className="sc-input"
@@ -5116,7 +5470,7 @@ export function SellerDashboardView({
                       </h1>
                       <span className="sc-pill-badge is-mint">
                         {activePromoSkus.length}{" "}
-                        {tx("SKU đang giảm giá", "SKUs on sale")}
+                        {tx("phân loại đang giảm giá", "variants on sale")}
                       </span>
                     </div>
                   </div>
@@ -5141,7 +5495,7 @@ export function SellerDashboardView({
                       onClick={() => setMarketingMode("FLASH_SALE")}
                       type="button"
                     >
-                      {tx("Flash Sale Theo SKU", "SKU Flash Sale")} ({activePromoSkus.length})
+                      {tx("Flash Sale theo phân loại", "Variant Flash Sale")} ({activePromoSkus.length})
                     </button>
                   </div>
                 </div>
@@ -5154,13 +5508,13 @@ export function SellerDashboardView({
                     <div className="sc-kpi-grid-3">
                       <div className="sc-kpi-box">
                         <span className="sc-kpi-title">
-                          {tx("Phân loại đang chạy Flash Sale", "SKUs on Flash Sale")}
+                          {tx("Phân loại đang chạy Flash Sale", "Variants on Flash Sale")}
                         </span>
                         <div
                           className="sc-kpi-value"
                           style={{ color: "#e5482d", fontVariantNumeric: "tabular-nums" }}
                         >
-                          {activePromoSkus.length} / {enrichedSkus.length} SKU
+                          {activePromoSkus.length} / {enrichedSkus.length} {tx("phân loại", "variants")}
                         </div>
                         <div className="sc-kpi-foot">
                           {tx(
@@ -5195,13 +5549,13 @@ export function SellerDashboardView({
 
                       <div className="sc-kpi-box">
                         <span className="sc-kpi-title">
-                          {tx("Phân loại giữ giá niêm yết", "Regular priced SKUs")}
+                          {tx("Phân loại giữ giá niêm yết", "Regular priced variants")}
                         </span>
                         <div
                           className="sc-kpi-value"
                           style={{ fontVariantNumeric: "tabular-nums" }}
                         >
-                          {enrichedSkus.length - activePromoSkus.length} SKU
+                          {enrichedSkus.length - activePromoSkus.length} {tx("phân loại", "variants")}
                         </div>
                         <div className="sc-kpi-foot">
                           {tx(
@@ -5217,7 +5571,7 @@ export function SellerDashboardView({
                       <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>
                         {tx(
                           "Thiết lập chương trình giảm giá / Đưa sản phẩm lên Flash Sale",
-                          "Configure SKU discount / Add item to Flash Sale",
+                          "Configure variant discount / Add item to Flash Sale",
                         )}
                       </div>
 
@@ -5231,7 +5585,7 @@ export function SellerDashboardView({
                       >
                         <div>
                           <label className="sc-field-label" htmlFor="promo-sku-select">
-                            {tx("Chọn sản phẩm & phân loại (SKU)", "Select product & variant (SKU)")}
+                            {tx("Chọn sản phẩm & phân loại", "Select product & variant")}
                           </label>
                           <select
                             className="sc-input"
@@ -5574,6 +5928,7 @@ export function SellerDashboardView({
                 deliveredOrdersCount={deliveredOrders.length}
                 financeFilter={financeFilter}
                 financeTransactions={financeTransactions}
+                locale={locale}
                 onChangeFilter={setFinanceFilter}
                 pendingCodSettlementVnd={pendingCodSettlementVnd}
                 shopLoyalty={shopLoyalty}
@@ -6328,7 +6683,13 @@ export function SellerDashboardView({
                       <select
                         aria-label={tx("Thời gian chuẩn bị hàng", "Order preparation time")}
                         className="sc-select"
-                        onChange={(e) => setPrepTime(e.target.value)}
+                        disabled={savingFulfillment}
+                        onChange={(e) => {
+                          const hours = e.target.value === "48H" ? 48 : 24;
+                          void handleUpdateFulfillmentSetting({
+                            prepTimeHours: hours,
+                          });
+                        }}
                         style={{ width: "100%", marginBottom: 12 }}
                         value={prepTime}
                       >
@@ -6347,8 +6708,14 @@ export function SellerDashboardView({
                         </span>
                         <button
                           aria-label={tx("Tự động tạo phiếu", "Auto-generate shipping label")}
+                          aria-pressed={autoQrSlip}
                           className={`sc-switch ${autoQrSlip ? "is-on" : ""}`}
-                          onClick={() => setAutoQrSlip(!autoQrSlip)}
+                          disabled={savingFulfillment}
+                          onClick={() =>
+                            void handleUpdateFulfillmentSetting({
+                              autoQrLabel: !autoQrSlip,
+                            })
+                          }
                           type="button"
                         >
                           <span className="sc-switch-thumb" />

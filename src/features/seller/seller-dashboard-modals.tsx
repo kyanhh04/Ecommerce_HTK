@@ -16,7 +16,8 @@
 
 "use client";
 
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   createShopCategoryRequest,
   type SellerCategoryRequest,
@@ -54,7 +55,35 @@ export function SellerShippingLabelModal({
   tx,
 }: ShippingLabelModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [qrResult, setQrResult] = useState<{
+    code: string;
+    dataUrl: string;
+  } | null>(null);
   useDialogA11y({ open: Boolean(labelPreview), onClose, dialogRef });
+
+  const trackingCode = labelPreview?.label.trackingCode ?? "";
+
+  useEffect(() => {
+    if (!trackingCode) return;
+    let active = true;
+    void QRCode.toDataURL(trackingCode, {
+      width: 168,
+      margin: 1,
+      errorCorrectionLevel: "M",
+    })
+      .then((url) => {
+        if (active) setQrResult({ code: trackingCode, dataUrl: url });
+      })
+      .catch(() => {
+        if (active) setQrResult(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [trackingCode]);
+
+  const qrDataUrl =
+    qrResult && qrResult.code === trackingCode ? qrResult.dataUrl : null;
 
   if (!labelPreview) return null;
 
@@ -139,6 +168,26 @@ export function SellerShippingLabelModal({
           >
             {labelPreview.label.trackingCode}
           </div>
+          {qrDataUrl && (
+            <div style={{ marginTop: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                alt={`QR ${labelPreview.label.trackingCode}`}
+                height={148}
+                src={qrDataUrl}
+                style={{
+                  background: "#ffffff",
+                  padding: 6,
+                  borderRadius: 6,
+                  border: "1px solid #cbd5e1",
+                }}
+                width={148}
+              />
+              <span style={{ fontSize: 11.5, color: "#475569" }}>
+                {tx("Quét mã QR để đọc mã vận đơn", "Scan QR to read tracking code")}
+              </span>
+            </div>
+          )}
         </div>
         <div style={{ fontSize: 13, lineHeight: 1.55, color: "#1e293b" }}>
           <div>
@@ -280,7 +329,7 @@ export function SellerParcelProfileModal({
           }}
         >
           <strong style={{ fontSize: 15.5 }}>
-            {tx("Cấu hình đóng gói SKU", "SKU Shipping Profile")}
+            {tx("Cấu hình đóng gói sản phẩm", "Variant Shipping Profile")}
           </strong>
           <button
             aria-label={tx("Đóng", "Close")}
@@ -306,7 +355,7 @@ export function SellerParcelProfileModal({
         >
           <div>
             <label className="sc-field-label" htmlFor="parcel-sku-select">
-              {tx("Chọn phân loại (SKU)", "Select Variant (SKU)")}
+              {tx("Chọn phân loại", "Select Variant")}
             </label>
             <select
               className="sc-input"

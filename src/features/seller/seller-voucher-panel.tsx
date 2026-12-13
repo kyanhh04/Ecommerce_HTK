@@ -16,9 +16,10 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatVND } from "@/lib/format";
 import { useI18n, type SupportedLocale } from "@/lib/i18n/client";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import {
   formatVoucherExpiry,
   formatVoucherHeadline,
@@ -31,9 +32,11 @@ import {
   createSellerVoucher,
   getSellerVouchers,
   grantSellerVoucher,
+  searchVoucherRecipients,
   transitionSellerVoucher,
   updateSellerVoucher,
   type SellerVoucherPayload,
+  type VoucherRecipientCandidate,
 } from "./seller-voucher-api";
 
 interface SellerVoucherPanelProps {
@@ -115,9 +118,22 @@ export function SellerVoucherPanel({
     toLocalDateTimeInput(new Date(Date.now() + 7 * 24 * 3600 * 1000)),
   );
 
-  // Grant modal/inline panel state
+  // Grant popup modal state
+  const grantDialogRef = useRef<HTMLDivElement>(null);
+  const grantSearchInputRef = useRef<HTMLInputElement>(null);
   const [grantTarget, setGrantTarget] = useState<VoucherRecord | null>(null);
-  const [grantRecipientsRaw, setGrantRecipientsRaw] = useState("");
+  const [grantSearchQuery, setGrantSearchQuery] = useState("");
+  const [grantSearchResults, setGrantSearchResults] = useState<
+    VoucherRecipientCandidate[]
+  >([]);
+  const [searchingRecipients, setSearchingRecipients] = useState(false);
+  const [hasSearchedRecipients, setHasSearchedRecipients] = useState(false);
+  const [recipientSearchError, setRecipientSearchError] = useState<string | null>(
+    null,
+  );
+  const [selectedRecipients, setSelectedRecipients] = useState<
+    Array<{ key: string; label: string; userId?: string; email?: string }>
+  >([]);
   const [grantNote, setGrantNote] = useState("");
   const [granting, setGranting] = useState(false);
 
@@ -226,8 +242,8 @@ export function SellerVoucherPanel({
     if (!/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(cleanCode)) {
       showToast(
         tx(
-          "Mã voucher phải dài 3–32 ký tự, chỉ gồm chữ in hoa, số, '-' hoặc '_'.",
-          "Voucher code must be 3–32 characters using uppercase letters, digits, '-' or '_'.",
+          "Mã voucher phải dài 3–32 ký tự, bắt đầu bằng chữ hoặc số, chỉ gồm chữ in hoa không dấu (A–Z), số (0–9), '-' hoặc '_'.",
+          "Voucher code must be 3–32 characters, start with a letter or digit, and use only unaccented uppercase letters (A–Z), digits (0–9), '-' or '_'.",
         ),
       );
       return;
@@ -363,38 +379,140 @@ export function SellerVoucherPanel({
     }
   };
 
-  const handleGrantSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const closeGrantModal = useCallback(() => {
+    setGrantTarget(null);
+    setGrantSearchQuery("");
+    setGrantSearchResults([]);
+    setHasSearchedRecipients(false);
+    setRecipientSearchError(null);
+    setSelectedRecipients([]);
+    setGrantNote("");
+  }, []);
+
+  useDialogA11y({
+    open: Boolean(grantTarget),
+    busy: granting,
+    onClose: closeGrantModal,
+    dialogRef: grantDialogRef,
+    initialFocusRef: grantSearchInputRef,
+  });
+
+  useEffect(() => {
     if (!grantTarget) return;
-    const tokens = grantRecipientsRaw
-      .split(/[\s,;]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-    if (!tokens.length) {
+    const q = grantSearchQuery.trim();
+    if (q.length < 2) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setSearchingRecipients(true);
+      setRecipientSearchError(null);
+      void searchVoucherRecipients(q)
+        .then((res) => {
+          if (!active) return;
+          setGrantSearchResults(res.items ?? []);
+          setHasSearchedRecipients(true);
+        })
+        .catch((err: unknown) => {
+          if (!active) return;
+          setGrantSearchResults([]);
+          setHasSearchedRecipients(true);
+          setRecipientSearchError(
+            err instanceof Error
+              ? err.message
+              : tx(
+                  "Không thể tìm khách hàng lúc này.",
+                  "Could not search customers right now.",
+                ),
+          );
+        })
+        .finally(() => {
+          if (active) setSearchingRecipients(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [grantSearchQuery, grantTarget, tx]);
+
+  const addCandidateRecipient = (candidate: VoucherRecipientCandidate) => {
+    setSelectedRecipients((prev) => {
+      if (prev.some((item) => item.key === candidate.id || item.userId === candidate.id)) {
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          key: candidate.id,
+          label: candidate.fullName
+            ? `${candidate.fullName} (${candidate.email})`
+            : candidate.email,
+          userId: candidate.id,
+          email: candidate.email,
+        },
+      ];
+    });
+    setGrantSearchQuery("");
+    setGrantSearchResults([]);
+    setHasSearchedRecipients(false);
+    setRecipientSearchError(null);
+    grantSearchInputRef.current?.focus();
+  };
+
+  const addDirectRecipientToken = () => {
+    const token = grantSearchQuery.trim();
+    if (!token) return;
+    const uuidRegex = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+    const lower = token.toLowerCase();
+    if (!uuidRegex.test(token) && !token.includes("@")) {
       showToast(
         tx(
-          "Vui lòng nhập ít nhất 1 Email hoặc User ID khách hàng.",
-          "Please enter at least 1 customer Email or User ID.",
+          "Vui lòng chọn khách hàng từ gợi ý hoặc nhập đúng Email / User ID UUID.",
+          "Please select a customer from suggestions or enter a valid Email / UUID.",
         ),
       );
       return;
     }
+    setSelectedRecipients((prev) => {
+      if (prev.some((item) => item.key === lower)) return prev;
+      return [
+        ...prev,
+        uuidRegex.test(token)
+          ? { key: lower, label: lower, userId: lower }
+          : { key: lower, label: lower, email: lower },
+      ];
+    });
+    setGrantSearchQuery("");
+    setGrantSearchResults([]);
+    setHasSearchedRecipients(false);
+    setRecipientSearchError(null);
+  };
 
-    const uuidRegex = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const handleGrantSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantTarget) return;
+
     const userIds: string[] = [];
     const emails: string[] = [];
-    for (const token of tokens) {
-      if (uuidRegex.test(token)) userIds.push(token.toLowerCase());
-      else if (token.includes("@")) emails.push(token.toLowerCase());
-      else {
-        showToast(
-          tx(
-            `Giá trị không hợp lệ (không phải email hay UUID): ${token}`,
-            `Invalid entry (not an email or UUID): ${token}`,
-          ),
-        );
-        return;
-      }
+    for (const item of selectedRecipients) {
+      if (item.userId) userIds.push(item.userId);
+      else if (item.email) emails.push(item.email);
+    }
+
+    const pendingToken = grantSearchQuery.trim();
+    if (pendingToken && selectedRecipients.length === 0) {
+      const uuidRegex = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+      if (uuidRegex.test(pendingToken)) userIds.push(pendingToken.toLowerCase());
+      else if (pendingToken.includes("@")) emails.push(pendingToken.toLowerCase());
+    }
+
+    if (!userIds.length && !emails.length) {
+      showToast(
+        tx(
+          "Vui lòng tìm và chọn ít nhất 1 khách hàng để phát voucher.",
+          "Please search and select at least 1 customer.",
+        ),
+      );
+      return;
     }
 
     setGranting(true);
@@ -417,9 +535,7 @@ export function SellerVoucherPanel({
         ),
       );
       if (res.grantedCount > 0 || res.skippedCount > 0) {
-        setGrantTarget(null);
-        setGrantRecipientsRaw("");
-        setGrantNote("");
+        closeGrantModal();
       }
     } catch (err) {
       showToast(
@@ -812,101 +928,6 @@ export function SellerVoucherPanel({
         </div>
       )}
 
-      {/* Form phát đích danh cho khách hàng */}
-      {grantTarget && (
-        <form
-          className="sc-card"
-          onSubmit={(e) => void handleGrantSubmit(e)}
-          style={{
-            borderColor: "#0f766e",
-            background: "#f0fdfa",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 8,
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 14.5, color: "#0f766e" }}>
-              {tx(
-                `Phát Voucher "${grantTarget.code}" cho Khách Hàng Cụ Thể`,
-                `Grant Voucher "${grantTarget.code}" to Specific Customers`,
-              )}
-            </div>
-            <button
-              className="sc-btn-outline"
-              onClick={() => setGrantTarget(null)}
-              style={{ fontSize: 12, padding: "4px 10px" }}
-              type="button"
-            >
-              {tx("Đóng", "Close")}
-            </button>
-          </div>
-          <p style={{ margin: "0 0 10px", fontSize: 12.5, color: "#475569" }}>
-            {tx(
-              'Nhập danh sách Email (hoặc User ID UUID), phân tách bằng dấu phẩy hoặc xuống dòng. Voucher sẽ được thêm thẳng vào "Kho Voucher" của khách hàng đó.',
-              'Enter customer Emails (or User UUIDs), separated by commas or newlines. The voucher will be added straight to their "Voucher Wallet".',
-            )}
-          </p>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "2fr 1.2fr auto",
-              gap: 10,
-              alignItems: "end",
-            }}
-          >
-            <div>
-              <label className="sc-field-label" htmlFor="grant-emails">
-                {tx("Email / User ID khách hàng *", "Customer Emails / User IDs *")}
-              </label>
-              <textarea
-                className="sc-input"
-                id="grant-emails"
-                onChange={(e) => setGrantRecipientsRaw(e.target.value)}
-                placeholder={tx(
-                  "vd: buyer@example.com, khachvip@gmail.com",
-                  "e.g. buyer@example.com, vip@gmail.com",
-                )}
-                required
-                rows={2}
-                style={{ paddingTop: 8 }}
-                value={grantRecipientsRaw}
-              />
-            </div>
-            <div>
-              <label className="sc-field-label" htmlFor="grant-note">
-                {tx("Lời nhắn tặng voucher", "Gift note")}
-              </label>
-              <input
-                className="sc-input"
-                id="grant-note"
-                maxLength={300}
-                onChange={(e) => setGrantNote(e.target.value)}
-                placeholder={tx(
-                  "VD: Tri ân khách hàng thân thiết",
-                  "e.g. Thank you loyal customer",
-                )}
-                value={grantNote}
-              />
-            </div>
-            <button
-              className="sc-btn-primary"
-              disabled={granting}
-              style={{ height: 38 }}
-              type="submit"
-            >
-              {granting
-                ? tx("Đang phát...", "Granting...")
-                : tx("Gửi vào Kho Voucher", "Send to Wallets")}
-            </button>
-          </div>
-        </form>
-      )}
-
       {/* Danh sách Shop Vouchers */}
       <div className="sc-card">
         <div
@@ -1076,7 +1097,15 @@ export function SellerVoucherPanel({
                         {!v.adminSuspended && (
                           <button
                             className="sc-btn-outline"
-                            onClick={() => setGrantTarget(v)}
+                            onClick={() => {
+                              setGrantSearchQuery("");
+                              setGrantSearchResults([]);
+                              setHasSearchedRecipients(false);
+                              setRecipientSearchError(null);
+                              setSelectedRecipients([]);
+                              setGrantNote("");
+                              setGrantTarget(v);
+                            }}
                             style={{
                               padding: "4px 8px",
                               fontSize: 12,
@@ -1097,6 +1126,368 @@ export function SellerVoucherPanel({
           </table>
         </div>
       </div>
+
+      {grantTarget && (
+        <div
+          aria-labelledby="seller-grant-voucher-title"
+          aria-modal="true"
+          onClick={() => {
+            if (!granting) closeGrantModal();
+          }}
+          role="dialog"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+            background: "rgba(15, 23, 42, 0.45)",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            ref={grantDialogRef}
+            style={{
+              width: "100%",
+              maxWidth: 560,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "var(--surface, #ffffff)",
+              border: "1px solid var(--border, #cbd5e1)",
+              borderRadius: 4,
+              padding: 20,
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <h2
+                id="seller-grant-voucher-title"
+                style={{
+                  margin: 0,
+                  fontSize: 18,
+                  fontWeight: 600,
+                  color: "var(--text, #0f172a)",
+                }}
+              >
+                {tx(
+                  `Phát voucher "${grantTarget.code}" cho khách hàng`,
+                  `Grant voucher "${grantTarget.code}" to customers`,
+                )}
+              </h2>
+              <button
+                aria-label={tx("Đóng", "Close")}
+                disabled={granting}
+                onClick={closeGrantModal}
+                style={{
+                  minWidth: 44,
+                  minHeight: 44,
+                  borderRadius: 4,
+                  border: "1px solid var(--border, #cbd5e1)",
+                  background: "var(--surface, #ffffff)",
+                  color: "var(--text, #0f172a)",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 13, color: "var(--muted, #475569)" }}>
+              {tx(
+                'Tìm theo tên hoặc email để chọn một hay nhiều khách hàng. Voucher sẽ được gửi thẳng vào "Kho Voucher" của khách.',
+                'Search by name or email to pick one or more customers. The voucher will be added straight to their "Voucher Wallet".',
+              )}
+            </p>
+
+            <form
+              onSubmit={(e) => void handleGrantSubmit(e)}
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              <div>
+                <label className="sc-field-label" htmlFor="grant-customer-search">
+                  {tx("Tìm khách hàng *", "Search customers *")}
+                </label>
+                <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                  <input
+                    aria-label={tx("Tìm khách hàng theo tên hoặc email", "Search customer by name or email")}
+                    className="sc-input"
+                    id="grant-customer-search"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setGrantSearchQuery(val);
+                      if (val.trim().length < 2) {
+                        setGrantSearchResults([]);
+                        setHasSearchedRecipients(false);
+                        setRecipientSearchError(null);
+                      }
+                    }}
+                    placeholder={tx(
+                      "Nhập tên hoặc email khách hàng (ít nhất 2 ký tự)...",
+                      "Type customer name or email (min 2 chars)...",
+                    )}
+                    ref={grantSearchInputRef}
+                    style={{ flex: 1, minHeight: 44 }}
+                    type="text"
+                    value={grantSearchQuery}
+                  />
+                  {(grantSearchQuery.includes("@") ||
+                    /^[a-f0-9-]{36}$/i.test(grantSearchQuery.trim())) && (
+                    <button
+                      className="sc-btn-outline"
+                      onClick={addDirectRecipientToken}
+                      style={{ minHeight: 44, padding: "0 12px" }}
+                      type="button"
+                    >
+                      {tx("Thêm", "Add")}
+                    </button>
+                  )}
+                </div>
+
+                {searchingRecipients && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 12.5,
+                      color: "var(--muted, #475569)",
+                    }}
+                  >
+                    {tx("Đang tìm khách hàng...", "Searching customers...")}
+                  </div>
+                )}
+
+                {recipientSearchError && (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: 6,
+                      fontSize: 12.5,
+                      color: "var(--error, #b91c1c)",
+                    }}
+                  >
+                    {recipientSearchError}
+                  </div>
+                )}
+
+                {!searchingRecipients &&
+                  grantSearchQuery.trim().length >= 2 &&
+                  grantSearchResults.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        border: "1px solid var(--border, #cbd5e1)",
+                        borderRadius: 4,
+                        background: "var(--surface, #ffffff)",
+                        maxHeight: 200,
+                        overflowY: "auto",
+                      }}
+                    >
+                      {grantSearchResults.map((user) => {
+                        const alreadySelected = selectedRecipients.some(
+                          (item) => item.key === user.id || item.userId === user.id,
+                        );
+                        return (
+                          <button
+                            disabled={alreadySelected}
+                            key={user.id}
+                            onClick={() => addCandidateRecipient(user)}
+                            style={{
+                              width: "100%",
+                              minHeight: 44,
+                              padding: "8px 12px",
+                              border: "none",
+                              borderBottom: "1px solid #f1f5f9",
+                              background: alreadySelected ? "#f8fafc" : "#ffffff",
+                              textAlign: "left",
+                              cursor: alreadySelected ? "default" : "pointer",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                              fontSize: 13.5,
+                              color: "var(--text, #0f172a)",
+                            }}
+                            type="button"
+                          >
+                            <span>
+                              <strong>{user.fullName || user.email}</strong>
+                              {user.fullName ? ` · ${user.email}` : ""}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                color: alreadySelected
+                                  ? "var(--muted, #475569)"
+                                  : "var(--brand, #0f766e)",
+                                fontWeight: 600,
+                              }}
+                            >
+                              {alreadySelected
+                                ? tx("Đã chọn", "Selected")
+                                : tx("Chọn", "Select")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                {!searchingRecipients &&
+                  hasSearchedRecipients &&
+                  grantSearchQuery.trim().length >= 2 &&
+                  grantSearchResults.length === 0 &&
+                  !recipientSearchError && (
+                    <div
+                      style={{
+                        marginTop: 6,
+                        fontSize: 12.5,
+                        color: "var(--muted, #475569)",
+                      }}
+                    >
+                      {tx(
+                        "Không tìm thấy khách hàng phù hợp.",
+                        "No matching customers found.",
+                      )}
+                    </div>
+                  )}
+              </div>
+
+              {selectedRecipients.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {selectedRecipients.map((item) => (
+                    <span
+                      key={item.key}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 10px",
+                        borderRadius: 999,
+                        border: "1px solid var(--brand, #0f766e)",
+                        background: "var(--brand-soft, #ccfbf1)",
+                        color: "var(--text, #0f172a)",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      <button
+                        aria-label={tx(`Bỏ chọn ${item.label}`, `Remove ${item.label}`)}
+                        onClick={() =>
+                          setSelectedRecipients((prev) =>
+                            prev.filter((r) => r.key !== item.key),
+                          )
+                        }
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "var(--text, #0f172a)",
+                          cursor: "pointer",
+                          padding: 0,
+                          fontSize: 14,
+                          lineHeight: 1,
+                        }}
+                        type="button"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <label className="sc-field-label" htmlFor="grant-note">
+                  {tx("Lời nhắn tặng voucher", "Gift note")}
+                </label>
+                <input
+                  className="sc-input"
+                  id="grant-note"
+                  maxLength={300}
+                  onChange={(e) => setGrantNote(e.target.value)}
+                  placeholder={tx(
+                    "VD: Tri ân khách hàng thân thiết",
+                    "e.g. Thank you loyal customer",
+                  )}
+                  style={{ minHeight: 44, marginTop: 4 }}
+                  value={grantNote}
+                />
+                <p
+                  style={{
+                    margin: "4px 0 0",
+                    fontSize: 12,
+                    color: "var(--muted, #475569)",
+                  }}
+                >
+                  {tx(
+                    'Lời nhắn này sẽ hiển thị trực tiếp trên thẻ voucher trong "Kho Voucher" của khách hàng.',
+                    'This note will appear on the voucher card inside the customer\'s "Voucher Wallet".',
+                  )}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: 8,
+                  marginTop: 4,
+                }}
+              >
+                <button
+                  className="sc-btn-outline"
+                  disabled={granting}
+                  onClick={closeGrantModal}
+                  style={{ minHeight: 44 }}
+                  type="button"
+                >
+                  {tx("Hủy", "Cancel")}
+                </button>
+                <button
+                  className="sc-btn-primary"
+                  disabled={granting}
+                  style={{ minHeight: 44 }}
+                  type="submit"
+                >
+                  {granting
+                    ? tx("Đang phát...", "Granting...")
+                    : tx(
+                        `Gửi vào Kho Voucher${selectedRecipients.length ? ` (${selectedRecipients.length})` : ""}`,
+                        `Send to Wallets${selectedRecipients.length ? ` (${selectedRecipients.length})` : ""}`,
+                      )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

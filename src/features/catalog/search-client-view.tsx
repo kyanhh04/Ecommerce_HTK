@@ -18,7 +18,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatVnd } from "@/lib/format";
 import {
   getStoredLocale,
@@ -81,6 +81,7 @@ export interface SearchProductItem {
 interface SearchClientViewProps {
   initialSearchQuery?: string;
   initialCategoryId?: string | null;
+  initialDiscountedOnly?: boolean;
   initialImageQueryId?: string | null;
   initialImageMode?: boolean;
 }
@@ -145,9 +146,11 @@ function fuzzyMatchTokens(haystack: string, tokens: string[]): boolean {
 export function SearchClientView({
   initialSearchQuery = "",
   initialCategoryId = null,
+  initialDiscountedOnly = false,
   initialImageQueryId = null,
   initialImageMode = false,
 }: SearchClientViewProps) {
+  const pathname = usePathname();
   const router = useRouter();
   const urlSearchParams = useSearchParams();
   const { locale, tx } = useI18n();
@@ -166,7 +169,9 @@ export function SearchClientView({
   const [ratingFilter, setRatingFilter] = useState<number>(0);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
-  const [onlyDiscounted, setOnlyDiscounted] = useState<boolean>(false);
+  const [onlyDiscounted, setOnlyDiscounted] = useState<boolean>(
+    initialDiscountedOnly,
+  );
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [sortBy, setSortBy] = useState<
     "SIMILARITY" | "POPULAR" | "NEWEST" | "BEST_SELLER" | "PRICE_ASC" | "PRICE_DESC"
@@ -213,6 +218,26 @@ export function SearchClientView({
     urlSearchParams.get("categoryId") ?? urlSearchParams.get("category") ?? null;
   const urlImageQueryId = urlSearchParams.get("imageQueryId");
   const urlMode = urlSearchParams.get("mode");
+  const urlDiscountedOnly =
+    urlSearchParams.get("discountedOnly") === "true" ||
+    urlSearchParams.get("discountedOnly") === "1" ||
+    urlSearchParams.get("flashSale") === "true";
+
+  const clearDiscountQueryParam = useCallback(() => {
+    if (
+      !urlSearchParams.has("discountedOnly") &&
+      !urlSearchParams.has("flashSale")
+    ) {
+      return;
+    }
+    const nextParams = new URLSearchParams(urlSearchParams.toString());
+    nextParams.delete("discountedOnly");
+    nextParams.delete("flashSale");
+    const nextQuery = nextParams.toString();
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
+      scroll: false,
+    });
+  }, [pathname, router, urlSearchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -220,6 +245,7 @@ export function SearchClientView({
       if (urlCat) {
         setSelectedCategoryId(urlCat);
       }
+      setOnlyDiscounted(urlDiscountedOnly);
       if (urlImageQueryId) {
         setActiveImageQueryId(urlImageQueryId);
         setIsImageUploadOpen(false);
@@ -242,7 +268,7 @@ export function SearchClientView({
       setPage(1);
     }, 0);
     return () => clearTimeout(timer);
-  }, [urlQ, urlCat, urlImageQueryId, urlMode]);
+  }, [urlQ, urlCat, urlDiscountedOnly, urlImageQueryId, urlMode]);
 
   // Load or hydrate active image-search session whenever activeImageQueryId changes
   useEffect(() => {
@@ -901,6 +927,7 @@ export function SearchClientView({
     setRatingFilter(0);
     setPage(1);
     if (isImageSearchActive) {
+      clearDiscountQueryParam();
       showToast(
         tx(
           "Đã đặt lại bộ lọc kết quả tìm kiếm bằng hình ảnh",
@@ -1193,6 +1220,11 @@ export function SearchClientView({
                         {translateCategoryName(selectedCategoryName, locale)}
                       </span>
                     </>
+                  ) : onlyDiscounted ? (
+                    tx(
+                      "Flash Sale — Sản phẩm đang giảm giá",
+                      "Flash Sale — On Sale Products",
+                    )
                   ) : (
                     tx("Tất cả sản phẩm trên sàn", "All Marketplace Products")
                   )}
@@ -1488,6 +1520,7 @@ export function SearchClientView({
                     onClick={() => {
                       setOnlyDiscounted(false);
                       setPage(1);
+                      clearDiscountQueryParam();
                     }}
                     title={tx("Bỏ lọc giảm giá", "Remove sale filter")}
                   >
@@ -1819,8 +1852,12 @@ export function SearchClientView({
                       checked={onlyDiscounted}
                       className="filter-checkbox-input"
                       onChange={(e) => {
-                        setOnlyDiscounted(e.target.checked);
+                        const nextChecked = e.target.checked;
+                        setOnlyDiscounted(nextChecked);
                         setPage(1);
+                        if (!nextChecked) {
+                          clearDiscountQueryParam();
+                        }
                       }}
                       type="checkbox"
                     />

@@ -513,6 +513,17 @@
   font-size: 13px;
 }
 
+.flash-sale-live-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #c2410c;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-variant-numeric: tabular-nums;
+}
+
 .flash-sale-carousel-wrap {
   position: relative;
 }
@@ -623,6 +634,29 @@
   border-radius: 4px;
   z-index: 2;
   font-variant-numeric: tabular-nums;
+}
+
+.flash-card-timer {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(24, 24, 27, 0.78);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(2px);
+}
+
+.flash-card-timer.is-urgent {
+  background: rgba(220, 38, 38, 0.92);
 }
 
 .flash-sale-img {

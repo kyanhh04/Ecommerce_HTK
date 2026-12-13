@@ -120,6 +120,36 @@ function getProductViewFields(product: ProductSummary) {
   };
 }
 
+function formatDealCountdown(
+  promoEndAt: string | null | undefined,
+  nowMs: number | null,
+  locale: string,
+): { label: string; urgent: boolean } | null {
+  if (!promoEndAt || nowMs === null) return null;
+  const endTs = Date.parse(promoEndAt);
+  if (Number.isNaN(endTs) || endTs <= nowMs) return null;
+  const totalSec = Math.floor((endTs - nowMs) / 1000);
+  if (totalSec >= 86400) {
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const hh = String(hours).padStart(2, "0");
+    const mm = String(mins).padStart(2, "0");
+    return {
+      label:
+        locale === "en" ? `${days}d ${hh}h ${mm}m` : `${days} ngày ${hh}g ${mm}p`,
+      urgent: false,
+    };
+  }
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return {
+    label: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`,
+    urgent: totalSec < 3600,
+  };
+}
+
 export function HomeClientView({
   initialCategories,
   initialProducts,
@@ -432,30 +462,6 @@ export function HomeClientView({
         : Math.max(0, clamped - 1);
     });
   };
-
-  const activePromoEndMs = useMemo(() => {
-    if (nowMs === null) return null;
-    const validEndTimes = flashSaleProducts
-      .map((p) => (p.promoEndAt ? Date.parse(p.promoEndAt) : NaN))
-      .filter((ts) => !Number.isNaN(ts) && ts > nowMs);
-    return validEndTimes.length > 0 ? Math.min(...validEndTimes) : null;
-  }, [flashSaleProducts, nowMs]);
-
-  const timeLeft = useMemo(() => {
-    if (nowMs === null || activePromoEndMs === null) {
-      return null;
-    }
-    const totalSec = Math.max(0, Math.floor((activePromoEndMs - nowMs) / 1000));
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-
-    return {
-      hours: String(h).padStart(2, "0"),
-      minutes: String(m).padStart(2, "0"),
-      seconds: String(s).padStart(2, "0"),
-    };
-  }, [activePromoEndMs, nowMs]);
 
   const resolveHomeTabQuery = useCallback(
     (tab: FilterTab): CatalogProductQueryParams => {
@@ -889,20 +895,14 @@ export function HomeClientView({
           <div className="flash-sale-header">
             <div className="flash-sale-title-group">
               <h2 className="flash-sale-title">Flash Sale</h2>
-              {timeLeft && (
-                <div className="flash-sale-countdown">
-                  <span className="countdown-label">
-                    {tx("Kết thúc trong", "Ends in")}
-                  </span>
-                  <span className="countdown-box">{timeLeft.hours}</span>
-                  <span className="countdown-sep">:</span>
-                  <span className="countdown-box">{timeLeft.minutes}</span>
-                  <span className="countdown-sep">:</span>
-                  <span className="countdown-box">{timeLeft.seconds}</span>
-                </div>
-              )}
+              <span className="flash-sale-live-pill">
+                {tx(
+                  `${flashSaleProducts.length} ưu đãi đang diễn ra`,
+                  `${flashSaleProducts.length} live deals`,
+                )}
+              </span>
             </div>
-            <Link className="craft-section-link" href="/products">
+            <Link className="craft-section-link" href="/products?discountedOnly=true">
               {tx("Xem tất cả >", "View all >")}
             </Link>
           </div>
@@ -962,7 +962,13 @@ export function HomeClientView({
                   transform: `translate3d(-${flashTranslateX}px, 0, 0)`,
                 }}
               >
-                {flashSaleProducts.map((item) => (
+                {flashSaleProducts.map((item) => {
+                  const cardTimer = formatDealCountdown(
+                    item.promoEndAt,
+                    nowMs,
+                    locale,
+                  );
+                  return (
                   <div
                     className="flash-sale-card"
                     key={`flash-${item.productId}`}
@@ -982,6 +988,27 @@ export function HomeClientView({
                         <span className="flash-discount-badge">
                           -{item.discountPercent}%
                         </span>
+                        {cardTimer && (
+                          <span
+                            className={`flash-card-timer${cardTimer.urgent ? " is-urgent" : ""}`}
+                          >
+                            <svg
+                              aria-hidden="true"
+                              fill="none"
+                              height="11"
+                              stroke="currentColor"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="2.2"
+                              viewBox="0 0 24 24"
+                              width="11"
+                            >
+                              <circle cx="12" cy="12" r="10" />
+                              <polyline points="12 6 12 12 16 14" />
+                            </svg>
+                            <span>{cardTimer.label}</span>
+                          </span>
+                        )}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           alt={item.name}
@@ -1034,7 +1061,8 @@ export function HomeClientView({
                       </div>
                     </Link>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 

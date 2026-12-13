@@ -41,7 +41,7 @@ export async function uploadMedia(
     const errorData = (await response.json().catch(() => ({}))) as {
       message?: string;
     };
-    throw new Error(errorData.message || "Tải ảnh lên thất bại");
+    throw new Error(errorData.message || "Tải tệp lên thất bại");
   }
 
   return response.json() as Promise<UploadedMedia>;

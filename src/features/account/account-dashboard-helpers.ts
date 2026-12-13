@@ -42,6 +42,7 @@ export interface VoucherItem {
   title: string;
   category: "FREESHIP" | "DISCOUNT" | "EXPIRED";
   expiresAt?: string;
+  claimNote?: string | null;
 }
 
 export type AccountSidebarTab =

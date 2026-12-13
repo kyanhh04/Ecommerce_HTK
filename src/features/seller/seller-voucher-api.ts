@@ -44,11 +44,17 @@ export interface SellerVoucherPayload {
   endsAt: string;
 }
 
+export interface VoucherRecipientCandidate {
+  id: string;
+  email: string;
+  fullName: string | null;
+}
+
 export interface GrantVoucherResult {
   voucherId: string;
   grantedCount: number;
   skippedCount: number;
-  recipients: { id: string; email: string; fullName: string | null }[];
+  recipients: VoucherRecipientCandidate[];
   notFoundEmails: string[];
 }
 
@@ -109,6 +115,19 @@ export async function transitionSellerVoucher(
       idempotencyKey,
       body: JSON.stringify({ expectedVersion, status }),
     },
+  );
+}
+
+export async function searchVoucherRecipients(
+  q: string,
+): Promise<{ items: VoucherRecipientCandidate[] }> {
+  const trimmed = q.trim();
+  if (trimmed.length < 2) {
+    return { items: [] };
+  }
+  return gatewayRequest<{ items: VoucherRecipientCandidate[] }>(
+    `/v1/seller/voucher-recipients?q=${encodeURIComponent(trimmed)}`,
+    { accessToken: getToken() },
   );
 }
 

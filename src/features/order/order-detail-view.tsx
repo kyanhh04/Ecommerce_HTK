@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { EvidenceGallery } from "@/components/evidence-gallery";
@@ -172,10 +172,10 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
   const [disputeReason, setDisputeReason] = useState("Sản phẩm lỗi / không đúng mô tả");
   const [disputeDesc, setDisputeDesc] = useState("");
   const [disputeEvidence, setDisputeEvidence] = useState<string[]>([]);
-  const [evidenceUrlDraft, setEvidenceUrlDraft] = useState("");
   const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
   const [isSubmittingDispute, setIsSubmittingDispute] = useState(false);
   const [disputeError, setDisputeError] = useState<string | null>(null);
+  const disputeFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (msg: string) => {
     globalToast.show(msg);
@@ -971,95 +971,150 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label
-                        htmlFor="dispute-evidence-file"
-                        style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}
+                      <div
+                        style={{
+                          display: "block",
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: "var(--text, #0f172a)",
+                          marginBottom: 8,
+                        }}
                       >
                         {tx("Bằng chứng ảnh / video", "Photo / video evidence")}
-                      </label>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      </div>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 12,
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                        }}
+                      >
                         <input
-                          accept="image/*,video/*"
-                          disabled={isUploadingEvidence}
+                          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                          disabled={isUploadingEvidence || disputeEvidence.length >= 8}
                           id="dispute-evidence-file"
+                          multiple
                           onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setIsUploadingEvidence(true);
+                            const fileList = e.target.files;
+                            if (!fileList || fileList.length === 0) return;
+                            const remaining = 8 - disputeEvidence.length;
+                            const allowedTypes = new Set([
+                              "image/jpeg",
+                              "image/png",
+                              "image/webp",
+                              "image/gif",
+                              "video/mp4",
+                              "video/webm",
+                              "video/quicktime",
+                            ]);
+                            const picked = Array.from(fileList).slice(0, Math.max(0, remaining));
+                            const validFiles: File[] = [];
                             setDisputeError(null);
-                            try {
-                              const uploaded = await uploadMedia(file, "dispute-evidence");
-                              if (uploaded?.url) {
-                                setDisputeEvidence((prev) => [...prev, uploaded.url]);
+                            for (const file of picked) {
+                              const mime = file.type.toLowerCase();
+                              if (!allowedTypes.has(mime)) {
+                                setDisputeError(
+                                  tx(
+                                    "Chỉ hỗ trợ ảnh (JPG, PNG, WebP, GIF) hoặc video (MP4, WebM, MOV).",
+                                    "Only images (JPG, PNG, WebP, GIF) or videos (MP4, WebM, MOV) are supported.",
+                                  ),
+                                );
+                                continue;
                               }
-                            } catch {
-                              setDisputeError(
-                                tx("Không thể tải tệp lên.", "Unable to upload file."),
-                              );
+                              const isVideo = mime.startsWith("video/");
+                              const maxBytes = isVideo ? 25 * 1024 * 1024 : 10 * 1024 * 1024;
+                              if (file.size > maxBytes) {
+                                setDisputeError(
+                                  isVideo
+                                    ? tx(
+                                        "Video vượt quá giới hạn 25MB. Vui lòng chọn video ngắn hơn.",
+                                        "Video exceeds the 25MB limit. Please choose a smaller video.",
+                                      )
+                                    : tx(
+                                        "Ảnh vượt quá giới hạn 10MB. Vui lòng chọn ảnh nhẹ hơn.",
+                                        "Image exceeds the 10MB limit. Please choose a smaller image.",
+                                      ),
+                                );
+                                continue;
+                              }
+                              validFiles.push(file);
+                            }
+                            e.target.value = "";
+                            if (validFiles.length === 0) return;
+                            setIsUploadingEvidence(true);
+                            const uploadedUrls: string[] = [];
+                            let failedCount = 0;
+                            try {
+                              for (const file of validFiles) {
+                                try {
+                                  const uploaded = await uploadMedia(file, "dispute-evidence");
+                                  if (uploaded?.url) {
+                                    uploadedUrls.push(uploaded.url);
+                                  }
+                                } catch {
+                                  failedCount += 1;
+                                }
+                              }
+                              if (uploadedUrls.length > 0) {
+                                setDisputeEvidence((prev) =>
+                                  [...prev, ...uploadedUrls].slice(0, 8),
+                                );
+                              }
+                              if (failedCount > 0) {
+                                setDisputeError(
+                                  tx(
+                                    "Một số tệp không thể tải lên. Vui lòng thử lại.",
+                                    "Some files could not be uploaded. Please try again.",
+                                  ),
+                                );
+                              }
                             } finally {
                               setIsUploadingEvidence(false);
                             }
                           }}
+                          ref={disputeFileInputRef}
+                          style={{ display: "none" }}
                           type="file"
-                        />
-                        <input
-                          onChange={(e) => setEvidenceUrlDraft(e.target.value)}
-                          placeholder={tx("Hoặc dán URL bằng chứng...", "Or paste evidence URL...")}
-                          style={{
-                            flex: 1,
-                            minWidth: 180,
-                            minHeight: 36,
-                            padding: "4px 8px",
-                            borderRadius: 4,
-                            border: "1px solid #e4e4e7",
-                            fontSize: 13,
-                          }}
-                          type="url"
-                          value={evidenceUrlDraft}
                         />
                         <button
                           className="btn btn-secondary"
-                          onClick={() => {
-                            const trimmed = evidenceUrlDraft.trim();
-                            if (trimmed) {
-                              setDisputeEvidence((prev) => [...prev, trimmed]);
-                              setEvidenceUrlDraft("");
-                            }
+                          disabled={isUploadingEvidence || disputeEvidence.length >= 8}
+                          onClick={() => disputeFileInputRef.current?.click()}
+                          style={{
+                            minHeight: 44,
+                            borderRadius: 4,
+                            padding: "0 16px",
                           }}
                           type="button"
                         >
-                          {tx("Thêm URL", "Add URL")}
+                          {isUploadingEvidence
+                            ? tx("Đang tải tệp lên...", "Uploading...")
+                            : tx("Chọn ảnh hoặc video", "Choose photo or video")}
                         </button>
+                        <span
+                          style={{
+                            fontSize: 12.5,
+                            color: "var(--muted, #475569)",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {tx(
+                            `Đã chọn ${disputeEvidence.length}/8 · JPG, PNG, WebP, GIF (≤ 10MB) hoặc MP4, WebM, MOV (≤ 25MB)`,
+                            `Selected ${disputeEvidence.length}/8 · JPG, PNG, WebP, GIF (≤ 10MB) or MP4, WebM, MOV (≤ 25MB)`,
+                          )}
+                        </span>
                       </div>
                       {disputeEvidence.length > 0 && (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                          {disputeEvidence.map((u, idx) => (
-                            <span
-                              key={`${u}-${idx}`}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                padding: "2px 8px",
-                                borderRadius: 4,
-                                background: "#f6f6f7",
-                                fontSize: 12,
-                              }}
-                            >
-                              {tx(`Tệp ${idx + 1}`, `File ${idx + 1}`)}
-                              <button
-                                onClick={() =>
-                                  setDisputeEvidence((prev) =>
-                                    prev.filter((_, i) => i !== idx),
-                                  )
-                                }
-                                style={{ border: "none", background: "transparent", cursor: "pointer" }}
-                                type="button"
-                              >
-                                ×
-                              </button>
-                            </span>
-                          ))}
+                        <div style={{ marginTop: 10 }}>
+                          <EvidenceGallery
+                            onRemove={(idx) =>
+                              setDisputeEvidence((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            urls={disputeEvidence}
+                          />
                         </div>
                       )}
                     </div>

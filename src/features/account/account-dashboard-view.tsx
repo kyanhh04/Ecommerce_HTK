@@ -1233,6 +1233,7 @@ export function AccountDashboardView({
                 ? "FREESHIP"
                 : "DISCOUNT",
           expiresAt: formatVoucherExpiry(v.endsAt, locale),
+          claimNote: v.claimNote ?? null,
         })),
       );
     } catch {
@@ -3060,6 +3061,17 @@ export function AccountDashboardView({
                             )}
                           </div>
                           <h4 className="voucher-rich-title">{v.title}</h4>
+                          {v.claimNote && (
+                            <p
+                              style={{
+                                margin: "6px 0 0",
+                                fontSize: 12.5,
+                                color: "var(--brand, #0f766e)",
+                              }}
+                            >
+                              {tx("Lời nhắn:", "Note:")} {v.claimNote}
+                            </p>
+                          )}
                         </div>
                         <div className="voucher-content-bottom">
                           <Link className="voucher-btn-claim" href="/checkout">

@@ -74,6 +74,13 @@ function isUuid(value: string): boolean {
   return UUID_REGEX.test(value);
 }
 
+const MAX_MESSAGING_PAGE_LIMIT = 50;
+
+function clampPageLimit(limit: number, fallback: number): number {
+  if (!Number.isFinite(limit)) return fallback;
+  return Math.min(MAX_MESSAGING_PAGE_LIMIT, Math.max(1, Math.trunc(limit)));
+}
+
 // ---------------------------------------------------------------------------
 // Real Gateway Messaging API calls (/v1/messaging/conversations)
 // ---------------------------------------------------------------------------
@@ -83,10 +90,11 @@ export async function listGatewayConversations(
   limit = 30,
 ): Promise<{ items: ChatConversation[]; nextCursor: string | null }> {
   const accessToken = requireMessagingSession();
+  const safeLimit = clampPageLimit(limit, 30);
   return gatewayRequest<{
     items: ChatConversation[];
     nextCursor: string | null;
-  }>(`/v1/messaging/conversations?mode=${mode}&limit=${limit}`, {
+  }>(`/v1/messaging/conversations?mode=${mode}&limit=${safeLimit}`, {
     ...(accessToken ? { accessToken } : {}),
   });
 }
@@ -110,13 +118,15 @@ export async function listGatewayMessages(
   limit = 50,
 ): Promise<ChatMessage[]> {
   const accessToken = requireMessagingSession();
+  const safeLimit = clampPageLimit(limit, 50);
   const res = await gatewayRequest<{
     items: ChatMessage[];
     nextSequence: number | null;
     direction: string;
   }>(
-    `/v1/messaging/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
-    { ...(accessToken ? { accessToken } : {}) },
+    `/v1/messaging/conversations/${encodeURIComponent(conversationId)}/messages?limit=${safeLimit}`,
+    { ...(accessToken ? { accessToken } : {}),
+    },
   );
   const items = Array.isArray(res?.items) ? res.items : [];
   return [...items].sort((a, b) => a.sequence - b.sequence);
