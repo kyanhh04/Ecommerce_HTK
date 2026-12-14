@@ -143,6 +143,44 @@ function fuzzyMatchTokens(haystack: string, tokens: string[]): boolean {
   });
 }
 
+export function computeSidebarCategoryCounts(params: {
+  categories: ReadonlyArray<Category>;
+  queryMatchedProducts: ReadonlyArray<{ categoryId: string }>;
+  facetProducts: ReadonlyArray<{ categoryId: string }> | null;
+  isImageSearchActive: boolean;
+  useMock: boolean;
+  hasNonCategoryFilters: boolean;
+  selectedCategoryId: string | null;
+  serverTotal: number;
+  isLoading: boolean;
+}): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!params.isImageSearchActive && !params.useMock) {
+    const hasServerCounts = params.categories.some(
+      (c) => typeof c.productCount === "number",
+    );
+    if (!params.hasNonCategoryFilters && hasServerCounts) {
+      for (const c of params.categories) {
+        counts.set(c.categoryId, c.productCount ?? 0);
+      }
+    } else {
+      const source = params.facetProducts ?? params.queryMatchedProducts;
+      for (const prod of source) {
+        counts.set(prod.categoryId, (counts.get(prod.categoryId) || 0) + 1);
+      }
+    }
+    if (params.selectedCategoryId && !params.isLoading) {
+      counts.set(params.selectedCategoryId, params.serverTotal);
+    }
+    return counts;
+  }
+
+  for (const prod of params.queryMatchedProducts) {
+    counts.set(prod.categoryId, (counts.get(prod.categoryId) || 0) + 1);
+  }
+  return counts;
+}
+
 export function SearchClientView({
   initialSearchQuery = "",
   initialCategoryId = null,
@@ -202,6 +240,9 @@ export function SearchClientView({
 
   // Real data states from Backend API
   const [rawProducts, setRawProducts] = useState<ProductSummary[]>([]);
+  const [facetProducts, setFacetProducts] = useState<ProductSummary[] | null>(
+    null,
+  );
   const [serverTotal, setServerTotal] = useState<number>(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [shops, setShops] = useState<PublicShopInfo[]>([]);
@@ -378,6 +419,30 @@ export function SearchClientView({
     return {};
   }, [priceRange, appliedCustomRange]);
 
+  const hasServerCategoryCounts = useMemo(
+    () => categories.some((c) => typeof c.productCount === "number"),
+    [categories],
+  );
+
+  const hasNonCategoryFilters = useMemo(() => {
+    return Boolean(
+      searchQuery.trim() ||
+        selectedShopId ||
+        selectedLocation ||
+        onlyDiscounted ||
+        resolvedPriceBounds.minPriceVnd !== undefined ||
+        resolvedPriceBounds.maxPriceVnd !== undefined ||
+        (ratingFilter >= 1 && ratingFilter <= 5),
+    );
+  }, [
+    searchQuery,
+    selectedShopId,
+    selectedLocation,
+    onlyDiscounted,
+    resolvedPriceBounds,
+    ratingFilter,
+  ]);
+
   const loadRealCatalogData = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
@@ -395,10 +460,8 @@ export function SearchClientView({
       const serverSort =
         sortBy === "SIMILARITY" ? "POPULAR" : sortBy;
 
-      const result = await searchCatalogProducts({
+      const baseFilterParams = {
         q: trimmedQ && !isSaleKeyword ? trimmedQ : undefined,
-        categoryId:
-          selectedCategoryId && isUuidCategory ? selectedCategoryId : undefined,
         shopId: selectedShopId || undefined,
         sort: serverSort,
         ...resolvedPriceBounds,
@@ -407,9 +470,29 @@ export function SearchClientView({
           : {}),
         ...(selectedLocation ? { shippingFrom: selectedLocation } : {}),
         ...(onlyDiscounted || isSaleKeyword ? { discountedOnly: true } : {}),
-        page,
-        pageSize: PAGE_SIZE,
-      });
+      } as const;
+
+      const hasSelectedCategory = Boolean(selectedCategoryId && isUuidCategory);
+      const needCategoryFacetForSelected =
+        !useMockData &&
+        hasSelectedCategory &&
+        (hasNonCategoryFilters || !hasServerCategoryCounts);
+
+      const [result, eagerFacetResult] = await Promise.all([
+        searchCatalogProducts({
+          ...baseFilterParams,
+          categoryId: hasSelectedCategory ? selectedCategoryId ?? undefined : undefined,
+          page,
+          pageSize: PAGE_SIZE,
+        }),
+        needCategoryFacetForSelected
+          ? searchCatalogProducts({
+              ...baseFilterParams,
+              page: 1,
+              pageSize: 100,
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
 
       setRawProducts(result.items || []);
       setServerTotal(
@@ -417,6 +500,25 @@ export function SearchClientView({
           ? result.total
           : (result.items?.length ?? 0),
       );
+
+      if (eagerFacetResult) {
+        setFacetProducts(eagerFacetResult.items || []);
+      } else if (
+        !useMockData &&
+        !hasSelectedCategory &&
+        (hasNonCategoryFilters || !hasServerCategoryCounts) &&
+        typeof result.total === "number" &&
+        result.total > (result.items?.length ?? 0)
+      ) {
+        const pagedFacetResult = await searchCatalogProducts({
+          ...baseFilterParams,
+          page: 1,
+          pageSize: 100,
+        }).catch(() => null);
+        setFacetProducts(pagedFacetResult?.items || null);
+      } else {
+        setFacetProducts(null);
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -438,6 +540,8 @@ export function SearchClientView({
     ratingFilter,
     selectedLocation,
     onlyDiscounted,
+    hasNonCategoryFilters,
+    hasServerCategoryCounts,
   ]);
 
   useEffect(() => {
@@ -654,13 +758,30 @@ export function SearchClientView({
   }, [allProducts, enrichedImageProducts, isImageSearchActive, searchQuery]);
 
   // Real product count per category, location, and shop from API data
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const prod of queryMatchedProducts) {
-      counts.set(prod.categoryId, (counts.get(prod.categoryId) || 0) + 1);
-    }
-    return counts;
-  }, [queryMatchedProducts]);
+  const categoryCounts = useMemo(
+    () =>
+      computeSidebarCategoryCounts({
+        categories,
+        queryMatchedProducts,
+        facetProducts,
+        isImageSearchActive,
+        useMock: useMockData,
+        hasNonCategoryFilters,
+        selectedCategoryId,
+        serverTotal,
+        isLoading,
+      }),
+    [
+      categories,
+      queryMatchedProducts,
+      facetProducts,
+      isImageSearchActive,
+      hasNonCategoryFilters,
+      selectedCategoryId,
+      serverTotal,
+      isLoading,
+    ],
+  );
 
   const locationOptions = useMemo(() => {
     const counts = new Map<string, number>();
