@@ -682,7 +682,7 @@ export function AccountDashboardView({
     setEmailOtpCountdown(60);
     setIsSendingEmailOtp(true);
     try {
-      const res = await fetch("/api/auth/send-email-otp", {
+      const res = await authFetch("/api/auth/send-email-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: targetEmail }),
@@ -755,7 +755,7 @@ export function AccountDashboardView({
     }
     try {
       setIsVerifyingEmailOtp(true);
-      const res = await fetch("/api/auth/verify-email-otp", {
+      const res = await authFetch("/api/auth/verify-email-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: userEmail, otp: cleanOtp }),
@@ -818,7 +818,7 @@ export function AccountDashboardView({
     const token = getSessionAccessToken(session);
     try {
       setIsSubmittingNewEmail(true);
-      const verifyRes = await fetch("/api/auth/verify-email-otp", {
+      const verifyRes = await authFetch("/api/auth/verify-email-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),

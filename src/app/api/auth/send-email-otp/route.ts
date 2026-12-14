@@ -1,38 +1,116 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+import {
+  consumeRateLimit,
+  extractClientIp,
+  isValidEmailAddress,
+  issueEmailOtp,
+  requireAuthenticatedGatewayUser,
+} from "@/lib/server/email-otp-security";
+
+type SmtpTransporter = ReturnType<typeof nodemailer.createTransport>;
 
 declare global {
-  var __emailOtpStore:
-      | Map<string, { otp: string; expiresAt: number }>
-      | undefined;
+  var __emailOtpTransporterCache:
+    | { key: string; transporter: SmtpTransporter }
+    | undefined;
 }
 
-if (!globalThis.__emailOtpStore) {
-  globalThis.__emailOtpStore = new Map();
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+
+function getSmtpTransporter(
+  smtpUser: string,
+  smtpPass: string,
+): SmtpTransporter {
+  const cacheKey = `${smtpUser}:${smtpPass.length}`;
+  if (globalThis.__emailOtpTransporterCache?.key === cacheKey) {
+    return globalThis.__emailOtpTransporterCache.transporter;
+  }
+  const transporter = nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    auth: {
+      user: smtpUser,
+      pass: smtpPass,
+    },
+  });
+  globalThis.__emailOtpTransporterCache = { key: cacheKey, transporter };
+  return transporter;
 }
 
-const otpStore = globalThis.__emailOtpStore;
+function rateLimitResponse(retryAfterSeconds: number) {
+  return NextResponse.json(
+    {
+      error: `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${retryAfterSeconds} giây.`,
+    },
+    {
+      status: 429,
+      headers: {
+        ...NO_STORE_HEADERS,
+        "Retry-After": String(retryAfterSeconds),
+      },
+    },
+  );
+}
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { email?: string };
-    const cleanEmail = String(body.email || "")
-        .toLowerCase()
-        .trim();
-
-    if (!cleanEmail || !cleanEmail.includes("@")) {
+    const user = await requireAuthenticatedGatewayUser(req);
+    if (!user) {
       return NextResponse.json(
-          { error: "Địa chỉ email không hợp lệ" },
-          { status: 400 },
+        { error: "Vui lòng đăng nhập để thực hiện thao tác này." },
+        { status: 401, headers: NO_STORE_HEADERS },
       );
     }
 
-    // Generate random 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    otpStore.set(cleanEmail, {
-      otp,
-      expiresAt: Date.now() + 5 * 60 * 1000, // 5 mins
-    });
+    const body = (await req.json().catch(() => null)) as {
+      email?: unknown;
+    } | null;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { error: "Dữ liệu yêu cầu không hợp lệ." },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    const cleanEmail = String(body.email || "")
+      .toLowerCase()
+      .trim();
+
+    if (!isValidEmailAddress(cleanEmail)) {
+      return NextResponse.json(
+        { error: "Địa chỉ email không hợp lệ" },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    const ip = extractClientIp(req);
+    const ipLimit = consumeRateLimit(`send:ip:${ip}`, 10, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+      return rateLimitResponse(ipLimit.retryAfterSeconds);
+    }
+
+    const userLimit = consumeRateLimit(
+      `send:user:${user.userId}`,
+      5,
+      15 * 60 * 1000,
+    );
+    if (!userLimit.allowed) {
+      return rateLimitResponse(userLimit.retryAfterSeconds);
+    }
+
+    const pairLimit = consumeRateLimit(
+      `send:pair:${user.userId}:${cleanEmail}`,
+      1,
+      60 * 1000,
+    );
+    if (!pairLimit.allowed) {
+      return rateLimitResponse(pairLimit.retryAfterSeconds);
+    }
 
     const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
     const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD;
@@ -42,20 +120,13 @@ export async function POST(req: Request) {
         "Missing SMTP_USER/GMAIL_USER or SMTP_PASS/GMAIL_APP_PASSWORD environment variables",
       );
       return NextResponse.json(
-          { error: "Lỗi cấu hình máy chủ gửi email." },
-          { status: 500 },
+        { error: "Lỗi cấu hình máy chủ gửi email." },
+        { status: 500, headers: NO_STORE_HEADERS },
       );
     }
 
-    const transporter = nodemailer.createTransport({
-      host: "smtp.gmail.com",
-      port: 465,
-      secure: true,
-      auth: {
-        user: smtpUser,
-        pass: smtpPass,
-      },
-    });
+    const otp = issueEmailOtp(user.userId, cleanEmail);
+    const transporter = getSmtpTransporter(smtpUser, smtpPass);
 
     await transporter.sendMail({
       from: `"HTK Shop" <${smtpUser}>`,
@@ -92,15 +163,17 @@ export async function POST(req: Request) {
       `,
     });
 
-    return NextResponse.json({
-      success: true,
-      message: `Đã gửi mã xác nhận đến hộp thư ${cleanEmail}`,
-    });
-  } catch (err) {
-    console.error("Error sending email OTP:", err);
     return NextResponse.json(
-        { error: "Không thể gửi email OTP. Vui lòng kiểm tra lại địa chỉ email." },
-        { status: 500 },
+      {
+        success: true,
+        message: `Đã gửi mã xác nhận đến hộp thư ${cleanEmail}`,
+      },
+      { headers: NO_STORE_HEADERS },
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Không thể gửi email OTP. Vui lòng kiểm tra lại địa chỉ email." },
+      { status: 500, headers: NO_STORE_HEADERS },
     );
   }
 }

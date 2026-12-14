@@ -180,4 +180,29 @@ describe("HttpOnly cookie auth session mode", () => {
     expect(logoutInit?.body).toBe("{}");
     expect(new Headers(logoutInit?.headers).get("X-Auth-Session")).toBe("cookie");
   });
+
+  it("never creates an offline mock session when Gateway returns 503 during login or register", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ message: "Service Unavailable" }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(loginUser("admin@example.test", "any-pass")).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(getStoredSession()).toBeNull();
+
+    await expect(
+      completeRegister({
+        email: "new@example.test",
+        verificationToken: "tok",
+        password: "Password@123",
+        confirmPassword: "Password@123",
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(getStoredSession()).toBeNull();
+  });
 });

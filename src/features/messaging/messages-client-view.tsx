@@ -44,8 +44,12 @@ import {
   listGatewayMessages,
   markGatewayConversationRead,
   openGatewayConversation,
-  sendGatewayMessage,
 } from "./messaging-client";
+import {
+  type SyncRequiredPayload,
+  type TypingEventPayload,
+  useMessagingSocket,
+} from "./messaging-socket";
 import type {
   ChatMessage,
   EnrichedConversation,
@@ -224,9 +228,27 @@ export function MessagesClientView() {
   const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [mobileShowThread, setMobileShowThread] = useState(Boolean(paramShopId));
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [peerTyping, setPeerTyping] = useState<TypingEventPayload | null>(null);
 
   const streamContainerRef = useRef<HTMLDivElement>(null);
   const fetchedProductIdsRef = useRef<Set<string>>(new Set());
+  const typingTimerRef = useRef<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
+  const sendReceiptRef = useRef<
+    (conversationId: string, type: "read" | "delivered", sequence: number) => void
+  >((convId, _type, seq) => {
+    void markGatewayConversationRead(convId, seq);
+  });
+
+  const currentUserId = getStoredSession()?.user?.userId || "";
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     globalToast.show(msg);
@@ -424,6 +446,7 @@ export function MessagesClientView() {
         if (!silent && paramShopId && targetConversationId) {
           setMobileShowThread(true);
         }
+        hasLoadedOnceRef.current = true;
       } catch (err) {
         if (!silent) {
           setLoadError(
@@ -454,7 +477,7 @@ export function MessagesClientView() {
     ],
   );
 
-  // Initial load + periodic background refresh for new shop messages
+  // Initial load for conversations (polling runs only as fallback when WebSocket is disconnected)
   useEffect(() => {
     let active = true;
     const boot = async () => {
@@ -462,12 +485,8 @@ export function MessagesClientView() {
       if (active) await loadWorkspace(false);
     };
     void boot();
-    const timer = window.setInterval(() => {
-      if (active) void loadWorkspace(true);
-    }, 6000);
     return () => {
       active = false;
-      window.clearInterval(timer);
     };
   }, [loadWorkspace, reloadNonce]);
 
@@ -480,6 +499,13 @@ export function MessagesClientView() {
   const activeConversationLastSeq = activeConversation?.lastSequence ?? 0;
   const activeConversationReadSeq = activeConversation?.customerRead ?? 0;
 
+  const activeLastSeqRef = useRef(activeConversationLastSeq);
+  const activeReadSeqRef = useRef(activeConversationReadSeq);
+  useEffect(() => {
+    activeLastSeqRef.current = activeConversationLastSeq;
+    activeReadSeqRef.current = activeConversationReadSeq;
+  }, [activeConversationLastSeq, activeConversationReadSeq]);
+
   const loadThreadMessages = useCallback(
     async (convId: string, lastSeq: number, readSeq: number, silent = false) => {
       if (!silent) setIsLoadingMessages(true);
@@ -488,7 +514,7 @@ export function MessagesClientView() {
         setMessages(loaded);
 
         if (lastSeq > readSeq) {
-          void markGatewayConversationRead(convId, lastSeq);
+          sendReceiptRef.current(convId, "read", lastSeq);
         }
 
         const lastMsg = loaded.at(-1);
@@ -522,7 +548,180 @@ export function MessagesClientView() {
     [showToast, tx],
   );
 
-  // Load and poll active thread messages from /v1/messaging/conversations/:id/messages
+  const handleSocketMessageCreated = useCallback(
+    (msg: ChatMessage) => {
+      const isCurrentThread = msg.conversationId === activeConversationId;
+      const isFromPeer = !currentUserId || msg.senderId !== currentUserId;
+
+      if (isCurrentThread) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg].sort((a, b) => a.sequence - b.sequence);
+        });
+        if (isFromPeer) {
+          setPeerTyping((prev) =>
+            prev?.conversationId === msg.conversationId ? null : prev,
+          );
+          sendReceiptRef.current(msg.conversationId, "read", msg.sequence);
+        }
+        requestAnimationFrame(() => {
+          const el = streamContainerRef.current;
+          if (el) {
+            el.scrollTop = el.scrollHeight;
+          }
+        });
+      }
+
+      setConversations((prev) => {
+        if (!prev.some((c) => c.id === msg.conversationId)) {
+          void loadWorkspace(true);
+          return prev;
+        }
+        return prev
+          .map((item) =>
+            item.id === msg.conversationId
+              ? {
+                  ...item,
+                  lastSequence: Math.max(item.lastSequence, msg.sequence),
+                  customerRead:
+                    isCurrentThread && isFromPeer
+                      ? Math.max(item.customerRead, msg.sequence)
+                      : item.customerRead,
+                  updatedAt: msg.createdAt,
+                  lastMessagePreview: msg.text,
+                  unreadCount: isCurrentThread
+                    ? 0
+                    : isFromPeer
+                      ? item.unreadCount + 1
+                      : item.unreadCount,
+                }
+              : item,
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
+      });
+    },
+    [activeConversationId, currentUserId, loadWorkspace],
+  );
+
+  const handleSocketConversationUpdated = useCallback(
+    (updated: import("./types").ChatConversation) => {
+      setConversations((prev) => {
+        if (!prev.some((c) => c.id === updated.id)) {
+          void loadWorkspace(true);
+          return prev;
+        }
+        return prev
+          .map((item) =>
+            item.id === updated.id
+              ? {
+                  ...item,
+                  lastSequence: Math.max(item.lastSequence, updated.lastSequence),
+                  customerRead: Math.max(item.customerRead, updated.customerRead),
+                  customerDelivered: Math.max(
+                    item.customerDelivered,
+                    updated.customerDelivered,
+                  ),
+                  shopRead: Math.max(item.shopRead, updated.shopRead),
+                  shopDelivered: Math.max(
+                    item.shopDelivered,
+                    updated.shopDelivered,
+                  ),
+                  updatedAt: updated.updatedAt,
+                  unreadCount:
+                    updated.id === activeConversationId ? 0 : updated.unreadCount,
+                }
+              : item,
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
+      });
+    },
+    [activeConversationId, loadWorkspace],
+  );
+
+  const handleSocketTyping = useCallback(
+    (event: TypingEventPayload) => {
+      if (!activeConversationId || event.conversationId !== activeConversationId) {
+        return;
+      }
+      setPeerTyping(event);
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+      const ttl = Math.min(8000, Math.max(1000, event.expiresAt - Date.now()));
+      typingTimerRef.current = window.setTimeout(() => {
+        setPeerTyping((cur) =>
+          cur?.conversationId === event.conversationId &&
+          cur.expiresAt === event.expiresAt
+            ? null
+            : cur,
+        );
+      }, ttl);
+    },
+    [activeConversationId],
+  );
+
+  const handleSocketSyncRequired = useCallback(
+    (event: SyncRequiredPayload) => {
+      if (event.reason === "connected" && !hasLoadedOnceRef.current) {
+        return;
+      }
+      void loadWorkspace(true);
+      if (
+        activeConversationId &&
+        (!event.conversationId || event.conversationId === activeConversationId)
+      ) {
+        void loadThreadMessages(
+          activeConversationId,
+          activeLastSeqRef.current,
+          activeReadSeqRef.current,
+          true,
+        );
+      }
+    },
+    [activeConversationId, loadThreadMessages, loadWorkspace],
+  );
+
+  const {
+    isConnected: isSocketConnected,
+    sendMessage: socketSendMessage,
+    sendReceipt,
+    notifyTyping,
+  } = useMessagingSocket({
+    enabled: !isUnauthenticated && !isAdmin,
+    locale,
+    activeConversationId,
+    onMessageCreated: handleSocketMessageCreated,
+    onConversationUpdated: handleSocketConversationUpdated,
+    onTyping: handleSocketTyping,
+    onSyncRequired: handleSocketSyncRequired,
+  });
+
+  useEffect(() => {
+    sendReceiptRef.current = sendReceipt;
+  }, [sendReceipt]);
+
+  const isPeerTyping = Boolean(
+    peerTyping &&
+      activeConversationId &&
+      peerTyping.conversationId === activeConversationId,
+  );
+
+  // Fallback polling for conversation list only when WebSocket is disconnected
+  useEffect(() => {
+    if (isSocketConnected) return;
+    const timer = window.setInterval(() => {
+      void loadWorkspace(true);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [isSocketConnected, loadWorkspace]);
+
+  // Initial load when switching active conversation
   useEffect(() => {
     if (!activeConversationId) return;
     let active = true;
@@ -531,35 +730,31 @@ export function MessagesClientView() {
       if (active) {
         await loadThreadMessages(
           activeConversationId,
-          activeConversationLastSeq,
-          activeConversationReadSeq,
+          activeLastSeqRef.current,
+          activeReadSeqRef.current,
           false,
         );
       }
     };
     void boot();
-
-    const timer = window.setInterval(() => {
-      if (active) {
-        void loadThreadMessages(
-          activeConversationId,
-          activeConversationLastSeq,
-          activeConversationReadSeq,
-          true,
-        );
-      }
-    }, 4000);
-
     return () => {
       active = false;
-      window.clearInterval(timer);
     };
-  }, [
-    activeConversationId,
-    activeConversationLastSeq,
-    activeConversationReadSeq,
-    loadThreadMessages,
-  ]);
+  }, [activeConversationId, loadThreadMessages]);
+
+  // Fallback polling for active thread only when WebSocket is disconnected
+  useEffect(() => {
+    if (!activeConversationId || isSocketConnected) return;
+    const timer = window.setInterval(() => {
+      void loadThreadMessages(
+        activeConversationId,
+        activeLastSeqRef.current,
+        activeReadSeqRef.current,
+        true,
+      );
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [activeConversationId, isSocketConnected, loadThreadMessages]);
 
   // Enrich in-chat PRODUCT context bubbles using real catalog API (/v1/products/:id)
   useEffect(() => {
@@ -624,8 +819,6 @@ export function MessagesClientView() {
     });
   }, [conversations, filterMode, searchTerm]);
 
-  const currentUserId = getStoredSession()?.user?.userId || "";
-
   const handleSendMessage = async (
     textOverride?: string,
     contextOverride?: MessageContext,
@@ -640,7 +833,7 @@ export function MessagesClientView() {
     const context: MessageContext = contextOverride ?? { type: "NONE" };
 
     try {
-      const sent = await sendGatewayMessage(
+      const sent = await socketSendMessage(
         activeConversation.id,
         text,
         context,
@@ -1016,8 +1209,16 @@ export function MessagesClientView() {
                     </div>
                     <div className="msg-thread-status">
                       <span className="msg-status-live">
-                        {activeConversation.shopStatusText}
+                        {isPeerTyping
+                          ? tx("Đang nhập...", "Typing...")
+                          : activeConversation.shopStatusText}
                       </span>
+                      {isSocketConnected && (
+                        <span className="msg-live-pill">
+                          <span className="msg-live-dot" />
+                          {tx("Trực tuyến", "Live")}
+                        </span>
+                      )}
                       {activeConversation.shopBadge && (
                         <>
                           <span>·</span>
@@ -1272,6 +1473,10 @@ export function MessagesClientView() {
 
                           <div className="msg-bubble-meta">
                             <span>{formatClock(msg.createdAt, locale)}</span>
+                            {isOutgoing &&
+                              activeConversation.shopRead >= msg.sequence && (
+                                <span>{tx("Đã xem", "Seen")}</span>
+                              )}
                             {isOutgoing && (
                               <svg
                                 aria-hidden="true"
@@ -1292,6 +1497,13 @@ export function MessagesClientView() {
                       </div>
                     );
                   })
+                )}
+                {isPeerTyping && (
+                  <div className="msg-row is-incoming">
+                    <div className="msg-bubble msg-typing-bubble">
+                      {`${activeConversation.shopName} ${tx("đang nhập...", "is typing...")}`}
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -1323,7 +1535,13 @@ export function MessagesClientView() {
                 <input
                   aria-label={tx("Nhập nội dung tin nhắn", "Message input")}
                   className="msg-composer-input"
-                  onChange={(e) => setComposerText(e.target.value)}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    setComposerText(nextValue);
+                    if (nextValue.trim() && activeConversation) {
+                      notifyTyping(activeConversation.id);
+                    }
+                  }}
                   placeholder={tx(
                     `Nhập nội dung tin nhắn gửi ${activeConversation.shopName}...`,
                     `Type a message to ${activeConversation.shopName}...`,

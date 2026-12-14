@@ -21,8 +21,12 @@ import {
   listGatewayConversations,
   listGatewayMessages,
   markGatewayConversationRead,
-  sendGatewayMessage,
 } from "@/features/messaging/messaging-client";
+import {
+  type SyncRequiredPayload,
+  type TypingEventPayload,
+  useMessagingSocket,
+} from "@/features/messaging/messaging-socket";
 import type { ChatConversation, ChatMessage } from "@/features/messaging/types";
 import type { SellerOrder, SellerProduct } from "./seller-api";
 import { formatVND } from "@/lib/format";
@@ -64,7 +68,23 @@ export function SellerInboxPanel({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [peerTyping, setPeerTyping] = useState<TypingEventPayload | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const typingTimerRef = useRef<number | null>(null);
+  const hasLoadedOnceRef = useRef(false);
+  const sendReceiptRef = useRef<
+    (conversationId: string, type: "read" | "delivered", sequence: number) => void
+  >((convId, _type, seq) => {
+    void markGatewayConversationRead(convId, seq);
+  });
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+    };
+  }, []);
 
   const productMap = useMemo(() => {
     const map = new Map<string, SellerProduct>();
@@ -98,6 +118,7 @@ export function SellerInboxPanel({
       const totalUnread = list.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
       onUnreadCountChange?.(totalUnread);
       setActiveId((cur) => cur || list[0]?.id || null);
+      hasLoadedOnceRef.current = true;
       if (!silent) setError(null);
     } catch (err) {
       if (!silent) {
@@ -120,8 +141,22 @@ export function SellerInboxPanel({
       setError(null);
       const lastSeq = items.at(-1)?.sequence ?? 0;
       if (lastSeq > 0) {
-        void markGatewayConversationRead(convId, lastSeq);
+        sendReceiptRef.current(convId, "read", lastSeq);
       }
+      setConversations((prev) => {
+        const next = prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                unreadCount: 0,
+                shopRead: Math.max(c.shopRead, lastSeq),
+              }
+            : c,
+        );
+        const totalUnread = next.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+        onUnreadCountChange?.(totalUnread);
+        return next;
+      });
     } catch {
       if (!silent) {
         setError(
@@ -131,7 +166,156 @@ export function SellerInboxPanel({
     } finally {
       if (!silent) setLoadingThread(false);
     }
-  }, [tx]);
+  }, [onUnreadCountChange, tx]);
+
+  const handleSocketMessageCreated = useCallback(
+    (msg: ChatMessage) => {
+      const isCurrent = msg.conversationId === activeId;
+      const isFromBuyer =
+        msg.senderRole !== "shop" &&
+        (!sellerUserId || msg.senderId !== sellerUserId);
+
+      if (isCurrent) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg].sort((a, b) => a.sequence - b.sequence);
+        });
+        if (isFromBuyer) {
+          setPeerTyping((prev) =>
+            prev?.conversationId === msg.conversationId ? null : prev,
+          );
+          sendReceiptRef.current(msg.conversationId, "read", msg.sequence);
+        }
+      }
+
+      setConversations((prev) => {
+        if (!prev.some((c) => c.id === msg.conversationId)) {
+          void loadConversations(true);
+          return prev;
+        }
+        const next = prev
+          .map((c) =>
+            c.id === msg.conversationId
+              ? {
+                  ...c,
+                  lastSequence: Math.max(c.lastSequence, msg.sequence),
+                  shopRead:
+                    isCurrent && isFromBuyer
+                      ? Math.max(c.shopRead, msg.sequence)
+                      : c.shopRead,
+                  updatedAt: msg.createdAt,
+                  unreadCount: isCurrent
+                    ? 0
+                    : isFromBuyer
+                      ? c.unreadCount + 1
+                      : c.unreadCount,
+                }
+              : c,
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
+        const totalUnread = next.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+        onUnreadCountChange?.(totalUnread);
+        return next;
+      });
+    },
+    [activeId, loadConversations, onUnreadCountChange, sellerUserId],
+  );
+
+  const handleSocketConversationUpdated = useCallback(
+    (updated: ChatConversation) => {
+      setConversations((prev) => {
+        if (!prev.some((c) => c.id === updated.id)) {
+          void loadConversations(true);
+          return prev;
+        }
+        const next = prev
+          .map((c) =>
+            c.id === updated.id
+              ? {
+                  ...c,
+                  lastSequence: Math.max(c.lastSequence, updated.lastSequence),
+                  customerRead: Math.max(c.customerRead, updated.customerRead),
+                  customerDelivered: Math.max(
+                    c.customerDelivered,
+                    updated.customerDelivered,
+                  ),
+                  shopRead: Math.max(c.shopRead, updated.shopRead),
+                  shopDelivered: Math.max(c.shopDelivered, updated.shopDelivered),
+                  updatedAt: updated.updatedAt,
+                  unreadCount: updated.id === activeId ? 0 : updated.unreadCount,
+                }
+              : c,
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          );
+        const totalUnread = next.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+        onUnreadCountChange?.(totalUnread);
+        return next;
+      });
+    },
+    [activeId, loadConversations, onUnreadCountChange],
+  );
+
+  const handleSocketTyping = useCallback(
+    (event: TypingEventPayload) => {
+      if (!activeId || event.conversationId !== activeId) return;
+      setPeerTyping(event);
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current);
+      }
+      const ttl = Math.min(8000, Math.max(1000, event.expiresAt - Date.now()));
+      typingTimerRef.current = window.setTimeout(() => {
+        setPeerTyping((cur) =>
+          cur?.conversationId === event.conversationId &&
+          cur.expiresAt === event.expiresAt
+            ? null
+            : cur,
+        );
+      }, ttl);
+    },
+    [activeId],
+  );
+
+  const handleSocketSyncRequired = useCallback(
+    (event: SyncRequiredPayload) => {
+      if (event.reason === "connected" && !hasLoadedOnceRef.current) {
+        return;
+      }
+      void loadConversations(true);
+      if (activeId && (!event.conversationId || event.conversationId === activeId)) {
+        void loadMessages(activeId, true);
+      }
+    },
+    [activeId, loadConversations, loadMessages],
+  );
+
+  const {
+    isConnected: isSocketConnected,
+    sendMessage: socketSendMessage,
+    sendReceipt,
+    notifyTyping,
+  } = useMessagingSocket({
+    enabled: true,
+    locale: locale === "en" ? "en" : "vi",
+    activeConversationId: activeId,
+    onMessageCreated: handleSocketMessageCreated,
+    onConversationUpdated: handleSocketConversationUpdated,
+    onTyping: handleSocketTyping,
+    onSyncRequired: handleSocketSyncRequired,
+  });
+
+  useEffect(() => {
+    sendReceiptRef.current = sendReceipt;
+  }, [sendReceipt]);
+
+  const isPeerTyping = Boolean(
+    peerTyping && activeId && peerTyping.conversationId === activeId,
+  );
 
   useEffect(() => {
     let active = true;
@@ -140,14 +324,20 @@ export function SellerInboxPanel({
       if (active) await loadConversations(false);
     };
     void run();
-    const timer = window.setInterval(() => {
-      if (active) void loadConversations(true);
-    }, 5000);
     return () => {
       active = false;
-      window.clearInterval(timer);
     };
   }, [loadConversations]);
+
+  useEffect(() => {
+    if (isSocketConnected) return;
+    const timer = window.setInterval(() => {
+      void loadConversations(true);
+    }, 5000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isSocketConnected, loadConversations]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -157,14 +347,20 @@ export function SellerInboxPanel({
       if (active) await loadMessages(activeId, false);
     };
     void run();
-    const timer = window.setInterval(() => {
-      if (active) void loadMessages(activeId, true);
-    }, 4000);
     return () => {
       active = false;
-      window.clearInterval(timer);
     };
   }, [activeId, loadMessages]);
+
+  useEffect(() => {
+    if (!activeId || isSocketConnected) return;
+    const timer = window.setInterval(() => {
+      void loadMessages(activeId, true);
+    }, 4000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeId, isSocketConnected, loadMessages]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -181,10 +377,31 @@ export function SellerInboxPanel({
     setSending(true);
     setError(null);
     try {
-      const sent = await sendGatewayMessage(activeConv.id, clean);
-      setMessages((prev) => [...prev, sent]);
+      const sent = await socketSendMessage(activeConv.id, clean);
+      setMessages((prev) =>
+        prev.some((m) => m.id === sent.id)
+          ? prev
+          : [...prev, sent].sort((a, b) => a.sequence - b.sequence),
+      );
       if (!textOverride) setDraft("");
-      void loadConversations(true);
+      setConversations((prev) =>
+        prev
+          .map((c) =>
+            c.id === activeConv.id
+              ? {
+                  ...c,
+                  lastSequence: Math.max(c.lastSequence, sent.sequence),
+                  shopRead: Math.max(c.shopRead, sent.sequence),
+                  updatedAt: sent.createdAt,
+                  unreadCount: 0,
+                }
+              : c,
+          )
+          .sort(
+            (a, b) =>
+              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
+          ),
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -393,6 +610,39 @@ export function SellerInboxPanel({
                     ID: {activeConv.customerId.slice(0, 8)}
                   </span>
                 </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {isPeerTyping && (
+                    <span style={{ fontSize: 12, color: "#0f766e", fontStyle: "italic" }}>
+                      {tx("Khách hàng đang nhập...", "Buyer is typing...")}
+                    </span>
+                  )}
+                  {isSocketConnected && (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background: "#ecfdf5",
+                        border: "1px solid #a7f3d0",
+                        color: "#065f46",
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          background: "#10b981",
+                        }}
+                      />
+                      {tx("Trực tuyến", "Live")}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div
@@ -501,6 +751,21 @@ export function SellerInboxPanel({
                     );
                   })
                 )}
+                {isPeerTyping && (
+                  <div
+                    style={{
+                      alignSelf: "flex-start",
+                      padding: "7px 12px",
+                      borderRadius: 4,
+                      background: "#f6f6f7",
+                      color: "#71717a",
+                      fontSize: 12.5,
+                      fontStyle: "italic",
+                    }}
+                  >
+                    {tx("Khách hàng đang nhập...", "Buyer is typing...")}
+                  </div>
+                )}
                 <div ref={bottomRef} />
               </div>
 
@@ -542,7 +807,13 @@ export function SellerInboxPanel({
                 >
                   <input
                     className="sc-input"
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={(e) => {
+                      const nextValue = e.target.value;
+                      setDraft(nextValue);
+                      if (nextValue.trim() && activeConv) {
+                        notifyTyping(activeConv.id);
+                      }
+                    }}
                     placeholder={tx("Nhập phản hồi gửi khách hàng...", "Write a reply to buyer...")}
                     style={{ flex: 1, minHeight: 42 }}
                     type="text"

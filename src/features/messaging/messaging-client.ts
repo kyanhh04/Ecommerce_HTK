@@ -70,8 +70,24 @@ function requireMessagingSession(): string | undefined {
   return getSessionAccessToken(session);
 }
 
-function isUuid(value: string): boolean {
+export function isChatUuid(value: string): boolean {
   return UUID_REGEX.test(value);
+}
+
+export function normalizeMessageContext(
+  context: MessageContext = { type: "NONE" },
+): MessageContext {
+  if (context.type === "PRODUCT" && isChatUuid(context.productId)) {
+    return { type: "PRODUCT", productId: context.productId };
+  }
+  if (context.type === "SHOP_ORDER" && isChatUuid(context.shopOrderId)) {
+    return { type: "SHOP_ORDER", shopOrderId: context.shopOrderId };
+  }
+  return { type: "NONE" };
+}
+
+function isUuid(value: string): boolean {
+  return isChatUuid(value);
 }
 
 const MAX_MESSAGING_PAGE_LIMIT = 50;
@@ -136,14 +152,10 @@ export async function sendGatewayMessage(
   conversationId: string,
   text: string,
   context: MessageContext = { type: "NONE" },
+  clientMessageIdOverride?: string,
 ): Promise<ChatMessage> {
   const accessToken = requireMessagingSession();
-  const normalizedContext: MessageContext =
-    context.type === "PRODUCT" && isUuid(context.productId)
-      ? context
-      : context.type === "SHOP_ORDER" && isUuid(context.shopOrderId)
-        ? context
-        : { type: "NONE" };
+  const normalizedContext = normalizeMessageContext(context);
 
   const res = await gatewayRequest<{
     message: ChatMessage;
@@ -155,7 +167,7 @@ export async function sendGatewayMessage(
       method: "POST",
       ...(accessToken ? { accessToken } : {}),
       body: JSON.stringify({
-        clientMessageId: createClientMessageId(),
+        clientMessageId: clientMessageIdOverride || createClientMessageId(),
         text,
         context: normalizedContext,
       }),

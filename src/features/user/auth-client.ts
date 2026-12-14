@@ -321,41 +321,13 @@ export async function sendRegisterOtp(email: string): Promise<SendOtpResponse> {
     };
   }
 
-  try {
-    return await gatewayRequest<SendOtpResponse>(
-      "/v1/auth/register/send-otp",
-      {
-        method: "POST",
-        body: JSON.stringify({ email: normalized }),
-      },
-    );
-  } catch (error) {
-    // If backend returned 409 Conflict, NEVER fallback to mock success - throw directly!
-    if (error instanceof GatewayError && error.status === 409) {
-      throw error;
-    }
-
-    if (error instanceof GatewayError && error.status === 503) {
-      if (isEmailRegisteredInMock(normalized)) {
-        throw new GatewayError(
-          authLocaleText(
-            "Email này đã được sử dụng. Vui lòng đăng nhập hoặc dùng email khác.",
-            "This email is already registered. Please sign in or use a different email.",
-          ),
-          409,
-          "STATE_CONFLICT",
-        );
-      }
-      return {
-        message: authLocaleText(
-          `Mã OTP đã được gửi đến ${normalized} (hết hạn sau 1 phút).`,
-          `An OTP has been sent to ${normalized} (expires in 1 minute).`,
-        ),
-        messageKey: "auth.otp_sent",
-      };
-    }
-    throw error;
-  }
+  return gatewayRequest<SendOtpResponse>(
+    "/v1/auth/register/send-otp",
+    {
+      method: "POST",
+      body: JSON.stringify({ email: normalized }),
+    },
+  );
 }
 
 /**
@@ -383,32 +355,13 @@ export async function verifyRegisterOtp(
     };
   }
 
-  try {
-    return await gatewayRequest<VerifyOtpResponse>(
-      "/v1/auth/register/verify-otp",
-      {
-        method: "POST",
-        body: JSON.stringify({ email, otp }),
-      },
-    );
-  } catch (error) {
-    if (error instanceof GatewayError && error.status === 503) {
-      if (otp !== "123456" && otp.length !== 6) {
-        throw new GatewayError(
-          authLocaleText(
-            "Mã xác thực không hợp lệ. Vui lòng nhập 123456.",
-            "Invalid verification code. Please enter 123456.",
-          ),
-          400,
-          "INVALID_OTP",
-        );
-      }
-      return {
-        verificationToken: `mock_verify_token_${Date.now()}`,
-      };
-    }
-    throw error;
-  }
+  return gatewayRequest<VerifyOtpResponse>(
+    "/v1/auth/register/verify-otp",
+    {
+      method: "POST",
+      body: JSON.stringify({ email, otp }),
+    },
+  );
 }
 
 /**
@@ -460,83 +413,50 @@ export async function completeRegister(
       return res;
   }
 
-  try {
-    const res = await gatewayRequest<AuthSuccessResponse>(
-      "/v1/auth/register/complete",
-      {
-        method: "POST",
-        headers: { "X-Auth-Session": "cookie" },
-        body: JSON.stringify({
-          email: payload.email,
-          verificationToken: payload.verificationToken,
-          password: payload.password,
-          confirmPassword: payload.confirmPassword,
-          fullName: payload.fullName,
-        }),
-      },
-    );
-
-    // If extended info like gender or dateOfBirth is present, sync with PUT /v1/me
-    if ((res.accessToken || !useMockData) && (payload.gender || payload.dateOfBirth)) {
-      try {
-        const updated = await gatewayRequest<User>("/v1/me", {
-          method: "PUT",
-          ...(res.accessToken ? { accessToken: res.accessToken } : {}),
-          body: JSON.stringify({
-            fullName: payload.fullName,
-            gender: payload.gender,
-            dateOfBirth: payload.dateOfBirth,
-          }),
-        });
-        if (updated) {
-          res.user = { ...res.user, ...updated };
-        }
-      } catch (patchErr) {
-        console.warn("Could not sync extended profile details:", patchErr);
-      }
-    }
-
-    setStoredSession(
-      res.accessToken && res.refreshToken
-        ? {
-            user: res.user,
-            tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-          }
-        : { user: res.user, sessionMode: "cookie" },
-    );
-    return res;
-  } catch (error) {
-    if (error instanceof GatewayError && error.status === 503) {
-      const mockUser: User = {
-        userId: `user_${Date.now()}`,
+  const res = await gatewayRequest<AuthSuccessResponse>(
+    "/v1/auth/register/complete",
+    {
+      method: "POST",
+      headers: { "X-Auth-Session": "cookie" },
+      body: JSON.stringify({
         email: payload.email,
-        fullName: payload.fullName || authLocaleText("Người dùng mới", "New user"),
-        gender: payload.gender,
-        dateOfBirth: payload.dateOfBirth,
-        role: "BUYER" as Role,
-        status: "ACTIVE",
-        isEmailVerified: true,
-        createdAt: new Date().toISOString(),
-      };
-      const mockAccessToken = `mock_access_token_${Date.now()}`;
-      const mockRefreshToken = `mock_refresh_token_${Date.now()}`;
-      const res: AuthSuccessResponse = {
-        message: authLocaleText(
-          "Đăng ký tài khoản thành công (Offline Mock)",
-          "Account created successfully (Offline Mock)",
-        ),
-        user: mockUser,
-        accessToken: mockAccessToken,
-        refreshToken: mockRefreshToken,
-      };
-      setStoredSession({
-        user: res.user,
-        tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
+        verificationToken: payload.verificationToken,
+        password: payload.password,
+        confirmPassword: payload.confirmPassword,
+        fullName: payload.fullName,
+      }),
+    },
+  );
+
+  // If extended info like gender or dateOfBirth is present, sync with PUT /v1/me
+  if ((res.accessToken || !useMockData) && (payload.gender || payload.dateOfBirth)) {
+    try {
+      const updated = await gatewayRequest<User>("/v1/me", {
+        method: "PUT",
+        ...(res.accessToken ? { accessToken: res.accessToken } : {}),
+        body: JSON.stringify({
+          fullName: payload.fullName,
+          gender: payload.gender,
+          dateOfBirth: payload.dateOfBirth,
+        }),
       });
-      return res;
+      if (updated) {
+        res.user = { ...res.user, ...updated };
+      }
+    } catch (patchErr) {
+      console.warn("Could not sync extended profile details:", patchErr);
     }
-    throw error;
   }
+
+  setStoredSession(
+    res.accessToken && res.refreshToken
+      ? {
+          user: res.user,
+          tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+        }
+      : { user: res.user, sessionMode: "cookie" },
+  );
+  return res;
 }
 
 /**
@@ -626,90 +546,20 @@ export async function loginUser(
     return res;
   }
 
-  try {
-    const res = await gatewayRequest<AuthSuccessResponse>("/v1/auth/login", {
-      method: "POST",
-      headers: { "X-Auth-Session": "cookie" },
-      body: JSON.stringify({ email: normalized, password }),
-    });
-    setStoredSession(
-      res.accessToken && res.refreshToken
-        ? {
-            user: res.user,
-            tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
-          }
-        : { user: res.user, sessionMode: "cookie" },
-    );
-    return res;
-  } catch (error) {
-    // If backend returned business errors like 401 Wrong Password / 404 User Not Found, ALWAYS THROW DIRECTLY!
-    if (
-      error instanceof GatewayError &&
-      (error.status === 401 ||
-        error.status === 400 ||
-        error.status === 404 ||
-        error.status === 409)
-    ) {
-      throw error;
-    }
-
-    if (error instanceof GatewayError && error.status === 503) {
-      if (!isEmailRegisteredInMock(normalized)) {
-        throw new GatewayError(
-          authLocaleText(
-            "Tài khoản không tồn tại. Vui lòng kiểm tra lại email hoặc đăng ký tài khoản mới.",
-            "Account does not exist. Please check your email or sign up for a new account.",
-          ),
-          401,
-          "USER_NOT_FOUND",
-        );
-      }
-      if (password === "wrong" || password === "wrongpassword") {
-        throw new GatewayError(
-          authLocaleText(
-            "Mật khẩu không chính xác. Vui lòng thử lại.",
-            "Incorrect password. Please try again.",
-          ),
-          401,
-          "WRONG_PASSWORD",
-        );
-      }
-
-      const offlineMockRole: Role =
-        normalized === "admin@example.test"
-          ? "ADMIN"
-          : normalized === "seller@example.test"
-            ? "SELLER"
-            : "BUYER";
-      const mockUser: User = {
-        userId: "c0b852a3-fbe5-42ff-85f3-524e9cb54b9f",
-        email: normalized,
-        fullName:
-          normalized.split("@")[0] || authLocaleText("Người dùng", "User"),
-        role: offlineMockRole,
-        status: "ACTIVE",
-        isEmailVerified: true,
-        createdAt: new Date().toISOString(),
-      };
-      const mockAccessToken = `mock_access_${Date.now()}`;
-      const mockRefreshToken = `mock_refresh_${Date.now()}`;
-      const res: AuthSuccessResponse = {
-        message: authLocaleText(
-          "Đăng nhập thành công (Mô phỏng Gateway offline)",
-          "Signed in successfully (Offline Gateway Mock)",
-        ),
-        user: mockUser,
-        accessToken: mockAccessToken,
-        refreshToken: mockRefreshToken,
-      };
-      setStoredSession({
-        user: res.user,
-        tokens: { accessToken: mockAccessToken, refreshToken: mockRefreshToken },
-      });
-      return res;
-    }
-    throw error;
-  }
+  const res = await gatewayRequest<AuthSuccessResponse>("/v1/auth/login", {
+    method: "POST",
+    headers: { "X-Auth-Session": "cookie" },
+    body: JSON.stringify({ email: normalized, password }),
+  });
+  setStoredSession(
+    res.accessToken && res.refreshToken
+      ? {
+          user: res.user,
+          tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken },
+        }
+      : { user: res.user, sessionMode: "cookie" },
+  );
+  return res;
 }
 
 /**
