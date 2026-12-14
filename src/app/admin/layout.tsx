@@ -97,8 +97,8 @@ const adminNavList = [
   },
   {
     href: "/admin/transactions",
-    labelVi: "Giao dịch & COD",
-    labelEn: "Transactions & COD",
+    labelVi: "Giao dịch",
+    labelEn: "Transactions",
     icon: (
       <svg
         fill="none"

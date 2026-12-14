@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   adminGetTheme,
   adminGetThemeHistory,
@@ -25,24 +25,35 @@ import {
 } from "@/features/admin/admin-api";
 import type { AdminTheme, AdminThemeRevision } from "@/features/admin/types";
 import {
-  applyThemeToDocument,
   applyThemeToDom,
   DEFAULT_THEME_COLORS,
   getThemeContrastViolations,
-  THEME_PREVIEW_MESSAGE_TYPE,
 } from "@/features/user/theme";
 import type { ThemeColors } from "@/features/user/types";
 import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
-type PreviewPagePath = "/" | "/products" | "/login";
-type PreviewViewport = "desktop" | "mobile";
+const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-const DESKTOP_VIRTUAL_WIDTH = 1280;
-const DESKTOP_VIRTUAL_HEIGHT = 960;
-const MOBILE_VIRTUAL_WIDTH = 390;
-const MOBILE_VIRTUAL_HEIGHT = 700;
+function mixHex(baseHex: string, targetHex: string, weight: number): string {
+  if (!HEX_RE.test(baseHex) || !HEX_RE.test(targetHex)) return baseHex;
+  const parse = (hex: string) => [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+  const [r1, g1, b1] = parse(baseHex);
+  const [r2, g2, b2] = parse(targetHex);
+  const clamp = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0");
+  const r = r1 + (r2 - r1) * weight;
+  const g = g1 + (g2 - g1) * weight;
+  const b = b1 + (b2 - b1) * weight;
+  return `#${clamp(r)}${clamp(g)}${clamp(b)}`.toUpperCase();
+}
 
 export default function AdminThemePage() {
   const { locale, tx } = useI18n();
@@ -52,56 +63,13 @@ export default function AdminThemePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [previewPath, setPreviewPath] = useState<PreviewPagePath>("/");
-  const [previewViewport, setPreviewViewport] = useState<PreviewViewport>("desktop");
-  const [previewLoaded, setPreviewLoaded] = useState(false);
-  const [previewContainerWidth, setPreviewContainerWidth] = useState(560);
-  const previewContainerRef = useRef<HTMLDivElement | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-
-  const previewPages: ReadonlyArray<{ path: PreviewPagePath; label: string }> = [
-    { path: "/", label: tx("Trang chủ", "Home") },
-    { path: "/products", label: tx("Sản phẩm", "Products") },
-    { path: "/login", label: tx("Đăng nhập", "Login") },
-  ];
 
   const contrastViolations = useMemo(
     () => getThemeContrastViolations(colors),
     [colors],
   );
-
-  const syncColorsToIframe = useCallback((nextColors: ThemeColors) => {
-    const iframe = iframeRef.current;
-    if (!iframe) return;
-    try {
-      applyThemeToDocument(iframe.contentDocument, nextColors);
-      iframe.contentWindow?.postMessage(
-        { type: THEME_PREVIEW_MESSAGE_TYPE, colors: nextColors },
-        window.location.origin,
-      );
-    } catch {
-      // Ignore if iframe is still initializing
-    }
-  }, []);
-
-  useEffect(() => {
-    const node = previewContainerRef.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const updateWidth = () => {
-      const nextWidth = Math.floor(node.clientWidth);
-      if (nextWidth > 0) setPreviewContainerWidth(nextWidth);
-    };
-    updateWidth();
-    const observer = new ResizeObserver(updateWidth);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!previewLoaded) return;
-    syncColorsToIframe(colors);
-  }, [colors, previewLoaded, syncColorsToIframe]);
 
   const loadThemeData = React.useCallback(async () => {
     try {
@@ -134,10 +102,25 @@ export default function AdminThemePage() {
     };
   }, [loadThemeData]);
 
-  const handleColorChange = (key: keyof ThemeColors, value: string) => {
-    const updated = { ...colors, [key]: value };
-    setColors(updated);
-    syncColorsToIframe(updated);
+  const handleColorChange = (
+    key: keyof ThemeColors,
+    value: string,
+    autoDerive = false,
+  ) => {
+    setColors((prev) => {
+      const next: ThemeColors = { ...prev, [key]: value };
+      if (autoDerive && HEX_RE.test(value)) {
+        if (key === "brandPrimary") {
+          next.brandPrimaryHover = mixHex(value, "#000000", 0.18);
+          next.brandSubtle = mixHex(value, "#FFFFFF", 0.92);
+        } else if (key === "purchasePrimary") {
+          next.purchasePrimaryHover = mixHex(value, "#000000", 0.18);
+        } else if (key === "textPrimary") {
+          next.textSecondary = mixHex(value, "#FFFFFF", 0.35);
+        }
+      }
+      return next;
+    });
   };
 
   const handleSave = async () => {
@@ -212,85 +195,145 @@ export default function AdminThemePage() {
     }
   };
 
-  const tokenList: Array<{ key: keyof ThemeColors; label: string; desc: string }> = [
+  const primaryTokens: Array<{
+    key: keyof ThemeColors;
+    label: string;
+    where: string;
+    note?: string;
+  }> = [
     {
       key: "brandPrimary",
-      label: "Brand Primary",
-      desc: tx(
-        "Màu thương hiệu chính (Header, liên kết, nút phụ)",
-        "Primary brand color (header, links, secondary actions)",
+      label: tx("Màu chủ đạo của sàn", "Primary Brand Color"),
+      where: tx(
+        "Thanh trên cùng (Header), nút Tìm kiếm, nút Trợ lý AI, nút Lưu / Đăng nhập.",
+        "Top header bar, Search button, AI Assistant, Save & Login buttons.",
       ),
-    },
-    {
-      key: "brandPrimaryHover",
-      label: "Brand Hover",
-      desc: tx("Màu hover của thương hiệu", "Hover state for primary brand color"),
+      note: tx(
+        "Tự động tạo màu khi di chuột và màu nền banner nhạt theo tông này.",
+        "Automatically derives hover state and soft banner tint.",
+      ),
     },
     {
       key: "purchasePrimary",
-      label: "Purchase Primary",
-      desc: tx(
-        "Màu nút Mua hàng, Giỏ hàng, Giá tiền nổi bật",
-        "Primary purchase CTA, cart, and highlighted prices",
+      label: tx("Màu nút Mua hàng & Giá bán", "Buy Button & Price Color"),
+      where: tx(
+        "Nút Mua ngay, nút Thêm vào giỏ, số đếm Giỏ hàng, giá tiền và nhãn Flash Sale.",
+        "Buy Now, Add to Cart, cart count badge, highlighted prices, and Flash Sale badges.",
       ),
-    },
-    {
-      key: "purchasePrimaryHover",
-      label: "Purchase Hover",
-      desc: tx("Màu hover của nút Mua hàng", "Hover state for purchase CTA"),
-    },
-    {
-      key: "textOnAction",
-      label: "Text On Action",
-      desc: tx(
-        "Màu chữ trên nút hành động chính (tương phản tối thiểu 4.5:1)",
-        "Text color on primary action buttons (min 4.5:1 contrast)",
+      note: tx(
+        "Tự động tạo màu đậm hơn khi di chuột vào nút mua.",
+        "Automatically derives a darker hover shade.",
       ),
     },
     {
       key: "background",
-      label: "Background",
-      desc: tx("Màu nền chung toàn trang", "Page canvas background color"),
+      label: tx("Màu nền trang", "Page Background"),
+      where: tx(
+        "Lớp nền phía sau toàn bộ website (khoảng trống bao quanh các khung sản phẩm).",
+        "Overall page canvas behind all cards and sections.",
+      ),
     },
     {
       key: "surface",
-      label: "Surface",
-      desc: tx(
-        "Màu nền thẻ card, bảng biểu, hộp thoại",
-        "Cards, tables, and modal surfaces",
+      label: tx("Màu nền thẻ & khung", "Card & Panel Background"),
+      where: tx(
+        "Nền của thẻ sản phẩm, khung danh mục, ô tìm kiếm, bảng và hộp thoại.",
+        "Background of product cards, category tiles, tables, inputs, and modals.",
       ),
     },
     {
       key: "textPrimary",
-      label: "Text Primary",
-      desc: tx("Màu chữ tiêu đề và văn bản chính", "Headings and primary body text"),
+      label: tx("Màu chữ chính", "Main Text Color"),
+      where: tx(
+        "Tiêu đề mục, tên sản phẩm, tên danh mục và nội dung chính.",
+        "Headings, product names, category titles, and main content.",
+      ),
+      note: tx(
+        "Tự động tạo màu chữ phụ/mô tả nhạt hơn theo tông này.",
+        "Automatically derives muted secondary text color.",
+      ),
+    },
+  ];
+
+  const advancedTokens: Array<{
+    key: keyof ThemeColors;
+    label: string;
+    where: string;
+  }> = [
+    {
+      key: "brandSubtle",
+      label: tx("Nền Banner & nhãn nhạt", "Banner & Soft Badge Tint"),
+      where: tx(
+        "Nền khung Banner trang chủ và nền nhãn/tab đang chọn.",
+        "Homepage banner background and active pill/badge tint.",
+      ),
+    },
+    {
+      key: "brandPrimaryHover",
+      label: tx("Màu chủ đạo khi di chuột", "Primary Hover"),
+      where: tx(
+        "Màu khi rê chuột lên nút Tìm kiếm, nút Lưu, nút Trợ lý AI.",
+        "Hover state on Search, Save, and AI Assistant buttons.",
+      ),
+    },
+    {
+      key: "purchasePrimaryHover",
+      label: tx("Màu nút Mua khi di chuột", "Buy Button Hover"),
+      where: tx(
+        "Màu khi rê chuột lên nút Mua ngay và Thêm vào giỏ.",
+        "Hover state on Buy Now and Add to Cart buttons.",
+      ),
+    },
+    {
+      key: "textOnAction",
+      label: tx("Chữ trên nền màu đậm", "Text on Colored Buttons"),
+      where: tx(
+        "Màu chữ nằm trên thanh Header, nút Mua ngay và nút Đăng nhập.",
+        "Text color inside Header, Buy Now, and Login buttons.",
+      ),
     },
     {
       key: "textSecondary",
-      label: "Text Secondary",
-      desc: tx("Màu chữ phụ, mô tả, chú thích", "Secondary text, captions, and hints"),
+      label: tx("Màu chữ phụ & mô tả", "Secondary Text"),
+      where: tx(
+        "Mô tả ngắn, chú thích, số đã bán và chữ gợi ý trong ô nhập.",
+        "Subtitles, sold counts, captions, and placeholders.",
+      ),
     },
     {
       key: "border",
-      label: "Border",
-      desc: tx("Màu đường kẻ viền và phân cách", "Borders and dividers"),
-    },
-    {
-      key: "brandSubtle",
-      label: "Brand Subtle",
-      desc: tx("Màu nền tag mềm, badge thương hiệu", "Subtle tag and brand badge fills"),
+      label: tx("Màu đường viền", "Border & Divider"),
+      where: tx(
+        "Viền thẻ sản phẩm, viền ô nhập liệu và đường kẻ phân cách.",
+        "Card outlines, input borders, and dividers.",
+      ),
     },
     {
       key: "success",
-      label: "Success",
-      desc: tx("Màu thông báo thành công", "Success indicators and alerts"),
+      label: tx("Màu thành công", "Success Color"),
+      where: tx(
+        "Thông báo lưu thành công và nhãn Hoàn tất / Đã duyệt.",
+        "Success toasts and Completed / Approved badges.",
+      ),
     },
     {
       key: "error",
-      label: "Error",
-      desc: tx("Màu thông báo lỗi, cảnh báo", "Error and destructive alerts"),
+      label: tx("Màu lỗi & cảnh báo", "Error & Warning Color"),
+      where: tx(
+        "Thông báo lỗi, nhãn Đã khóa / Hủy đơn và nút Xóa.",
+        "Error alerts, Banned / Cancelled badges, and delete buttons.",
+      ),
     },
   ];
+
+  const tokenLabelMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const item of [...primaryTokens, ...advancedTokens]) {
+      map[item.key] = item.label;
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
 
   const dateLocale = locale === "en" ? "en-US" : "vi-VN";
 
@@ -347,245 +390,189 @@ export default function AdminThemePage() {
         <p aria-live="polite">{tx("Đang tải cấu hình...", "Loading configuration...")}</p>
       )}
 
-      {/* Editor & Live Preview Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 24, marginBottom: 28 }}>
-        {/* Color Inputs */}
-        <div className="admin-card" style={{ margin: 0 }}>
-          <div className="admin-card-header">
-            <h2 className="admin-card-title">
-              {theme
-                ? tx(
-                    `Bảng màu (Phiên bản v${theme.version})`,
-                    `Color Palette (Version v${theme.version})`,
-                  )
-                : tx("Chưa có cấu hình giao diện", "No theme configuration")}
-            </h2>
-          </div>
-          <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-            {tokenList.map((token) => (
+      {/* Color Palette Editor */}
+      <div className="admin-card" style={{ marginBottom: 28 }}>
+        <div className="admin-card-header">
+          <h2 className="admin-card-title">
+            {theme
+              ? tx(
+                  `Bảng màu chính (Phiên bản v${theme.version})`,
+                  `Main Color Palette (Version v${theme.version})`,
+                )
+              : tx("Chưa có cấu hình giao diện", "No theme configuration")}
+          </h2>
+        </div>
+
+        <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+          {primaryTokens.map((token) => (
+            <div
+              key={token.key}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 20,
+                paddingBottom: 14,
+                borderBottom: "1px solid var(--border)",
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, fontSize: "14.5px", marginBottom: 3 }}>
+                  {token.label}
+                </div>
+                <div style={{ fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
+                  {token.where}
+                </div>
+                {token.note && (
+                  <div style={{ fontSize: "12.5px", color: "#64748b", marginTop: 2 }}>
+                    {token.note}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                <input
+                  type="color"
+                  disabled={!theme || loading || saving}
+                  value={
+                    HEX_RE.test(colors[token.key])
+                      ? colors[token.key]
+                      : DEFAULT_THEME_COLORS[token.key]
+                  }
+                  onChange={(e) => handleColorChange(token.key, e.target.value, true)}
+                  style={{
+                    width: 38,
+                    height: 38,
+                    border: "1px solid var(--border)",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                />
+                <input
+                  type="text"
+                  disabled={!theme || loading || saving}
+                  value={colors[token.key]}
+                  onChange={(e) => handleColorChange(token.key, e.target.value, true)}
+                  className="admin-input"
+                  style={{ width: 96, fontSize: "14px", fontFamily: "monospace" }}
+                />
+              </div>
+            </div>
+          ))}
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              style={{
+                background: "transparent",
+                border: "none",
+                padding: "4px 0",
+                color: "var(--brand, #0f766e)",
+                fontSize: "13.5px",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {showAdvanced
+                ? tx("▾ Ẩn tùy chỉnh nâng cao (8 màu chi tiết)", "▾ Hide advanced colors (8)")
+                : tx("▸ Tùy chỉnh nâng cao (8 màu chi tiết)", "▸ Advanced colors (8)")}
+            </button>
+
+            {showAdvanced && (
               <div
-                key={token.key}
                 style={{
+                  marginTop: 14,
+                  paddingTop: 14,
+                  borderTop: "1px dashed var(--border)",
                   display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  paddingBottom: 10,
-                  borderBottom: "1px solid var(--border)",
+                  flexDirection: "column",
+                  gap: 12,
                 }}
               >
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: "14px" }}>{token.label}</div>
-                  <div style={{ fontSize: "14px", color: "var(--muted)" }}>{token.desc}</div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <input
-                    type="color"
-                    disabled={!theme || loading || saving}
-                    value={
-                      /^#[0-9a-f]{6}$/i.test(colors[token.key])
-                        ? colors[token.key]
-                        : DEFAULT_THEME_COLORS[token.key]
-                    }
-                    onChange={(e) => handleColorChange(token.key, e.target.value)}
-                    style={{
-                      width: 36,
-                      height: 36,
-                      border: "none",
-                      borderRadius: 4,
-                      cursor: "pointer",
-                      padding: 0,
-                    }}
-                  />
-                  <input
-                    type="text"
-                    disabled={!theme || loading || saving}
-                    value={colors[token.key]}
-                    onChange={(e) => handleColorChange(token.key, e.target.value)}
-                    className="admin-input"
-                    style={{ width: 95, fontSize: "14px", fontFamily: "monospace" }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Live Storefront Iframe Preview */}
-        <div>
-          <div className="admin-card" style={{ position: "sticky", top: 20, margin: 0 }}>
-            <div className="admin-card-header" style={{ flexWrap: "wrap", gap: 10 }}>
-              <h2 className="admin-card-title">
-                {tx("Xem trước giao diện thật", "Live Storefront Preview")}
-              </h2>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                {previewPages.map((page) => {
-                  const active = previewPath === page.path;
-                  return (
-                    <button
-                      key={page.path}
-                      onClick={() => {
-                        if (previewPath !== page.path) {
-                          setPreviewLoaded(false);
-                          setPreviewPath(page.path);
-                        }
-                      }}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 4,
-                        fontSize: 12.5,
-                        fontWeight: active ? 600 : 500,
-                        border: active ? "1px solid #18181b" : "1px solid #e4e4e7",
-                        background: active ? "#18181b" : "#ffffff",
-                        color: active ? "#ffffff" : "#18181b",
-                        cursor: "pointer",
-                      }}
-                      type="button"
-                    >
-                      {page.label}
-                    </button>
-                  );
-                })}
-                <span
-                  aria-hidden="true"
-                  style={{ width: 1, height: 18, background: "#e4e4e7", margin: "0 2px" }}
-                />
-                {(["desktop", "mobile"] as const).map((vp) => {
-                  const active = previewViewport === vp;
-                  return (
-                    <button
-                      key={vp}
-                      onClick={() => setPreviewViewport(vp)}
-                      style={{
-                        padding: "5px 10px",
-                        borderRadius: 4,
-                        fontSize: 12.5,
-                        fontWeight: active ? 600 : 500,
-                        border: active ? "1px solid #18181b" : "1px solid #e4e4e7",
-                        background: active ? "#f6f6f7" : "#ffffff",
-                        color: "#18181b",
-                        cursor: "pointer",
-                      }}
-                      type="button"
-                    >
-                      {vp === "desktop" ? "Desktop" : "Mobile"}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              ref={previewContainerRef}
-              style={{
-                padding: 16,
-                background: "#f6f6f7",
-                display: "flex",
-                justifyContent: "center",
-                overflow: "hidden",
-              }}
-            >
-              {(() => {
-                const availableWidth = Math.max(280, previewContainerWidth - 32);
-                const isDesktop = previewViewport === "desktop";
-                const virtualWidth = isDesktop
-                  ? DESKTOP_VIRTUAL_WIDTH
-                  : MOBILE_VIRTUAL_WIDTH;
-                const virtualHeight = isDesktop
-                  ? DESKTOP_VIRTUAL_HEIGHT
-                  : MOBILE_VIRTUAL_HEIGHT;
-                const scale = Math.min(1, availableWidth / virtualWidth);
-                const scaledWidth = Math.round(virtualWidth * scale);
-                const scaledHeight = Math.round(virtualHeight * scale);
-
-                return (
+                {advancedTokens.map((token) => (
                   <div
+                    key={token.key}
                     style={{
-                      width: scaledWidth,
-                      height: scaledHeight,
-                      position: "relative",
-                      overflow: "hidden",
-                      border: "1px solid #e4e4e7",
-                      borderRadius: 4,
-                      background: colors.background,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 20,
+                      paddingBottom: 10,
+                      borderBottom: "1px solid var(--border)",
                     }}
                   >
-                    {!previewLoaded && (
-                      <div
-                        style={{
-                          position: "absolute",
-                          inset: 0,
-                          display: "grid",
-                          placeItems: "center",
-                          background: "#f6f6f7",
-                          color: "#71717a",
-                          fontSize: 13,
-                          zIndex: 2,
-                        }}
-                      >
-                        {tx("Đang tải trang xem trước...", "Loading preview...")}
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: "14px", marginBottom: 2 }}>
+                        {token.label}
                       </div>
-                    )}
-                    <iframe
-                      key={previewPath}
-                      onLoad={() => {
-                        setPreviewLoaded(true);
-                        syncColorsToIframe(colors);
-                      }}
-                      ref={iframeRef}
-                      src={previewPath}
-                      style={{
-                        width: virtualWidth,
-                        height: virtualHeight,
-                        border: "none",
-                        transform: `scale(${scale})`,
-                        transformOrigin: "top left",
-                        display: "block",
-                      }}
-                      title={tx(`Xem trước ${previewPath}`, `Preview ${previewPath}`)}
-                    />
+                      <div style={{ fontSize: "13px", color: "var(--muted)", lineHeight: 1.45 }}>
+                        {token.where}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                      <input
+                        type="color"
+                        disabled={!theme || loading || saving}
+                        value={
+                          HEX_RE.test(colors[token.key])
+                            ? colors[token.key]
+                            : DEFAULT_THEME_COLORS[token.key]
+                        }
+                        onChange={(e) => handleColorChange(token.key, e.target.value, false)}
+                        style={{
+                          width: 34,
+                          height: 34,
+                          border: "1px solid var(--border)",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      />
+                      <input
+                        type="text"
+                        disabled={!theme || loading || saving}
+                        value={colors[token.key]}
+                        onChange={(e) => handleColorChange(token.key, e.target.value, false)}
+                        className="admin-input"
+                        style={{ width: 96, fontSize: "13.5px", fontFamily: "monospace" }}
+                      />
+                    </div>
                   </div>
-                );
-              })()}
-            </div>
-
-            <div
-              style={{
-                padding: "12px 16px",
-                borderTop: "1px solid #e4e4e7",
-                fontSize: 13,
-                lineHeight: 1.5,
-                color: contrastViolations.length > 0 ? "#b91c1c" : "#52525b",
-                background: "#ffffff",
-              }}
-            >
-              {contrastViolations.length === 0 ? (
-                <span>
-                  {tx(
-                    "Độ tương phản chữ và nền đạt chuẩn WCAG AA (tối thiểu 4,5:1).",
-                    "Text and background contrast meets WCAG AA standards (min 4.5:1).",
-                  )}
-                </span>
-              ) : (
-                <div>
-                  <strong style={{ display: "block", marginBottom: 4 }}>
-                    {tx(
-                      `Có ${contrastViolations.length} cặp màu chưa đạt độ tương phản tối thiểu 4,5:1:`,
-                      `${contrastViolations.length} color pair(s) below the minimum 4.5:1 contrast ratio:`,
-                    )}
-                  </strong>
-                  <ul style={{ margin: 0, paddingLeft: 18 }}>
-                    {contrastViolations.slice(0, 4).map((v) => (
-                      <li key={`${v.foreground}-${v.background}`}>
-                        <code>{v.foreground}</code> {tx("trên", "on")}{" "}
-                        <code>{v.background}</code>: {v.ratio}:1
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+
+        {contrastViolations.length > 0 && (
+          <div
+            style={{
+              padding: "12px 20px",
+              borderTop: "1px solid var(--border)",
+              fontSize: 13,
+              lineHeight: 1.5,
+              color: "#b91c1c",
+              background: "#fef2f2",
+            }}
+          >
+            <strong style={{ display: "block", marginBottom: 4 }}>
+              {tx(
+                `Có ${contrastViolations.length} cặp màu chữ/nền hơi khó đọc (tương phản dưới 4,5:1). Vui lòng chọn màu đậm hơn hoặc sáng hơn:`,
+                `${contrastViolations.length} text/background pair(s) have low contrast (below 4.5:1). Please adjust:`,
+              )}
+            </strong>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {contrastViolations.slice(0, 4).map((v) => (
+                <li key={`${v.foreground}-${v.background}`}>
+                  <strong>{tokenLabelMap[v.foreground] ?? v.foreground}</strong>{" "}
+                  {tx("trên nền", "on")}{" "}
+                  <strong>{tokenLabelMap[v.background] ?? v.background}</strong> ({v.ratio}:1)
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Revision History Snapshot Table */}

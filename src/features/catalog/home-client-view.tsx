@@ -1097,13 +1097,13 @@ export function HomeClientView({
       {/* =================================================================== */}
       {showPersonalizedSection && personalizedRec && (
         <section
-          aria-label={tx("Gợi ý dành riêng cho bạn", "Recommended for you")}
+          aria-label={tx("Gợi ý hôm nay", "Today's picks")}
           className="craft-recommend-section"
         >
           <div className="craft-recommend-header">
             <div className="recommend-title-wrap">
               <h2 className="craft-section-title">
-                {tx("Gợi ý dành riêng cho bạn", "Recommended for you")}
+                {tx("Gợi ý hôm nay", "Today's picks")}
               </h2>
               <p className="craft-section-subtitle">
                 {tx(
@@ -1140,13 +1140,13 @@ export function HomeClientView({
       {/* 4. SẢN PHẨM GỢI Ý HÔM NAY (REAL PRODUCTS + REAL FILTER/SORT)        */}
       {/* =================================================================== */}
       <section
-        aria-label={tx("Sản phẩm gợi ý hôm nay", "Today's Picks")}
+        aria-label={tx("Khám phá sản phẩm", "Explore products")}
         className="craft-recommend-section"
       >
         <div className="craft-recommend-header">
           <div className="recommend-title-wrap">
             <h2 className="craft-section-title">
-              {tx("Gợi ý hôm nay", "Today's picks")}
+              {tx("Khám phá sản phẩm", "Explore products")}
             </h2>
             <p className="craft-section-subtitle">
               {tx(

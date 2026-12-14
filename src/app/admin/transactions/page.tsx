@@ -8,6 +8,60 @@ import { formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
+function getPaymentMethodDisplay(
+  method: string,
+  provider: string | null | undefined,
+  tx: (vi: string, en: string) => string,
+): string {
+  const m = method.toUpperCase();
+  const p = (provider ?? "").toUpperCase();
+  if (m === "COD") {
+    return tx("Thanh toán khi nhận hàng (COD)", "Cash on Delivery (COD)");
+  }
+  if (m === "BANK_TRANSFER") {
+    if (p === "BANK_VIETQR" || p === "VIETQR" || !p) {
+      return tx("Chuyển khoản ngân hàng (VietQR)", "Bank transfer (VietQR)");
+    }
+    return `${tx("Chuyển khoản ngân hàng", "Bank transfer")} (${provider})`;
+  }
+  if (m === "EWALLET") {
+    if (p === "MOMO") return tx("Ví điện tử MoMo", "MoMo E-wallet");
+    if (p === "VNPAY") return tx("Ví điện tử VNPay", "VNPay E-wallet");
+    return p
+      ? `${tx("Ví điện tử", "E-wallet")} (${provider})`
+      : tx("Ví điện tử", "E-wallet");
+  }
+  if (m === "CARD") {
+    if (p === "VNPAY") return tx("Thẻ ngân hàng (VNPay)", "Bank card (VNPay)");
+    return p
+      ? `${tx("Thẻ ngân hàng", "Bank card")} (${provider})`
+      : tx("Thẻ ngân hàng", "Bank card");
+  }
+  return p ? `${method} (${provider})` : method;
+}
+
+function getStatusLabel(
+  status: string,
+  tx: (vi: string, en: string) => string,
+): string {
+  switch (status.toUpperCase()) {
+    case "PENDING":
+      return tx("Chờ thanh toán", "Pending");
+    case "SUCCEEDED":
+      return tx("Đã thanh toán", "Paid");
+    case "FAILED":
+      return tx("Thất bại", "Failed");
+    case "EXPIRED":
+      return tx("Hết hạn", "Expired");
+    case "COD_PENDING":
+      return tx("Chờ thu hộ COD", "Awaiting COD");
+    case "COD_COLLECTED":
+      return tx("Đã thu hộ COD", "COD collected");
+    default:
+      return status;
+  }
+}
+
 export default function AdminTransactionsPage() {
   const { locale, tx } = useI18n();
   const [data, setData] = useState<AdminPaymentTransactionsResponse | null>(null);
@@ -56,7 +110,7 @@ export default function AdminTransactionsPage() {
     <main className="admin-users-page">
       <header className="admin-page-header">
         <div>
-          <h1>{tx("Giao dịch & COD", "Transactions & COD")}</h1>
+          <h1>{tx("Quản lý giao dịch", "Transaction Management")}</h1>
           <p>
             {tx(
               "Theo dõi tất cả giao dịch thanh toán và thu hộ COD trên hệ thống.",
@@ -104,10 +158,10 @@ export default function AdminTransactionsPage() {
           value={methodFilter}
         >
           <option value="">{tx("Tất cả phương thức", "All methods")}</option>
-          <option value="COD">COD</option>
-          <option value="BANK_TRANSFER">BANK_TRANSFER</option>
-          <option value="EWALLET">EWALLET</option>
-          <option value="CARD">CARD</option>
+          <option value="COD">{tx("Thanh toán khi nhận hàng (COD)", "Cash on Delivery (COD)")}</option>
+          <option value="BANK_TRANSFER">{tx("Chuyển khoản ngân hàng", "Bank transfer")}</option>
+          <option value="EWALLET">{tx("Ví điện tử", "E-wallet")}</option>
+          <option value="CARD">{tx("Thẻ ngân hàng", "Bank card")}</option>
         </select>
         <select
           onChange={(e) => {
@@ -123,12 +177,12 @@ export default function AdminTransactionsPage() {
           value={statusFilter}
         >
           <option value="">{tx("Tất cả trạng thái", "All statuses")}</option>
-          <option value="PENDING">PENDING</option>
-          <option value="SUCCEEDED">SUCCEEDED</option>
-          <option value="FAILED">FAILED</option>
-          <option value="EXPIRED">EXPIRED</option>
-          <option value="COD_PENDING">COD_PENDING</option>
-          <option value="COD_COLLECTED">COD_COLLECTED</option>
+          <option value="PENDING">{tx("Chờ thanh toán", "Pending")}</option>
+          <option value="SUCCEEDED">{tx("Đã thanh toán", "Paid")}</option>
+          <option value="FAILED">{tx("Thất bại", "Failed")}</option>
+          <option value="EXPIRED">{tx("Hết hạn", "Expired")}</option>
+          <option value="COD_PENDING">{tx("Chờ thu hộ COD", "Awaiting COD")}</option>
+          <option value="COD_COLLECTED">{tx("Đã thu hộ COD", "COD collected")}</option>
         </select>
       </div>
 
@@ -142,8 +196,7 @@ export default function AdminTransactionsPage() {
                 <tr>
                   <th>{tx("Mã giao dịch", "Transaction ID")}</th>
                   <th>Checkout ID</th>
-                  <th>{tx("Phương thức", "Method")}</th>
-                  <th>{tx("Cổng thanh toán", "Provider")}</th>
+                  <th>{tx("Phương thức thanh toán", "Payment method")}</th>
                   <th>{tx("Số tiền", "Amount")}</th>
                   <th>{tx("Trạng thái", "Status")}</th>
                   <th>{tx("Thời gian", "Timestamp")}</th>
@@ -153,7 +206,7 @@ export default function AdminTransactionsPage() {
               <tbody>
                 {!data || data.items.length === 0 ? (
                   <tr>
-                    <td colSpan={8}>
+                    <td colSpan={7}>
                       {tx("Không có giao dịch nào phù hợp.", "No matching transactions.")}
                     </td>
                   </tr>
@@ -166,8 +219,7 @@ export default function AdminTransactionsPage() {
                       <td style={{ fontFamily: "monospace", fontSize: 12 }}>
                         {item.checkoutId.slice(0, 8)}...
                       </td>
-                      <td>{item.method}</td>
-                      <td>{item.provider ?? "COD"}</td>
+                      <td>{getPaymentMethodDisplay(item.method, item.provider, tx)}</td>
                       <td>
                         <strong>{formatVnd(item.amountVnd)}</strong>
                         {item.refundedAmountVnd > 0 && (
@@ -178,15 +230,14 @@ export default function AdminTransactionsPage() {
                       </td>
                       <td>
                         <span
-                          className={`admin-badge ${
-                            item.status === "SUCCEEDED" || item.status === "COD_COLLECTED"
+                          className={`admin-badge ${item.status === "SUCCEEDED" || item.status === "COD_COLLECTED"
                               ? "admin-badge-active"
                               : item.status === "FAILED" || item.status === "EXPIRED"
                                 ? "admin-badge-suspended"
                                 : "admin-badge-pending"
-                          }`}
+                            }`}
                         >
-                          {item.status}
+                          {getStatusLabel(item.status, tx)}
                         </span>
                       </td>
                       <td style={{ fontSize: 12 }}>
