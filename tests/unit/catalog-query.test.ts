@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildCatalogProductsQuery, searchCatalogProducts } from "@/features/catalog/data";
+import { buildCatalogProductsQuery, getBanners, searchCatalogProducts } from "@/features/catalog/data";
 import { createCheckout } from "@/features/order/data";
 
 vi.mock("@/lib/api/data-source", () => ({
@@ -59,6 +59,50 @@ describe("buildCatalogProductsQuery", () => {
     expect(params.has("trustedOnly")).toBe(false);
     expect(params.has("discountedOnly")).toBe(false);
     expect(params.has("shippingFrom")).toBe(false);
+  });
+});
+
+describe("homepage banner products", () => {
+  const categoryId = "40000000-0000-4000-8000-000000000004";
+  const product = {
+    productId: "50000000-0000-4000-8000-000000000001",
+    categoryId, shopId: "shop", name: "Tai nghe",
+    imageUrls: ["/headphones.jpg"], minPriceVnd: 1390000,
+  };
+  const banner = { id: "hero", status: "ACTIVE", title: "Audio" };
+
+  it.each([
+    { target: { type: "CATEGORY", value: categoryId } },
+    { target: { type: "CATEGORY", id: categoryId } },
+    { linkUrl: "/products?categoryId=" + categoryId },
+    { floatingLink: "/products?categoryId=" + categoryId },
+  ])("resolves the matching bestseller for %o", async (source) => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ items: [{ ...banner, ...source }] }))
+      .mockResolvedValueOnce(Response.json({ items: [product], total: 1 }));
+    vi.stubGlobal("fetch", request);
+    const [slide] = await getBanners("vi");
+    const params = new URL(String(request.mock.calls[1][0]), "http://localhost").searchParams;
+    expect(params.get("categoryId")).toBe(categoryId);
+    expect(params.get("sort")).toBe("BEST_SELLER");
+    expect(slide.featuredProduct).toEqual({
+      productId: product.productId, name: product.name,
+      imageUrls: product.imageUrls, minPriceVnd: product.minPriceVnd,
+    });
+  });
+
+  it("falls back to the same category when the bestseller request fails", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ items: [{ ...banner, categoryId }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })));
+    const items = [
+      { ...product, categoryId: "other", productId: "wrong", soldCount: 99 },
+      product,
+    ];
+    const slides = await getBanners("vi", 30, Promise.resolve({
+      items, page: 1, pageSize: 100, total: 2,
+    }));
+    expect(slides[0].featuredProduct?.productId).toBe(product.productId);
   });
 });
 

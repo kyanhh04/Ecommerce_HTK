@@ -49,18 +49,18 @@ export function ShopDirectoryView() {
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span>/</span>
           <span className="sf-breadcrumb-current">
-            {tx("Gian hàng chính hãng", "Official Shops")}
+            {tx("Gian hàng", "Shops")}
           </span>
         </nav>
 
         <div>
           <h1 style={{ margin: "0 0 6px", fontSize: 22, fontWeight: 800 }}>
-            {tx("Gian hàng chính hãng trên hệ thống", "Official Stores on Marketplace")}
+            {tx("Gian hàng trên hệ thống", "Marketplace shops")}
           </h1>
           <p style={{ margin: 0, fontSize: 13.5, color: "#64748b" }}>
             {tx(
-              "Khám phá các gian hàng uy tín đã xác thực, hỗ trợ đồng kiểm COD toàn quốc.",
-              "Discover verified trusted stores supporting nationwide COD with open-box inspection.",
+              "Khám phá các gian hàng đang hoạt động trên hệ thống.",
+              "Explore active shops on the marketplace.",
             )}
           </p>
         </div>

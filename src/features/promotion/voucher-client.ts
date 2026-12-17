@@ -268,3 +268,32 @@ export async function saveVoucherByCode(
   });
 }
 
+
+export function walletState(v: VoucherRecord, now: number) {
+  if ((v.usedByMeCount ?? 0) >= v.perUserLimit) return "USED";
+  if (Date.parse(v.endsAt) <= now || v.walletStatus === "EXPIRED") return "EXPIRED";
+  if (v.adminSuspended || v.status === "PAUSED" || v.walletStatus === "PAUSED") return "PAUSED";
+  if (v.status !== "ACTIVE") return "INACTIVE";
+  if (Date.parse(v.startsAt) > now) return "UPCOMING";
+  if (v.remainingTotal === 0 || v.walletStatus === "USED_UP") return "DEPLETED";
+  if (v.walletStatus === "INACTIVE") return "INACTIVE";
+  return "AVAILABLE";
+}
+
+export function walletDiscount(v: VoucherRecord): number {
+  const product = v.type === "SHIPPING" ? 0 : (v.amountVnd ?? v.maxDiscountVnd ?? 0);
+  const shipping = v.shippingBenefit?.amountVnd ?? v.shippingBenefit?.maxDiscountVnd ?? 0;
+  return product + shipping;
+}
+
+export async function loadVoucherWallet(signal: AbortSignal) {
+  const records = new Map<string, VoucherRecord>();
+  for (let page = 1; ; page++) {
+    signal.throwIfAborted();
+    const result = await getMyVoucherWallet({ page, pageSize: 100 });
+    signal.throwIfAborted();
+    for (const item of result.items) records.set(item.id, item);
+    if (!result.items.length || page * result.pageSize >= result.total) break;
+  }
+  return [...records.values()];
+}

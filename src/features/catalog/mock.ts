@@ -25,7 +25,7 @@ export const mockBanners: Banner[] = [
     description:
       "Cà phê Arabica Cầu Đất, trà Ô Long Mộc Châu, mật ong hoa nhãn Điện Biên và hạt điều Bình Phước đóng gói chuẩn sạch.",
     badge: "Đặc sản vùng miền tuyển chọn",
-    linkUrl: "/products?categoryId=40000000-0000-4000-8000-000000000009",
+    linkUrl: "/products/prod-coffee-arabica",
     linkText: "Xem Nông sản →",
     verifyText: "Nguồn gốc rõ ràng, giao COD toàn quốc",
     imageUrl: "/images/banner-organic-food.jpg",
@@ -33,7 +33,7 @@ export const mockBanners: Banner[] = [
     floatingTitle: "Nông sản & Đặc sản",
     floatingSub: "Cà phê Cầu Đất, trà Ô Long, mật ong rừng",
     floatingChip: "Mua ngay",
-    floatingLink: "/products?categoryId=40000000-0000-4000-8000-000000000009",
+    floatingLink: "/products/prod-coffee-arabica",
     displayOrder: 2,
     status: "ACTIVE",
   },
@@ -43,7 +43,7 @@ export const mockBanners: Banner[] = [
     description:
       "Đèn ngủ cảm ứng ánh sáng vàng, bộ ga gối Cotton Tencel, máy khuếch tán tinh dầu vân gỗ và kệ giày thép tĩnh điện cho tổ ấm.",
     badge: "Tiện nghi không gian sống",
-    linkUrl: "/products?categoryId=40000000-0000-4000-8000-000000000008",
+    linkUrl: "/products?categoryId=d4b0e312-2c56-4f89-a1f0-442356789012",
     linkText: "Xem Nhà cửa →",
     verifyText: "Đổi trả minh bạch trong 48 giờ",
     imageUrl: "/images/banner-bamboo-craft.jpg",
@@ -51,13 +51,18 @@ export const mockBanners: Banner[] = [
     floatingTitle: "Nhà cửa & Đời sống",
     floatingSub: "Đèn ngủ, ga gối Tencel, máy xông tinh dầu",
     floatingChip: "Khám phá",
-    floatingLink: "/products?categoryId=40000000-0000-4000-8000-000000000008",
+    floatingLink: "/products?categoryId=d4b0e312-2c56-4f89-a1f0-442356789012",
     displayOrder: 3,
     status: "ACTIVE",
   },
 ];
 
 export const mockCategories: Category[] = [
+  {
+    categoryId: "40000000-0000-4000-8000-000000000010",
+    name: "Gốm sứ & Thủ công",
+    imageUrl: "/images/banner-craft-ceramics.jpg",
+  },
   {
     categoryId: "22f56e3c-020a-46d6-805f-c70cc90a9d62",
     name: "Thời trang",
@@ -300,6 +305,21 @@ export const mockProducts: Product[] = [
         status: "ACTIVE",
       },
     ],
+  },
+  {
+    productId: "50000000-0000-4000-8000-000000000061",
+    shopId: "30000000-0000-4000-8000-000000000005",
+    categoryId: "40000000-0000-4000-8000-000000000010",
+    name: "Bộ ấm trà Tử Sa Bát Tràng men hỏa biến thủ công 6 chén",
+    imageUrls: ["/images/banner-craft-ceramics.jpg"],
+    minPriceVnd: 650000,
+    status: "ACTIVE",
+    skus: [{
+      skuId: "60000000-0000-4000-8000-000000000076",
+      variantName: "Men Lam Cổ",
+      unitPriceVnd: 650000,
+      status: "ACTIVE",
+    }],
   },
 ];
 

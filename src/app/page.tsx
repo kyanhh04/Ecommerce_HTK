@@ -5,8 +5,9 @@ import {
   getProducts,
   getPublicShops,
   getPublicSkuStocks,
+  HOME_PRODUCT_PAGE_SIZE,
 } from "@/features/catalog/data";
-import { mockBanners, mockCategories, mockProductPage } from "@/features/catalog/mock";
+import { mockCategories, mockProductPage } from "@/features/catalog/mock";
 import { HomeClientView } from "@/features/catalog/home-client-view";
 import { useMockData } from "@/lib/api/data-source";
 import "@/styles/home.css";
@@ -16,16 +17,17 @@ export default async function HomePage() {
   const localeCookie = cookieStore.get("locale")?.value;
   const initialLocale = localeCookie === "en" ? "en" : "vi";
 
+  const homeProducts = getProducts(1, 100, 15).catch(() =>
+    useMockData ? mockProductPage : { items: [], page: 1, pageSize: 100, total: 0 },
+  );
   const [categories, fullProductPage, banners, shops] = await Promise.all([
     getCategories(30).catch(() => (useMockData ? mockCategories : [])),
-    getProducts(1, 100, 15).catch(() =>
-      useMockData ? mockProductPage : { items: [], page: 1, pageSize: 20, total: 0 },
-    ),
-    getBanners(initialLocale, 30).catch(() => (useMockData ? mockBanners : [])),
+    homeProducts,
+    getBanners(initialLocale, 30, homeProducts),
     getPublicShops(30).catch(() => []),
   ]);
 
-  const initialProducts = fullProductPage.items.slice(0, 20);
+  const initialProducts = fullProductPage.items.slice(0, HOME_PRODUCT_PAGE_SIZE);
   const initialFlashSaleProducts = fullProductPage.items.filter(
     (p) => p.originalPriceVnd != null && p.originalPriceVnd > p.minPriceVnd,
   );
@@ -64,6 +66,7 @@ export default async function HomePage() {
     <HomeClientView
       categoryProductCounts={categoryProductCounts}
       categoryThumbnails={categoryThumbnails}
+      initialBannerLocale={initialLocale}
       initialBanners={banners}
       initialCategories={categories}
       initialFlashSaleProducts={initialFlashSaleProducts}

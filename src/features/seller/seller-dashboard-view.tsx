@@ -18,6 +18,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  ProductContentEditor,
+  EditProductContent,
+  contentError,
+  type ProductContent,
+} from "./product-content-editor";
 import { useRouter } from "next/navigation";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
@@ -1054,7 +1060,9 @@ export function SellerDashboardView({
   const [prodTitle, setProdTitle] = useState("");
   const [prodCategoryId, setProdCategoryId] = useState("");
   const [prodImageUrl, setProdImageUrl] = useState("");
-  const [prodDesc, setProdDesc] = useState("");
+  const [content, setContent] = useState<ProductContent>({ description: "", specifications: [] });
+  const [contentUpload, setContentUpload] = useState(false);
+  const [editingContent, setEditingContent] = useState<SellerProduct | null>(null);
   const [publishMode, setPublishMode] = useState<"NOW" | "HIDDEN">("NOW");
   const [hasVariants, setHasVariants] = useState(false);
   const [singlePrice, setSinglePrice] = useState("");
@@ -1257,6 +1265,11 @@ export function SellerDashboardView({
       showToast(shopBlockedMessage);
       return;
     }
+    const warning = contentError(content, tx);
+    if (warning || contentUpload) {
+      showToast(warning || tx("Đang tải tệp.", "Uploading media."));
+      return;
+    }
     const trimmedName = prodTitle.trim();
     if (!trimmedName) {
       showToast(tx("Vui lòng nhập tên sản phẩm.", "Please enter the product name."));
@@ -1349,7 +1362,7 @@ export function SellerDashboardView({
       const created = await createProduct(shopRecord.id, {
         name: trimmedName,
         categoryId: targetCategoryId,
-        description: prodDesc.trim() || undefined,
+        ...content,
         imageUrls: imageList,
         ...(parsedVariantOptions && parsedVariantOptions.length > 0
           ? { variantOptions: parsedVariantOptions }
@@ -1391,7 +1404,7 @@ export function SellerDashboardView({
       // Reset form to clean empty state
       setProdTitle("");
       setProdImageUrl("");
-      setProdDesc("");
+      setContent({ description: "", specifications: [] });
       setHasVariants(false);
       setUseMatrixMode(false);
       setSinglePrice("");
@@ -4081,6 +4094,14 @@ export function SellerDashboardView({
                                 >
                                   <button
                                     className="sc-btn-outline"
+                                    disabled={!isShopApproved}
+                                    onClick={() => setEditingContent(item)}
+                                    type="button"
+                                  >
+                                    {tx("Sửa nội dung", "Edit content")}
+                                  </button>
+                                  <button
+                                    className="sc-btn-outline"
                                     onClick={() => handleOpenParcelModal(item)}
                                     style={{ padding: "5px 10px", fontSize: 12 }}
                                     type="button"
@@ -4134,6 +4155,20 @@ export function SellerDashboardView({
                   </div>
                 </div>
               </main>
+            )}
+
+            {editingContent && (
+              <EditProductContent
+                product={editingContent}
+                onClose={() => setEditingContent(null)}
+                onSaved={(updated) => {
+                  setProducts((items) => items.map((item) =>
+                    item.productId === updated.productId ? { ...item, ...updated } : item,
+                  ));
+                  setEditingContent(null);
+                  showToast(tx("Đã cập nhật nội dung sản phẩm.", "Product content updated."));
+                }}
+              />
             )}
 
             {/* ================================================================
@@ -4791,39 +4826,11 @@ export function SellerDashboardView({
                       </div>
 
                       {/* Description */}
-                      <div className="sc-card">
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            marginBottom: 10,
-                          }}
-                        >
-                          <label
-                            htmlFor="prod-desc-textarea"
-                            style={{ fontSize: 14.5, fontWeight: 600 }}
-                          >
-                            {tx("Mô tả sản phẩm", "Product description")}
-                          </label>
-                          <span style={{ fontSize: 12, color: "#71717a" }}>
-                            {tx(
-                              "Chi tiết đặc tính & hướng dẫn sử dụng",
-                              "Specifications & usage instructions",
-                            )}
-                          </span>
-                        </div>
-                        <textarea
-                          className="sc-textarea"
-                          id="prod-desc-textarea"
-                          onChange={(e) => setProdDesc(e.target.value)}
-                          placeholder={tx(
-                            "Nhập thông tin chi tiết sản phẩm, chất liệu, kích cỡ, chính sách bảo hành...",
-                            "Enter product details, materials, sizing, warranty policy...",
-                          )}
-                          rows={5}
-                          value={prodDesc}
-                        />
-                      </div>
+                      <ProductContentEditor
+                        value={content}
+                        onChange={setContent}
+                        onUploading={setContentUpload}
+                      />
                     </div>
 
                     {/* Right Column */}
@@ -4898,6 +4905,7 @@ export function SellerDashboardView({
                           disabled={
                             submittingProduct ||
                             !isShopApproved ||
+                            contentUpload ||
                             uploadingProductImage ||
                             Boolean(uploadingVariantId)
                           }

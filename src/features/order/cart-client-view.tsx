@@ -43,7 +43,6 @@ interface ShopGroup {
   shopName: string;
   shopSlug?: string;
   shopLogoUrl?: string | null;
-  shopBadge?: string;
   shopLocation?: string;
   shippingCarrier?: string;
   shippingEstimate?: string;
@@ -52,7 +51,7 @@ interface ShopGroup {
   items: RichCartItem[];
 }
 
-export function CartClientView() {
+export function CartClientView({ initialSkuId = "" }: { initialSkuId?: string }) {
   const { tx } = useI18n();
   const router = useRouter();
   const rawCart = useSyncExternalStore(
@@ -62,7 +61,12 @@ export function CartClientView() {
   );
 
   const [richItems, setRichItems] = useState<RichCartItem[]>([]);
-  const [selectedSkuIds, setSelectedSkuIds] = useState<Set<string>>(new Set());
+  // Keep the toast selection pending while the server cart is still syncing.
+  const [selection, setSelectedSkuIds] = useState<Set<string> | null>(null);
+  const selectedSkuIds = useMemo(() => {
+    const ids = selection ?? new Set(initialSkuId ? [initialSkuId] : []);
+    return new Set(richItems.map((item) => item.skuId).filter((id) => ids.has(id)));
+  }, [selection, initialSkuId, richItems]);
   const [failedShopLogos, setFailedShopLogos] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(true);
 
@@ -73,6 +77,9 @@ export function CartClientView() {
   // Restore any unselected items from an abandoned checkout before syncing cart
   useEffect(() => {
     void restoreDeferredCartItems().then(() => syncCartFromBackend());
+    const clearSelection = () => setSelectedSkuIds(new Set());
+    window.addEventListener("cart-opened-from-header", clearSelection);
+    return () => window.removeEventListener("cart-opened-from-header", clearSelection);
   }, []);
 
   // Resolve rich details whenever cart items in localStorage change
@@ -86,7 +93,7 @@ export function CartClientView() {
       const baseItems = getStoredCart();
       if (baseItems.length === 0) {
         setRichItems([]);
-        setSelectedSkuIds(new Set());
+        setSelectedSkuIds((prev) => prev === null ? null : new Set());
         setIsLoading(false);
         return;
       }
@@ -95,17 +102,10 @@ export function CartClientView() {
       if (!isMounted) return;
       setRichItems(resolved);
 
-      // Default select all items initially
       setSelectedSkuIds((prev) => {
-        if (prev.size === 0) {
-          return new Set(resolved.map((i) => i.skuId));
-        }
-        const next = new Set<string>();
-        const currentIds = new Set(resolved.map((i) => i.skuId));
-        for (const id of prev) {
-          if (currentIds.has(id)) next.add(id);
-        }
-        return next;
+        if (prev === null) return null;
+        const currentIds = new Set(resolved.map((item) => item.skuId));
+        return new Set([...prev].filter((id) => currentIds.has(id)));
       });
       setIsLoading(false);
     }
@@ -128,7 +128,6 @@ export function CartClientView() {
           shopName: item.shopName || tx("Gian hàng đối tác", "Partner shop"),
           shopSlug: item.shopSlug || sId,
           shopLogoUrl: item.shopLogoUrl ?? null,
-          shopBadge: item.shopBadge || tx("Chính hãng", "Official"),
           shopLocation: item.shopLocation || tx("Toàn Quốc", "Nationwide"),
           shippingCarrier: item.shippingCarrier || "VNPost",
           shippingEstimate:
@@ -172,7 +171,7 @@ export function CartClientView() {
   // Toggle single item selection
   const handleToggleItem = (skuId: string) => {
     setSelectedSkuIds((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? selectedSkuIds);
       if (next.has(skuId)) {
         next.delete(skuId);
       } else {
@@ -188,7 +187,7 @@ export function CartClientView() {
     const allShopSelected = shopSkuIds.every((id) => selectedSkuIds.has(id));
 
     setSelectedSkuIds((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? selectedSkuIds);
       if (allShopSelected) {
         for (const id of shopSkuIds) next.delete(id);
       } else {
@@ -220,7 +219,7 @@ export function CartClientView() {
     const item = richItems.find((i) => i.skuId === skuId);
     await removeCartItem(skuId);
     setSelectedSkuIds((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? selectedSkuIds);
       next.delete(skuId);
       return next;
     });
@@ -451,16 +450,6 @@ export function CartClientView() {
                           <polyline points="9 18 15 12 9 6" />
                         </svg>
                       </Link>
-                      <span
-                        className={`shop-badge-pill ${group.shopId === "shop-gommoc-saigon"
-                          ? "badge-amber"
-                          : "badge-green"
-                          }`}
-                      >
-                        {group.shopBadge === "Chính hãng"
-                          ? tx("Chính hãng", "Official")
-                          : group.shopBadge}
-                      </span>
                       <span className="shop-location-text">
                         {group.shopLocation === "Toàn Quốc"
                           ? tx("Toàn Quốc", "Nationwide")

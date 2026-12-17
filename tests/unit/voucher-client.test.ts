@@ -17,6 +17,8 @@
 import { describe, expect, it } from "vitest";
 import {
   formatVoucherHeadline,
+  walletState,
+  walletDiscount,
   formatVoucherSubtitle,
   type VoucherRecord,
 } from "../../src/features/promotion/voucher-client";
@@ -78,3 +80,21 @@ describe("voucher-client formatting helpers", () => {
   });
 });
 
+
+describe("voucher wallet", () => {
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  it("distinguishes buyer usage from campaign exhaustion and partial usage", () => {
+    expect(walletState({ ...baseVoucher, usedByMeCount: 1 }, now)).toBe("USED");
+    expect(walletState({ ...baseVoucher, usedByMeCount: 1, perUserLimit: 2 }, now)).toBe("AVAILABLE");
+    expect(walletState({ ...baseVoucher, walletStatus: "USED_UP", remainingTotal: 0 }, now)).toBe("DEPLETED");
+  });
+  it("checks validity dates and suspension independently of cached availability", () => {
+    expect(walletState(baseVoucher, Date.parse(baseVoucher.endsAt))).toBe("EXPIRED");
+    expect(walletState(baseVoucher, Date.parse(baseVoucher.startsAt)-1)).toBe("UPCOMING");
+    expect(walletState({ ...baseVoucher, adminSuspended: true }, now)).toBe("PAUSED");
+    expect(walletState({ ...baseVoucher, walletStatus: "INACTIVE" }, now)).toBe("INACTIVE");
+  });
+  it("includes combined shipping savings in the maximum value", () => {
+    expect(walletDiscount({ ...baseVoucher, shippingBenefit: { type: "PERCENT", amountVnd: null, percentage: 50, maxDiscountVnd: 10000 } })).toBe(60000);
+  });
+});

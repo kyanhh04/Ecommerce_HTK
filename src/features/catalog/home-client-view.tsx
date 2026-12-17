@@ -35,10 +35,10 @@ import type {
   PublicSkuStock,
   RecommendedProductItem,
 } from "./types";
-import { mockBanners } from "./mock";
 import {
   getBanners,
   getPublicSkuStocks,
+  HOME_PRODUCT_PAGE_SIZE,
   searchCatalogProducts,
 } from "./data";
 import {
@@ -88,6 +88,7 @@ interface HomeClientViewProps {
   categoryProductCounts?: Record<string, number>;
   initialTotal: number;
   initialBanners?: Banner[];
+  initialBannerLocale?: string;
   initialShops?: PublicShopInfo[];
 }
 
@@ -150,6 +151,15 @@ function formatDealCountdown(
   };
 }
 
+function heroTheme(banner: Banner) {
+  const text = [banner.title, banner.badge, banner.imageUrl].join(" ");
+  if (/nông sản|đặc sản|organic|produce|coffee|farm/i.test(text)) return "mint";
+  if (/tai nghe|công nghệ|điện tử|audio|tech|headphone/i.test(text)) return "sky";
+  if (/thời trang|fashion|apparel/i.test(text)) return "sand";
+  if (/nhà cửa|gia dụng|bamboo|home|living/i.test(text)) return "peach";
+  return "sand";
+}
+
 export function HomeClientView({
   initialCategories,
   initialProducts,
@@ -159,6 +169,7 @@ export function HomeClientView({
   categoryProductCounts = {},
   initialTotal,
   initialBanners = [],
+  initialBannerLocale,
   initialShops = [],
 }: HomeClientViewProps) {
   const { locale, tx } = useI18n();
@@ -172,39 +183,53 @@ export function HomeClientView({
   }, [initialShops]);
 
   // Banners & Carousel state (re-fetches localized banner copy from DB when locale switches)
-  const [liveBanners, setLiveBanners] = useState<Banner[]>(initialBanners);
+  const [banners, setLiveBanners] = useState<Banner[]>(initialBanners);
+  const loadedLocale = useRef(initialBannerLocale);
+  const [slide, setSlide] = useState(0);
+  const currentSlideIndex = slide < banners.length ? slide : 0;
+  const heroRef = useRef<HTMLDivElement>(null);
+  const [hasFocus, setHasFocus] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+
   useEffect(() => {
+    if (loadedLocale.current === locale && initialBanners.length) return;
     let active = true;
     void getBanners(locale).then((items) => {
-      if (active && Array.isArray(items)) {
-        setLiveBanners(items);
-      }
+      if (!active) return;
+      loadedLocale.current = locale;
+      setLiveBanners(items);
+      setSlide(0);
     });
-    return () => {
-      active = false;
-    };
-  }, [locale]);
-
-  const banners =
-    liveBanners.length > 0 ? liveBanners : useMockData ? mockBanners : [];
-  const [currentSlideIndex, setCurrentSlideIndex] = useState<number>(0);
-  const [isHovered, setIsHovered] = useState<boolean>(false);
+    return () => { active = false; };
+  }, [locale, initialBanners.length]);
 
   useEffect(() => {
-    if (banners.length <= 1 || isHovered) return;
+    const expiry = Math.min(...banners.map((item) =>
+      item.endsAt ? Date.parse(item.endsAt) : Infinity,
+    ));
+    if (!Number.isFinite(expiry)) return;
+    const timer = setTimeout(() => {
+      setLiveBanners((items) => items.filter((item) =>
+        !item.endsAt || Date.parse(item.endsAt) > Date.now(),
+      ));
+    }, Math.min(2147483647, Math.max(0, expiry - Date.now())));
+    return () => clearTimeout(timer);
+  }, [banners]);
+
+  useEffect(() => {
+    if (banners.length <= 1 || hasFocus || paused) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const timer = setInterval(() => {
-      setCurrentSlideIndex((prev) => (prev + 1) % banners.length);
+      if (!motion.matches && !document.hidden && !heroRef.current?.matches(":hover") && !swipeStart.current) {
+        setSlide((prev) => (prev + 1) % banners.length);
+      }
     }, 5000);
     return () => clearInterval(timer);
-  }, [banners.length, isHovered]);
+  }, [banners.length, hasFocus, paused, currentSlideIndex]);
 
-  const nextSlide = () => {
-    setCurrentSlideIndex((prev) => (prev + 1) % banners.length);
-  };
-
-  const prevSlide = () => {
-    setCurrentSlideIndex((prev) => (prev - 1 + banners.length) % banners.length);
-  };
+  const nextSlide = () => setSlide((currentSlideIndex + 1) % banners.length);
+  const prevSlide = () => setSlide((currentSlideIndex + banners.length - 1) % banners.length);
 
   // Featured Categories directly from Database (sorted by active product count, top 8 per spec)
   const displayedCategories = useMemo(() => {
@@ -257,7 +282,7 @@ export function HomeClientView({
     void getPersonalizedRecommendations({
       accessToken: getSessionAccessToken(),
       locale,
-      limit: 10,
+      limit: HOME_PRODUCT_PAGE_SIZE,
     }).then((result) => {
       if (active) {
         setPersonalizedRec(result);
@@ -482,7 +507,7 @@ export function HomeClientView({
     try {
       const data = await searchCatalogProducts({
         page: 1,
-        pageSize: 20,
+        pageSize: HOME_PRODUCT_PAGE_SIZE,
         ...resolveHomeTabQuery(tab),
       });
       if (tabRequestIdRef.current !== reqId) return;
@@ -512,7 +537,7 @@ export function HomeClientView({
       const nextPage = page + 1;
       const data = await searchCatalogProducts({
         page: nextPage,
-        pageSize: 20,
+        pageSize: HOME_PRODUCT_PAGE_SIZE,
         ...resolveHomeTabQuery(activeTab),
       });
       startTransition(() => {
@@ -552,7 +577,7 @@ export function HomeClientView({
         .filter((p) => {
           const shopRating = shopMap.get(p.shopId)?.ratingAvg ?? 0;
           const prodRating = p.ratingAvg ?? 0;
-          return shopRating >= 4.5 || prodRating >= 4.5 || Boolean(p.originBadge);
+          return shopRating >= 4.5 || prodRating >= 4.5;
         })
         .sort((a, b) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0));
     }
@@ -710,89 +735,84 @@ export function HomeClientView({
       {banners.length > 0 && (
         <div
           className="craft-hero-wrapper"
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
+          role="region"
+          aria-label={tx("Bộ sưu tập nổi bật", "Featured collections")}
+          ref={heroRef}
+          onFocus={(event) => setHasFocus(event.target.matches(":focus-visible"))}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
+          }}
+          onTouchStart={({ touches }) => {
+            swipeStart.current = touches.length === 1
+              ? { x: touches[0].clientX, y: touches[0].clientY } : null;
+          }}
+          onTouchCancel={() => { swipeStart.current = null; }}
+          onTouchEnd={({ changedTouches }) => {
+            const start = swipeStart.current;
+            swipeStart.current = null;
+            if (!start || banners.length < 2) return;
+            const dx = changedTouches[0].clientX - start.x;
+            const dy = changedTouches[0].clientY - start.y;
+            if (Math.abs(dx) > Math.max(48, Math.abs(dy) * 1.5)) {
+              if (dx < 0) nextSlide();
+              else prevSlide();
+            }
+          }}
         >
           <div className="craft-hero-slider-track-wrap">
             <div
               className="craft-hero-slider-track"
-              style={{
-                transform: `translateX(-${currentSlideIndex * 100}%)`,
-              }}
+              style={{ transform: `translateX(-${currentSlideIndex * 100}%)` }}
             >
-              {banners.map((banner, idx) => (
-                <div className="craft-hero-slide-item" key={banner.id || idx}>
+              {banners.map((banner, idx) => {
+                const product = banner.featuredProduct;
+                return (
                   <section
-                    aria-label={tx("Giới thiệu sàn", "Marketplace highlight")}
                     className="craft-hero-card"
+                    data-theme={heroTheme(banner)}
+                    key={banner.id}
+                    inert={idx !== currentSlideIndex}
+                    aria-label={banner.title}
                   >
                     <div className="craft-hero-left">
-                      {banner.badge && (
-                        <div className="craft-hero-badge">
-                          <span>{banner.badge}</span>
-                        </div>
-                      )}
-
+                      {banner.badge && <div className="craft-hero-badge">{banner.badge}</div>}
                       <h1 className="craft-hero-heading">{banner.title}</h1>
-
                       {banner.description && (
-                        <p className="craft-hero-description">
-                          {banner.description}
-                        </p>
+                        <p className="craft-hero-description">{banner.description}</p>
                       )}
-
-                      <div className="craft-hero-action-row">
-                        <Link
-                          className="craft-hero-primary-btn"
-                          href={banner.linkUrl || "/products"}
-                        >
-                          {banner.linkText || tx("Khám phá ngay", "Explore now")}
-                        </Link>
-                        {banner.verifyText && (
-                          <span className="craft-hero-verify-note">
-                            {banner.verifyText}
-                          </span>
-                        )}
-                      </div>
+                      <Link className="craft-hero-primary-btn" href={banner.linkUrl || "/products"}>
+                        {banner.linkText?.replace(/\s*→\s*$/, "") || tx("Khám phá ngay", "Explore now")}
+                        <span aria-hidden="true">→</span>
+                      </Link>
                     </div>
-
-                    <div className="craft-hero-right">
-                      <div className="craft-hero-media-wrap">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <div className="craft-hero-media-wrap">
+                      <picture>
+                        {banner.mobileImageUrl && (
+                          <source media="(max-width: 680px)" srcSet={banner.mobileImageUrl} />
+                        )}
                         <img
                           alt={banner.imageAlt || banner.title}
                           className="craft-hero-img"
                           src={banner.imageUrl}
+                          fetchPriority={idx === 0 ? "high" : "low"}
                         />
-                        {(banner.floatingTitle || banner.floatingSub) && (
-                          <div className="craft-hero-floating-card">
-                            <div className="floating-text">
-                              {banner.floatingTitle && (
-                                <span className="floating-title">
-                                  {banner.floatingTitle}
-                                </span>
-                              )}
-                              {banner.floatingSub && (
-                                <span className="floating-sub">
-                                  {banner.floatingSub}
-                                </span>
-                              )}
-                            </div>
-                            {banner.floatingChip && (
-                              <Link
-                                className="floating-chip"
-                                href={banner.floatingLink || "/products"}
-                              >
-                                {banner.floatingChip}
-                              </Link>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                      </picture>
+                      {product && (
+                        <Link className="craft-hero-floating-card" href={`/products/${product.productId}`}>
+                          {product.imageUrls[0] && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img src={product.imageUrls[0]} width={48} height={48} alt="" />
+                          )}
+                          <span>
+                            <span className="floating-title">{product.name}</span>
+                            <strong>{tx("Từ", "From")} {formatVnd(product.minPriceVnd)}</strong>
+                          </span>
+                        </Link>
+                      )}
                     </div>
                   </section>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -823,10 +843,19 @@ export function HomeClientView({
                     )}
                     className={`craft-hero-dot ${idx === currentSlideIndex ? "active" : ""}`}
                     key={b.id || idx}
-                    onClick={() => setCurrentSlideIndex(idx)}
+                    aria-current={idx === currentSlideIndex ? "true" : undefined}
+                    onClick={() => setSlide(idx)}
                     type="button"
                   />
                 ))}
+                <button
+                  type="button"
+                  className="craft-hero-pause"
+                  aria-label={paused ? tx("Tiếp tục trình chiếu", "Play slides") : tx("Tạm dừng trình chiếu", "Pause slides")}
+                  onClick={() => setPaused((value) => !value)}
+                >
+                  {paused ? "▶" : "Ⅱ"}
+                </button>
               </div>
             </>
           )}
@@ -1176,7 +1205,7 @@ export function HomeClientView({
               onClick={() => void handleSelectTab("TRUSTED_SHOP")}
               type="button"
             >
-              {tx("Shop uy tín", "Trusted shops")}
+              {tx("Đánh giá từ 4,5 sao", "Rated 4.5 or higher")}
             </button>
             <button
               className={`recommend-chip ${activeTab === "NEWEST" ? "active" : ""}`}

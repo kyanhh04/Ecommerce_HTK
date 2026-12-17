@@ -39,6 +39,7 @@ const socketOrigin = (() => {
 
 const contentSecurityPolicy = [
   "default-src 'self'",
+  "media-src 'self' https: http://localhost:9000 http://127.0.0.1:9000",
   `script-src 'self' 'unsafe-inline'${isProd ? "" : " 'unsafe-eval'"} https://accounts.google.com`,
   "style-src 'self' 'unsafe-inline' https://accounts.google.com",
   `img-src 'self' data: blob: https:${isProd ? "" : " http://localhost:9000 http://127.0.0.1:9000"}`,

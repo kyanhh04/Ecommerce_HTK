@@ -62,7 +62,6 @@ export type OrderFilterTab =
   | "WAITING_CONFIRM"
   | "SHIPPING"
   | "COMPLETED"
-  | "RATING"
   | "CANCELLED";
 
 export interface OrderReviewItem {

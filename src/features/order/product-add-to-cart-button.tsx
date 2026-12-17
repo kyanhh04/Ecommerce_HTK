@@ -89,7 +89,7 @@ export function ProductAddToCart({
       if (goToCart) {
         router.push("/cart");
       } else {
-        showCartToast({ productName, variantName, quantity });
+        showCartToast({ skuId: selectedSkuId, productName, variantName, quantity });
       }
     } catch (err) {
       globalToast.show(

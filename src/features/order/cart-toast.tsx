@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
 export interface CartToastData {
+  skuId: string;
   productName: string;
   variantName: string;
   quantity: number;
@@ -43,7 +44,7 @@ export function useCartToast(durationMs = 3000) {
         durationMs,
         action: {
           label: tx("Xem giỏ hàng", "View cart"),
-          href: "/cart",
+          href: `/cart?skuId=${encodeURIComponent(data.skuId)}`,
         },
       });
     },

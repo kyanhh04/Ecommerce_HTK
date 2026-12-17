@@ -349,17 +349,10 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
             name: shop.name,
             slug: shop.slug,
             logoUrl: shop.logoUrl,
-            tag: shop.verifiedAt
-              ? tx("Chính hãng", "Official")
-              : tx("Shop Uy Tín", "Trusted Shop"),
           }
           : undefined,
       });
-      showCartToast({
-        productName: added.productName,
-        variantName: added.variantName,
-        quantity: added.quantity,
-      });
+      showCartToast(added);
     } catch {
       showToast(
         tx(
@@ -419,7 +412,7 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
         <nav aria-label="Breadcrumb" className="sf-breadcrumb">
           <Link href="/">{tx("Trang chủ", "Home")}</Link>
           <span>/</span>
-          <Link href="/shops">{tx("Gian hàng chính hãng", "Official Shops")}</Link>
+          <Link href="/shops">{tx("Gian hàng", "Shops")}</Link>
           <span>/</span>
           <span className="sf-breadcrumb-current">{shop.name}</span>
         </nav>
@@ -436,24 +429,14 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
 
             <div className="sf-hero-top-row">
               <div className="sf-hero-badges">
-                <span className="sf-hero-badge">
-                  <span className="sf-hero-badge-dot" />
-                  <span>
-                    {shop.verifiedAt
-                      ? tx("Gian Hàng Chính Hãng", "Official Store")
-                      : tx("Gian Hàng Đang Hoạt Động", "Active Store")}
-                  </span>
-                </span>
-                {(shop.verifiedAt || primaryShippingFrom) && (
+                {primaryShippingFrom && (
                   <span className="sf-hero-badge">
                     <svg fill="none" height="13" stroke="#0f766e" strokeWidth="2" viewBox="0 0 24 24" width="13">
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                       <polyline points="9 12 11 14 15 10" />
                     </svg>
                     <span>
-                      {primaryShippingFrom
-                        ? tx(`Giao từ ${primaryShippingFrom}`, `Ships from ${primaryShippingFrom}`)
-                        : tx("Đã xác thực gian hàng", "Verified Merchant")}
+                      {tx(`Giao từ ${primaryShippingFrom}`, `Ships from ${primaryShippingFrom}`)}
                     </span>
                   </span>
                 )}
@@ -484,8 +467,8 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
                     <span>
                       {shop.description ||
                         tx(
-                          "Gian hàng chính hãng với chính sách đồng kiểm COD minh bạch",
-                          "Official store supporting transparent COD inspection",
+                          "Gian hàng đối tác",
+                          "Partner shop",
                         )}
                     </span>
                   </p>
@@ -593,9 +576,7 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
               <div>
                 <div className="sf-stat-val">{formatShopTenure(shop.createdAt, locale)}</div>
                 <div className="sf-stat-label">
-                  {shop.verifiedAt
-                    ? tx("Đã xác thực uy tín", "Verified Tenure")
-                    : tx("Thời gian tham gia", "Joined Tenure")}
+                  {tx("Thời gian tham gia", "Joined Tenure")}
                 </div>
               </div>
             </div>
@@ -814,8 +795,8 @@ export function ShopStorefrontView({ slugOrId }: ShopStorefrontViewProps) {
               <div className="sf-profile-value" style={{ fontWeight: 500, lineHeight: 1.6 }}>
                 {shop.description ||
                   tx(
-                    "Gian hàng chính hãng cung cấp sản phẩm kiểm duyệt nguồn gốc, hỗ trợ kiểm tra kiện hàng trước khi thanh toán.",
-                    "Official store offering origin-verified products with open-box package inspection before payment.",
+                    "Gian hàng chưa cập nhật giới thiệu.",
+                    "This shop has not added a description yet.",
                   )}
               </div>
             </div>

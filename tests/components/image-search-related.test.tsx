@@ -19,6 +19,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchClientView } from "@/features/catalog/search-client-view";
+import { getPublicShops, searchCatalogProducts } from "@/features/catalog/data";
 import { cacheImageSearchResult } from "@/features/catalog/image-search-client";
 import type { ImageSearchPage } from "@/features/catalog/types";
 
@@ -27,6 +28,7 @@ const routerReplaceMock = vi.fn();
 let currentSearchParams = new URLSearchParams();
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/products",
   useRouter: () => ({
     push: routerPushMock,
     replace: routerReplaceMock,
@@ -110,6 +112,50 @@ describe("<SearchClientView /> visual search category recommendations", () => {
     routerReplaceMock.mockReset();
     getImageSearchPageMock.mockReset();
     deleteImageSearchSessionMock.mockClear();
+  });
+
+  it("keeps counts and alternatives when filtering by shop and location", async () => {
+    currentSearchParams = new URLSearchParams();
+    vi.mocked(getPublicShops).mockResolvedValueOnce([
+      { id: "a", name: "Shop A" },
+      { id: "b", name: "Shop B" },
+    ]);
+    const products = Array.from({ length: 101 }, (_, i) => ({
+      productId: String(i),
+      shopId: i < 100 ? "a" : "b",
+      shippingFrom: i < 100 ? "Hà Nội" : "Đà Nẵng",
+      categoryId: "cat",
+      name: "Item " + i,
+      minPriceVnd: 120000,
+      imageUrls: [],
+    }));
+    const search = vi.mocked(searchCatalogProducts);
+    await search.withImplementation(async (params = {}) => {
+      const { page = 1, pageSize = 15, shopId, shippingFrom } = params;
+      const matches = products.filter((p) =>
+        (!shopId || p.shopId === shopId) && (!shippingFrom || p.shippingFrom === shippingFrom),
+      );
+      return {
+        items: matches.slice((page - 1) * pageSize, page * pageSize),
+        total: matches.length, page, pageSize,
+      };
+    }, async () => {
+      const view = render(<SearchClientView />);
+      const option = (name: RegExp) => view.getByRole("checkbox", { name });
+      await view.findByRole("checkbox", { name: /Shop B\s*1$/ });
+      fireEvent.click(option(/Shop A\s*100$/));
+      await waitFor(() => expect(search).toHaveBeenCalledWith(
+        expect.objectContaining({ shopId: "a" }),
+      ));
+      expect(option(/Shop B\s*1$/)).toBeTruthy();
+      fireEvent.click(option(/Hà Nội\s*100$/));
+      await waitFor(() => expect(search).toHaveBeenCalledWith(
+        expect.objectContaining({ shopId: "a", shippingFrom: "Hà Nội" }),
+      ));
+      expect(option(/Đà Nẵng\s*1$/)).toBeTruthy();
+      expect(option(/Shop B\s*1$/)).toBeTruthy();
+      view.unmount();
+    });
   });
 
   it("renders direct visual matches when items is non-empty without related section", async () => {

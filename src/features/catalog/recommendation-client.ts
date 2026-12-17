@@ -16,12 +16,10 @@
 
 import { authFetch, gatewayRequest } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
-import {
-  getStoredSession,
-  hasAuthSession,
-} from "@/features/user/auth-client";
+import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import { isAdminSession } from "@/features/user/role-policy";
-import type { RecommendedProductItem } from "./types";
+import type { RecommendedProductItem, SearchSuggestedProduct } from "./types";
+import { getPublicSkuStocks, getSearchSuggestions } from "./data";
 
 export const PERSONALIZATION_PREF_STORAGE_KEY =
   "app_personalized_recommendations";
@@ -64,10 +62,12 @@ export interface RecommendationTraceMeta {
 
 export interface RecommendationResponsePayload {
   recommendationRequestId?: string;
-  context?: "similar" | "category" | "popular" | "personalized";
+  context?:
+    "similar" | "category" | "popular" | "personalized" | "complementary";
   algorithmVersion?: string;
   traceable?: boolean;
   expiresAt?: string;
+  fallbackReasonKey?: string | null;
   fallbackReason?: string | null;
   items: RecommendedProductItem[];
 }
@@ -105,6 +105,7 @@ export function isPersonalizationEnabled(): boolean {
 
 export function setPersonalizationEnabled(enabled: boolean): void {
   if (typeof window === "undefined") return;
+  if (!enabled) clearSuggestionHistory();
   try {
     window.localStorage.setItem(
       PERSONALIZATION_PREF_STORAGE_KEY,
@@ -121,10 +122,7 @@ export function subscribePersonalizationPreference(
 ): () => void {
   if (typeof window === "undefined") return () => {};
   const handleStorage = (event: StorageEvent) => {
-    if (
-      event.key === null ||
-      event.key === PERSONALIZATION_PREF_STORAGE_KEY
-    ) {
+    if (event.key === null || event.key === PERSONALIZATION_PREF_STORAGE_KEY) {
       onStoreChange();
     }
   };
@@ -220,7 +218,9 @@ export function buildBehaviorEventRecord(
   };
 }
 
-async function shouldRetryBehaviorResponse(response: Response): Promise<boolean> {
+async function shouldRetryBehaviorResponse(
+  response: Response,
+): Promise<boolean> {
   if (response.status === 502 || response.status === 504) return true;
   if (response.status !== 503) return false;
   try {
@@ -303,27 +303,52 @@ export async function trackProductBehaviorEventsBatch(
  * Fires a single behavior signal to /v1/behavior-events when the user is
  * signed in and has not opted out of personalized recommendations.
  */
-export function trackProductBehaviorEvent(input: TrackBehaviorEventInput): void {
+export function trackProductBehaviorEvent(
+  input: TrackBehaviorEventInput,
+): void {
+  if (
+    input.type === "product.viewed.v1" &&
+    input.skuId &&
+    canTrackClientBehavior()
+  ) {
+    lastView = {
+      userId: getStoredSession()?.user.userId,
+      productId: input.productId,
+      skuId: input.skuId,
+    };
+  }
   void trackProductBehaviorEventsBatch([input]);
 }
 
 export async function requestRecommendations(options: {
-  context: "similar" | "category" | "popular" | "personalized";
+  context:
+    "similar" | "category" | "popular" | "personalized" | "complementary";
   productId?: string;
   categoryId?: string;
-  limit?: 5 | 10;
+  skuId?: string;
+  signal?: AbortSignal;
+  limit?: 5 | 10 | 12;
   locale?: string;
   accessToken?: string;
 }): Promise<RecommendationResponsePayload | null> {
   if (useMockData) return null;
 
-  const limit: 5 | 10 = options.limit === 5 ? 5 : 10;
   const body: Record<string, unknown> = {
     context: options.context,
-    limit,
+    limit: options.limit ?? 10,
   };
 
-  if (options.context === "similar") {
+  if (options.context === "complementary") {
+    if (
+      !options.productId ||
+      !options.skuId ||
+      !UUID_REGEX.test(options.productId) ||
+      !UUID_REGEX.test(options.skuId)
+    )
+      return null;
+    body.productId = options.productId;
+    body.skuId = options.skuId;
+  } else if (options.context === "similar") {
     const pid = options.productId?.trim();
     if (!pid || !UUID_REGEX.test(pid)) return null;
     body.productId = pid.toLowerCase();
@@ -341,8 +366,11 @@ export async function requestRecommendations(options: {
       "/v1/recommendation-requests",
       {
         method: "POST",
+        signal: options.signal,
         ...(options.accessToken ? { accessToken: options.accessToken } : {}),
-        headers: options.locale ? { "Accept-Language": options.locale } : undefined,
+        headers: options.locale
+          ? { "Accept-Language": options.locale }
+          : undefined,
         body: JSON.stringify(body),
       },
     );
@@ -356,7 +384,7 @@ export async function requestRecommendations(options: {
 export async function getPersonalizedRecommendations(options: {
   accessToken?: string;
   locale?: string;
-  limit?: 5 | 10;
+  limit?: 5 | 10 | 12;
 }): Promise<RecommendationResponsePayload | null> {
   const session = getStoredSession();
   if (
@@ -374,3 +402,195 @@ export async function getPersonalizedRecommendations(options: {
   });
 }
 
+let lastView: { userId?: string; productId: string; skuId: string } | undefined;
+type Picks = {
+  personal: Pick<RecommendedProductItem, "productId">[];
+  accessories: Pick<RecommendedProductItem, "productId" | "matchedSkuId">[];
+};
+let suggestionCache:
+  { key: string; expires: number; result: Promise<Picks> } | undefined;
+
+export function clearSuggestionHistory() {
+  lastView = undefined;
+  suggestionCache = undefined;
+}
+
+// Cache only ranking signals, never prices or inventory. No user data on disk.
+async function suggestionPicks(
+  userId: string,
+  accessToken?: string,
+): Promise<Picks> {
+  if (
+    !userId ||
+    !canTrackClientBehavior() ||
+    getStoredSession()?.user.userId !== userId
+  ) {
+    clearSuggestionHistory();
+    return { personal: [], accessories: [] };
+  }
+  const seed = lastView?.userId === userId ? lastView : undefined;
+  const key = [userId, seed?.productId, seed?.skuId].join(":");
+  if (suggestionCache?.key === key && suggestionCache.expires > Date.now())
+    return suggestionCache.result;
+
+  const signal = AbortSignal.timeout(900);
+  const result = Promise.all([
+    requestRecommendations({ context: "personalized", accessToken, signal }),
+    seed
+      ? requestRecommendations({
+          context: "complementary",
+          productId: seed.productId,
+          skuId: seed.skuId,
+          limit: 5,
+          accessToken,
+          signal,
+        })
+      : null,
+  ]).then(([personal, accessories]) => {
+    if (!personal && suggestionCache?.key === key) suggestionCache = undefined;
+    return {
+      personal: personal?.fallbackReasonKey?.startsWith(
+        "recommendations.personalization.",
+      )
+        ? []
+        : (personal?.items ?? []).map(({ productId }) => ({ productId })),
+      accessories: (accessories?.items ?? []).map(
+        ({ productId, matchedSkuId }) => ({ productId, matchedSkuId }),
+      ),
+    };
+  });
+  suggestionCache = { key, expires: Date.now() + 300_000, result };
+  return result;
+}
+
+export function rankSuggestions(
+  available: SearchSuggestedProduct[],
+  picks: Picks,
+  query: string,
+): SearchSuggestedProduct[] {
+  const byId = new Map(available.map((item) => [item.productId, item]));
+  const personal = picks.personal.flatMap(
+    (item) => byId.get(item.productId) ?? [],
+  );
+  if (query.trim()) {
+    // Relevance classes outrank preference, which only breaks ties within a class.
+    const priority = (item: SearchSuggestedProduct) => {
+      const index = personal.indexOf(item);
+      return (item.relevance ?? 0) + (index < 0 ? 0 : (10 - index) / 10);
+    };
+    return [...byId.values()]
+      .sort((a, b) => priority(b) - priority(a))
+      .slice(0, 6);
+  }
+  const result: SearchSuggestedProduct[] = [];
+  const counts = new Map<string, number>();
+  function take(items: SearchSuggestedProduct[], count: number) {
+    for (const item of items) {
+      if (!count || result.length === 6) break;
+      const used = counts.get(item.categoryId) ?? 0;
+      if (used >= 2 || !byId.delete(item.productId)) continue;
+      counts.set(item.categoryId, used + 1);
+      result.push(item);
+      count--;
+    }
+  }
+  take(personal, 3);
+  take(
+    picks.accessories.flatMap((item) => byId.get(item.productId) ?? []),
+    1,
+  );
+  take(available, 1);
+  take(
+    available
+      .filter((item) => {
+        const age = Date.now() - Date.parse(item.createdAt ?? "");
+        return age >= 0 && age < 7 * 86400_000;
+      })
+      .sort((a, b) => Date.parse(b.createdAt!) - Date.parse(a.createdAt!)),
+    1,
+  );
+  take(available, 6);
+  return result;
+}
+
+export async function getHeaderSuggestions(
+  query: string,
+  userId: string,
+  accessToken: string | undefined,
+  signal: AbortSignal,
+) {
+  if (useMockData) return getSearchSuggestions(query, 6);
+  const picks = await suggestionPicks(userId, accessToken).catch(() => ({
+    personal: [],
+    accessories: [],
+  }));
+  signal.throwIfAborted();
+  const ids = [
+    ...new Set(
+      [...picks.personal, ...picks.accessories]
+        .map((item) => item.productId)
+        .filter((id) => UUID_REGEX.test(id)),
+    ),
+  ]
+    .slice(0, 15)
+    .sort();
+  const pool = await getSearchSuggestions(query, 12, ids, signal);
+  const matched = new Map(
+    picks.accessories.map((item) => [item.productId, item.matchedSkuId]),
+  );
+  const pending = pool.products.map((item) => {
+    const requiredSku = query.trim() ? undefined : matched.get(item.productId);
+    const variants = (item.variants ?? [])
+      .filter((sku) => !requiredSku || sku.skuId === requiredSku)
+      .map((sku) =>
+        sku.original &&
+        sku.promoEndAt &&
+        Date.parse(sku.promoEndAt) <= Date.now()
+          ? { ...sku, price: sku.original, original: undefined }
+          : sku,
+      )
+      .sort((a, b) => a.price - b.price);
+    return { item, variants };
+  });
+  // Inventory accepts at most 50 SKUs. Check the cheapest variant of each
+  // product first and expand only for products that are still unavailable.
+  const available = new Map<string, SearchSuggestedProduct>();
+  for (let round = 0; round < 3; round++) {
+    const missing = pending.filter(
+      ({ item, variants }) => variants.length && !available.has(item.productId),
+    );
+    if (!missing.length) break;
+    const size = Math.floor(50 / missing.length);
+    const batch = missing.map(({ item, variants }) => ({
+      item,
+      skus: variants.splice(0, size),
+    }));
+    const stock = await getPublicSkuStocks(
+      batch.flatMap(({ skus }) => skus.map((sku) => sku.skuId)),
+      undefined,
+      signal,
+    ).catch((error) => {
+      if (signal.aborted || !available.size) throw error;
+      return null;
+    });
+    if (!stock) break;
+    const inStock = new Set(
+      stock
+        .filter((row) => row.inStock && row.available > 0)
+        .map((row) => row.skuId),
+    );
+    for (const { item, skus } of batch) {
+      const sku = skus.find((candidate) => inStock.has(candidate.skuId));
+      if (sku)
+        available.set(item.productId, {
+          ...item,
+          minPriceVnd: sku.price,
+          originalPriceVnd: sku.original,
+        });
+    }
+  }
+  const products = pool.products.flatMap(
+    (item) => available.get(item.productId) ?? [],
+  );
+  return { ...pool, products: rankSuggestions(products, picks, query) };
+}

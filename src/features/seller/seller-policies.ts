@@ -17,6 +17,7 @@
 export type SellerPolicyKey =
   | "operating-rules"
   | "packaging-standards"
+  | "for-sellers"
   | "about-us"
   | "review-policy"
   | "cod-support"
@@ -259,6 +260,50 @@ export const SELLER_POLICY_DOCUMENTS: Record<
       },
     ],
   },
+  "for-sellers": {
+    key: "for-sellers",
+    title: { vi: "Bắt đầu bán hàng trên HTK", en: "Start selling on HTK" },
+    subtitle: {
+      vi: "Từ đăng ký gian hàng đến gửi đơn đầu tiên.",
+      en: "From registering your shop to shipping your first order.",
+    },
+    updatedAt: { vi: "2026", en: "2026" },
+    sections: [
+      {
+        heading: { vi: "Đăng ký gian hàng", en: "Register your shop" },
+        points: [
+          {
+            vi: "Đăng nhập, chọn Đăng ký gian hàng và điền tên, đường dẫn gian hàng, email, số điện thoại cùng địa chỉ lấy hàng.",
+            en: "Sign in, select Register your shop, and enter your shop name, URL, email, phone number and pickup address.",
+          },
+          {
+            vi: "Kiểm tra thông tin và đọc quy chế trước khi gửi hồ sơ. Bạn có thể theo dõi trạng thái xét duyệt trong Kênh người bán.",
+            en: "Check your details and read the operating rules before submitting. Track the application in Seller Center.",
+          },
+        ],
+      },
+      {
+        heading: { vi: "Đăng sản phẩm đầu tiên", en: "List your first product" },
+        points: [
+          {
+            vi: "Khi gian hàng được duyệt, vào Sản phẩm → Thêm sản phẩm. Chọn đúng danh mục, tải ảnh và mô tả đặc điểm mà người mua cần biết.",
+            en: "Once approved, go to Products → Add product. Choose a category, upload photos and describe the features buyers need to know.",
+          },
+          {
+            vi: "Nhập giá và tồn kho cho từng phân loại. Nếu chưa sẵn sàng bán, lưu sản phẩm ở trạng thái ẩn.",
+            en: "Set a price and stock level for each variant. Keep the listing hidden until you are ready to sell.",
+          },
+        ],
+      },
+      {
+        heading: { vi: "Xử lý đơn hàng", en: "Fulfil orders" },
+        points: [{
+          vi: "Trong mục Đơn hàng, kiểm tra phân loại và số lượng trước khi xác nhận. Đóng gói theo đặc tính sản phẩm và bàn giao cho đơn vị vận chuyển.",
+          en: "In Orders, check variants and quantities before confirming. Pack the items appropriately and hand the parcel to the courier.",
+        }],
+      },
+    ],
+  },
   "about-us": {
     key: "about-us",
     title: {
@@ -303,7 +348,17 @@ export const SELLER_POLICY_DOCUMENTS: Record<
     sections: [
       {
         heading: {
-          vi: "Nguyên tắc kiểm duyệt",
+          vi: "Thông tin sản phẩm",
+          en: "Product listings",
+        },
+        points: [{
+          vi: "Ảnh, thông số và mô tả phải khớp với hàng giao thực tế. Không dùng chứng nhận, xuất xứ hoặc cam kết bảo hành không có căn cứ.",
+          en: "Photos, specifications and descriptions must match the items delivered. Do not make unsupported certification, origin or warranty claims.",
+        }],
+      },
+      {
+        heading: {
+          vi: "Đánh giá và phản hồi",
           en: "Moderation Principles",
         },
         points: [
@@ -331,6 +386,16 @@ export const SELLER_POLICY_DOCUMENTS: Record<
     },
     updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
     sections: [
+      {
+        heading: {
+          vi: "Khi đặt hàng",
+          en: "At checkout",
+        },
+        points: [{
+          vi: "Chọn thanh toán khi nhận hàng (COD) nếu phương thức này xuất hiện ở bước thanh toán. Kiểm tra địa chỉ, số điện thoại và tổng tiền cần trả trước khi đặt đơn.",
+          en: "Select cash on delivery (COD) if available at checkout. Check your address, phone number and total before placing the order.",
+        }],
+      },
       {
         heading: {
           vi: "Quy trình nhận hàng COD",
@@ -361,6 +426,16 @@ export const SELLER_POLICY_DOCUMENTS: Record<
     },
     updatedAt: { vi: "Cập nhật hiệu lực: 2026", en: "Effective: 2026" },
     sections: [
+      {
+        heading: {
+          vi: "Chuẩn bị thông tin trước khi liên hệ",
+          en: "Before contacting support",
+        },
+        points: [{
+          vi: "Với đơn hàng, hãy chuẩn bị mã đơn, tên sản phẩm và ảnh chụp vấn đề. Với hồ sơ bán hàng, hãy cung cấp tên gian hàng và trạng thái hồ sơ. Không gửi mật khẩu hoặc mã OTP.",
+          en: "For an order, have the order number, item name and photos ready. For a seller application, include the shop name and application status. Never share passwords or one-time codes.",
+        }],
+      },
       {
         heading: {
           vi: "Kênh hỗ trợ chính thức",

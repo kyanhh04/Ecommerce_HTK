@@ -103,7 +103,6 @@ function resolveShopMetadata(
         : existing?.shopLogoUrl !== undefined
           ? existing.shopLogoUrl
           : (dirShop.logoUrl ?? null),
-    shopBadge: existing?.shopBadge || dirShop.tag,
     shopLocation: existing?.shopLocation || dirShop.location,
   };
 }
@@ -632,7 +631,6 @@ export async function addProductSummaryToCart(
       options?.shop?.logoUrl !== undefined
         ? options.shop.logoUrl
         : (dirShop.logoUrl ?? null),
-    shopBadge: options?.shop?.tag || product.originBadge || dirShop.tag,
     shopLocation: product.shippingFrom || dirShop.location,
   };
 

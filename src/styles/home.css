@@ -65,26 +65,19 @@
   will-change: transform;
 }
 
-.craft-hero-slide-item {
-  width: 100%;
-  min-width: 100%;
-  flex-shrink: 0;
-  box-sizing: border-box;
+.craft-hero-card {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 46%) minmax(0, 54%);
+  min-height: 368px;
+  background: #f8f2e7;
+  color: var(--text, #18181b);
 }
 
-.craft-hero-card {
-  position: relative;
-  background: var(--brand-soft, #ccfbf1);
-  border-radius: 16px;
-  padding: 40px 68px;
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 36px;
-  align-items: center;
-  border: 1px solid var(--border, #cbd5e1);
-  box-sizing: border-box;
-  min-height: 340px;
-}
+.craft-hero-card[data-theme="mint"] { background: #e6f6ec; }
+.craft-hero-card[data-theme="sky"] { background: #e9f3fc; }
+.craft-hero-card[data-theme="peach"] { background: #fceee3; }
 
 .craft-hero-nav-arrow {
   position: absolute;
@@ -99,7 +92,6 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   z-index: 10;
   font-size: 20px;
   font-weight: 700;
@@ -120,6 +112,7 @@
   transform: translateY(-50%) translateX(10px);
 }
 
+.craft-hero-wrapper:focus-within .craft-hero-nav-arrow,
 .craft-hero-wrapper:hover .craft-hero-nav-arrow {
   opacity: 1;
   visibility: visible;
@@ -142,167 +135,154 @@
 
 .craft-hero-dots {
   position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 16px;
+  left: clamp(60px, 6%, 76px);
   display: flex;
-  gap: 8px;
-  z-index: 10;
+  align-items: center;
+  gap: 4px;
 }
 
-.craft-hero-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 9999px;
-  background: rgba(15, 118, 110, 0.25);
-  border: none;
-  cursor: pointer;
+.craft-hero-dot,
+.craft-hero-pause {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 32px;
   padding: 0;
-  transition: all 0.25s ease;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--brand, #0f766e);
 }
 
-.craft-hero-dot.active {
-  width: 26px;
-  background: var(--brand, #0f766e);
+.craft-hero-pause { font-size: 12px; font-weight: 700; }
+.craft-hero-dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 8px;
+  background: currentColor;
+  opacity: 0.35;
+}
+
+.craft-hero-dot.active::before {
+  width: 24px;
+  opacity: 1;
 }
 
 .craft-hero-left {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  min-width: 0;
+  align-self: center;
+  padding: 36px 32px 68px clamp(60px, 13%, 76px);
+  overflow-wrap: anywhere;
 }
 
 .craft-hero-badge {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--border, #cbd5e1);
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 600;
+  gap: 10px;
+  margin-bottom: 14px;
   color: var(--brand, #0f766e);
-  margin-bottom: 16px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.badge-shield-icon {
-  color: var(--brand, #0f766e);
+.craft-hero-badge::before {
+  content: "";
+  width: 24px;
+  height: 2px;
+  background: currentColor;
 }
 
 .craft-hero-heading {
-  font-size: 32px;
-  font-weight: 800;
-  color: var(--text, #0f172a);
-  line-height: 1.25;
-  margin: 0 0 14px;
-  letter-spacing: -0.02em;
+  margin: 0;
+  font-size: clamp(30px, 3.2vw, 42px);
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.craft-hero-description,
+.craft-hero-floating-card .floating-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .craft-hero-description {
-  font-size: 14px;
-  color: var(--muted, #475569);
+  margin: 14px 0 0;
+  color: #475569;
+  font-size: 15px;
   line-height: 1.6;
-  margin: 0 0 26px;
-  max-width: 480px;
-}
-
-.craft-hero-action-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
 }
 
 .craft-hero-primary-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 11px 24px;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 12px 22px;
+  border-radius: 6px;
   background: var(--brand, #0f766e);
-  color: var(--text-on-action, #ffffff);
-  border-radius: 9999px;
-  font-size: 13.5px;
-  font-weight: 700;
+  color: var(--text-on-action, #fff);
+  font-size: 14px;
+  font-weight: 600;
   text-decoration: none;
-  transition: background 0.15s;
 }
 
 .craft-hero-primary-btn:hover {
-  background: var(--brand-hover, #115e59);
+  background: #115e59;
+  color: #fff;
   text-decoration: none;
-}
-
-.craft-hero-verify-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted, #475569);
-  font-weight: 500;
 }
 
 .craft-hero-media-wrap {
   position: relative;
+  min-width: 0;
+  margin: 16px 16px 16px 0;
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
 .craft-hero-img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 250px;
+  height: 100%;
   object-fit: cover;
-  display: block;
 }
 
 .craft-hero-floating-card {
   position: absolute;
-  bottom: 12px;
-  left: 12px;
-  right: 12px;
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
-  border-radius: 8px;
-  padding: 10px 14px;
+  bottom: 20px;
+  left: 20px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  width: min(312px, calc(100% - 40px));
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: var(--text, #18181b);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
-.floating-text {
-  display: flex;
-  flex-direction: column;
+.craft-hero-floating-card img {
+  object-fit: cover;
+  border-radius: 4px;
 }
 
-.floating-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--text, #0f172a);
-}
-
-.floating-sub {
-  font-size: 11px;
-  color: var(--muted, #475569);
-}
-
-.floating-chip {
-  padding: 4px 11px;
-  background: var(--brand-soft, #ccfbf1);
+.craft-hero-floating-card strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
   color: var(--brand, #0f766e);
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 9999px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.floating-chip:hover {
-  background: var(--brand-soft, #ccfbf1);
-  text-decoration: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -978,8 +958,7 @@
    -------------------------------------------------------------------------- */
 @media (max-width: 1080px) {
   .craft-hero-card {
-    grid-template-columns: 1fr;
-    padding: 28px 24px;
+    grid-template-columns: 50% 50%;
   }
 
   .craft-categories-grid {
@@ -1000,9 +979,24 @@
 }
 
 @media (max-width: 680px) {
-  .craft-hero-heading {
-    font-size: 24px;
+  .craft-hero-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto clamp(180px, 54vw, 260px);
+    padding-bottom: 44px;
   }
+
+  .craft-hero-left { padding: 24px 20px 20px; }
+  .craft-hero-heading { font-size: 26px; }
+  .craft-hero-description { font-size: 14px; margin-top: 8px; }
+  .craft-hero-primary-btn { margin-top: 16px; }
+  .craft-hero-media-wrap { margin: 0 12px; }
+  .craft-hero-floating-card {
+    left: 12px;
+    bottom: 12px;
+    width: calc(100% - 24px);
+    padding: 8px;
+  }
+  .craft-hero-dots { bottom: 6px; left: 50%; transform: translateX(-50%); }
 
   .craft-categories-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -1038,13 +1032,15 @@
   }
 
   .craft-hero-nav-arrow {
-    opacity: 0.85;
+    top: auto;
+    bottom: 6px;
+    opacity: 1;
     visibility: visible;
     pointer-events: auto;
     width: 32px;
     height: 32px;
     font-size: 16px;
-    transform: translateY(-50%) !important;
+    transform: none !important;
   }
 
   .craft-hero-nav-prev {
@@ -1057,6 +1053,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
+  .craft-hero-pause { display: none; }
 
   .craft-hero-slider-track,
   .flash-sale-track {

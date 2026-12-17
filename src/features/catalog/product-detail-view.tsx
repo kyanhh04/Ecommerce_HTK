@@ -76,6 +76,8 @@ import {
   checkFavorite,
   removeFavorite,
 } from "@/features/user/favorites-client";
+import { ProductDescription } from "./product-description";
+import { TAB_ROUTE_MAP } from "@/features/account/account-dashboard-helpers";
 import { formatVnd } from "@/lib/format";
 import { translateCategoryName, useI18n, type SupportedLocale } from "@/lib/i18n/client";
 
@@ -90,6 +92,20 @@ function formatCompactNumber(value: number): string {
     return `${(value / 1000).toFixed(1).replace(/\.0$/, "")}k`;
   }
   return String(value);
+}
+
+function policySummary(doc: PublicPolicyDocument): string {
+  const paragraph = doc.content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith("#"));
+  if (!paragraph) return "";
+
+  const sentences = new Intl.Segmenter(doc.locale, { granularity: "sentence" });
+  return Array.from(sentences.segment(paragraph), (part) => part.segment)
+    .slice(0, 2)
+    .join("")
+    .trim();
 }
 
 function formatDateVi(isoString: string, locale: SupportedLocale = "vi"): string {
@@ -253,7 +269,7 @@ export function ProductDetailView({
         returnPolicyRes,
       ] = await Promise.allSettled([
         fetchShopBySlugOrId(prod.shopId),
-        fetchShopProducts(prod.shopId, 1, 8),
+        fetchShopProducts(prod.shopId, 1, 10),
         getPublicSkuStocks(skuIds),
         getProductReviews(prod.productId, { page: 1, pageSize: 20 }),
         loggedIn && !isAdminSession(session)
@@ -284,11 +300,20 @@ export function ProductDetailView({
         setFollowerCount(shopRes.value.followerCount ?? 0);
       }
 
+      const visibleSimilar = similarRes.status === "fulfilled" && similarRes.value
+        ? similarRes.value.items
+            .filter((item) => item.productId !== prod.productId)
+            .slice(0, 5)
+        : [];
+      setSimilarProducts(visibleSimilar);
+
       if (shopProdsRes.status === "fulfilled") {
+        const excludedIds = new Set(visibleSimilar.map((item) => item.productId));
+        excludedIds.add(prod.productId);
         setSameShopTotal(shopProdsRes.value.total || 0);
         setSameShopProducts(
           (shopProdsRes.value.items ?? [])
-            .filter((item) => item.productId !== prod.productId)
+            .filter((item) => !excludedIds.has(item.productId))
             .slice(0, 4),
         );
       }
@@ -337,14 +362,8 @@ export function ProductDetailView({
           traceable: similarRes.value.traceable,
           expiresAt: similarRes.value.expiresAt,
         });
-        setSimilarProducts(
-          similarRes.value.items
-            .filter((item) => item.productId !== prod.productId)
-            .slice(0, 5),
-        );
       } else {
         setSimilarRecMeta(null);
-        setSimilarProducts([]);
       }
 
       setPolicyDocs({
@@ -558,7 +577,7 @@ export function ProductDetailView({
             description: product.name,
             action: {
               label: tx("Xem yêu thích", "View favorites"),
-              href: "/account/favorites",
+              href: TAB_ROUTE_MAP.favorites,
             },
           },
         );
@@ -673,13 +692,13 @@ export function ProductDetailView({
         shopName: shop?.name ?? "",
         shopSlug: shop?.slug ?? product.shopId,
         shopLogoUrl: shop?.logoUrl ?? null,
-        shopBadge: shop?.verifiedAt ? tx("Chính hãng", "Official") : "",
       });
 
       if (redirectCheckout) {
         router.push("/checkout");
       } else {
         showCartToast({
+          skuId: activeSku.skuId,
           productName: product.name,
           variantName: activeSku.variantName,
           quantity,
@@ -849,7 +868,16 @@ export function ProductDetailView({
   }
 
   const specs = product.specifications ?? [];
-  const details = product.detailSections;
+  const sections = product.detailSections;
+  const warranty = sections?.warranty;
+  const warrantyLabel = warranty && (
+    warranty.provider === "SHOP"
+      ? tx(`Bảo hành tại shop ${warranty.months} tháng`, `Shop warranty: ${warranty.months} months`)
+      : tx(`Bảo hành nhà sản xuất ${warranty.months} tháng`, `Manufacturer warranty: ${warranty.months} months`)
+  );
+  const details = sections?.story?.endsWith(
+    "được phân phối chính thức trên sàn với quy trình đóng gói cẩn thận và chính sách đồng kiểm minh bạch khi nhận hàng COD.",
+  ) ? undefined : sections;
   const shopDisplayName = shop?.name || tx("Gian hàng đối tác", "Partner Shop");
   const shopHref = shop?.slug ? `/shops/${shop.slug}` : "/shops";
   const star5Count =
@@ -951,8 +979,8 @@ export function ProductDetailView({
               </svg>
               <span>
                 {tx(
-                  "Giao hàng COD toàn quốc & Cho kiểm hàng",
-                  "Nationwide COD & Open-Box Inspection",
+                  "Gửi yêu cầu đổi trả trong 21 ngày từ khi nhận hàng",
+                  "Request a return within 21 days of delivery",
                 )}
               </span>
             </div>
@@ -983,9 +1011,14 @@ export function ProductDetailView({
         {/* Right Column: Info & Purchase Form */}
         <div className="craft-pdp-info-col">
           {/* Trust Badges */}
-          {product.badges && product.badges.length > 0 && (
+          {(warranty || !!product.badges?.length) && (
             <div className="craft-pdp-badges-row">
-              {product.badges.map((badge, idx) => (
+              {warranty && (
+                <a className="craft-pdp-badge badge-teal" href="#product-warranty">
+                  {warrantyLabel}
+                </a>
+              )}
+              {product.badges?.map((badge, idx) => (
                 <span
                   className={`craft-pdp-badge ${idx === 0
                     ? "badge-blue"
@@ -1068,16 +1101,6 @@ export function ProductDetailView({
             </div>
             {(activeSku?.promoEndAt || shopVouchers.length > 0) && (
               <div className="craft-price-deal-badge">
-                <svg
-                  fill="none"
-                  height="13"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  viewBox="0 0 24 24"
-                  width="13"
-                >
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                </svg>
                 <span>
                   {activeSku?.promoEndAt
                     ? tx(
@@ -1459,17 +1482,12 @@ export function ProductDetailView({
           <div className="craft-shop-meta">
             <div className="craft-shop-name-row">
               <strong className="craft-shop-title">{shopDisplayName}</strong>
-              <span className="craft-shop-verified-tag">
-                {shop?.verifiedAt
-                  ? tx("Chính hãng xác thực", "Verified Official")
-                  : tx("Shop Uy Tín", "Trusted Shop")}
-              </span>
             </div>
             <p className="craft-shop-sub">
               {shop?.description ||
                 tx(
-                  "Gian hàng đối tác chính thức trên hệ thống",
-                  "Official partner store on the marketplace",
+                  "Gian hàng đối tác",
+                  "Partner shop",
                 )}
             </p>
             <div className="craft-shop-actions">
@@ -1575,59 +1593,65 @@ export function ProductDetailView({
         {/* Left Column: Specs, Description & Reviews */}
         <div className="craft-pdp-main-column">
           {/* Section 1: Thông số & Chi tiết sản phẩm */}
-          <section
-            aria-label={tx("Thông số kỹ thuật", "Product Specifications")}
-            className="craft-pdp-card"
-          >
-            <div className="craft-card-header">
-              <svg
-                fill="none"
-                height="18"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                width="18"
-              >
-                <rect height="18" rx="2" width="18" x="3" y="3" />
-                <line x1="3" x2="21" y1="9" y2="9" />
-                <line x1="9" x2="9" y1="21" y2="9" />
-              </svg>
-              <h2>
-                {tx(
-                  "Thông số & Chi tiết sản phẩm",
-                  "Product Specifications & Details",
-                )}
-              </h2>
-            </div>
-
-            <div className="craft-specs-table">
-              {specs.length === 0 ? (
+          {warranty && (
+            <section
+              id="product-warranty"
+              className="craft-pdp-card"
+              style={{ scrollMarginTop: 120, overflowWrap: "anywhere" }}
+            >
+              <div className="craft-card-header">
+                <h2>{warrantyLabel}</h2>
+              </div>
+              <div className="craft-specs-table">
                 <div className="craft-spec-row">
-                  <span className="craft-spec-label">
-                    {tx("Thông số kỹ thuật", "Specifications")}
-                  </span>
-                  <span className="craft-spec-value">
-                    {tx(
-                      "Nhà bán chưa cập nhật bảng thông số chi tiết cho sản phẩm này.",
-                      "Detailed specifications have not been provided by the seller yet.",
-                    )}
+                  <span className="craft-spec-label">{tx("Điều kiện", "Terms")}</span>
+                  <span className="craft-spec-value" style={{ whiteSpace: "pre-line" }}>
+                    {warranty.terms}
                   </span>
                 </div>
-              ) : (
-                specs.map((row) => (
+                <div className="craft-spec-row">
+                  <span className="craft-spec-label">{tx("Nơi tiếp nhận", "Service address")}</span>
+                  <span className="craft-spec-value">{warranty.address}</span>
+                </div>
+              </div>
+            </section>
+          )}
+          {specs.length > 0 && (
+            <section
+              aria-label={tx("Thông số kỹ thuật", "Product Specifications")}
+              className="craft-pdp-card"
+            >
+              <div className="craft-card-header">
+                <svg
+                  fill="none"
+                  height="18"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  viewBox="0 0 24 24"
+                  width="18"
+                >
+                  <rect height="18" rx="2" width="18" x="3" y="3" />
+                  <line x1="3" x2="21" y1="9" y2="9" />
+                  <line x1="9" x2="9" y1="21" y2="9" />
+                </svg>
+                <h2>
+                  {tx(
+                    "Thông số & Chi tiết sản phẩm",
+                    "Product Specifications & Details",
+                  )}
+                </h2>
+              </div>
+
+              <div className="craft-specs-table">
+                {specs.map((row) => (
                   <div className="craft-spec-row" key={row.label}>
                     <span className="craft-spec-label">{row.label}</span>
-                    <span
-                      className={`craft-spec-value ${row.highlight ? "highlight-verified" : ""
-                        }`}
-                    >
-                      {row.value}
-                    </span>
+                    <span className="craft-spec-value">{row.value}</span>
                   </div>
-                ))
-              )}
-            </div>
-          </section>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Section 2: Mô tả sản phẩm */}
           <section
@@ -1653,10 +1677,13 @@ export function ProductDetailView({
             </div>
 
             <div className="craft-desc-content">
-              <p style={{ whiteSpace: "pre-line" }}>
-                {details?.story || product.description || product.name}
-              </p>
-
+              {details?.richText ? (
+                <ProductDescription document={details.richText} name={product.name} />
+              ) : (
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  {details?.story || product.description || tx("Chưa có mô tả sản phẩm.", "No description yet.")}
+                </p>
+              )}
               {details?.showcaseImageUrl && (
                 <div className="craft-desc-image-box">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1739,7 +1766,7 @@ export function ProductDetailView({
                     ? tx("Đóng form", "Close form")
                     : tx("Viết đánh giá", "Write a Review")}
                 </button>
-              ) : (
+              ) : !hasAuthSession || reviewEligibility === null ? (
                 <span
                   style={{
                     fontSize: 12.5,
@@ -1751,21 +1778,16 @@ export function ProductDetailView({
                   }}
                 >
                   {hasAuthSession
-                    ? reviewEligibility === null
-                      ? tx(
+                    ? tx(
                         "Đang kiểm tra quyền đánh giá...",
                         "Checking review eligibility...",
-                      )
-                      : tx(
-                        "Chỉ khách đã mua sản phẩm này mới được đánh giá",
-                        "Only verified buyers of this product can write a review",
                       )
                     : tx(
                       "Đăng nhập & mua hàng để viết đánh giá",
                       "Sign in & purchase to write a review",
                     )}
                 </span>
-              )}
+              ) : null}
             </div>
 
             {reviewEligibility?.canReview && showReviewForm && (
@@ -2216,8 +2238,7 @@ export function ProductDetailView({
                     <div className="craft-check-bullet">✓</div>
                     <div>
                       <strong>{policyDocs.shipping.title}:</strong>{" "}
-                      {policyDocs.shipping.content.slice(0, 220)}
-                      {policyDocs.shipping.content.length > 220 ? "..." : ""}
+                      {policySummary(policyDocs.shipping)}
                     </div>
                   </li>
                 )}
@@ -2226,8 +2247,7 @@ export function ProductDetailView({
                     <div className="craft-check-bullet">✓</div>
                     <div>
                       <strong>{policyDocs.returns.title}:</strong>{" "}
-                      {policyDocs.returns.content.slice(0, 220)}
-                      {policyDocs.returns.content.length > 220 ? "..." : ""}
+                      {policySummary(policyDocs.returns)}
                     </div>
                   </li>
                 )}

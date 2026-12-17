@@ -1064,3 +1064,41 @@
   background: #f8fafc;
 }
 
+
+.sc-spec-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 8px;
+}
+.sc-content-dialog {
+  margin: auto;
+  width: min(760px, 94vw);
+  max-height: 90dvh;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+.sc-content-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.sc-content-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-content-tools [aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: var(--brand);
+}
+.sc-content-editor .tiptap {
+  min-height: 180px;
+  max-height: 480px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.sc-content-editor .tiptap:focus, .sc-content-editor .ProseMirror-selectednode {
+  outline: 2px solid var(--brand);
+}
+@media (max-width: 560px) {
+  .sc-spec-edit { grid-template-columns: minmax(0, 1fr) auto; }
+  .sc-spec-edit input:first-child { grid-column: 1 / -1; }
+}

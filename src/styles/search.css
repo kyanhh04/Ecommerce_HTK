@@ -345,12 +345,17 @@
 
 /* Checkbox item */
 .filter-check-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
+  column-gap: 8px;
   font-size: 12.5px;
   color: #334155;
   cursor: pointer;
+}
+
+.filter-check-left span {
+  overflow-wrap: anywhere;
 }
 
 .filter-check-left {
@@ -360,6 +365,7 @@
 }
 
 .filter-checkbox-input {
+  flex-shrink: 0;
   accent-color: var(--brand, #0f766e);
   cursor: pointer;
   width: 14px;
@@ -367,8 +373,14 @@
 }
 
 .filter-count-badge {
-  font-size: 11px;
-  color: #94a3b8;
+  min-width: 28px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #475569;
+  background: #f6f6f7;
   font-weight: 500;
 }
 
@@ -376,8 +388,6 @@
   background: #ccfbf1;
   color: var(--brand, #0f766e);
   font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 8px;
 }
 
 .filter-check-item.active span {

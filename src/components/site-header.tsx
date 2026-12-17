@@ -19,17 +19,21 @@
 import React, { useState, useMemo, useSyncExternalStore, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import {
-  getPublicShops,
-  getSearchSuggestions,
-} from "@/features/catalog/data";
+import { getPublicShops } from "@/features/catalog/data";
 import type {
   ImageSearchPage,
   PublicShopInfo,
   SearchSuggestionsResult,
 } from "@/features/catalog/types";
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
-import { trackProductBehaviorEvent } from "@/features/catalog/recommendation-client";
+import {
+  clearSuggestionHistory,
+  getHeaderSuggestions,
+  getPersonalizationServerSnapshot,
+  getPersonalizationSnapshot,
+  subscribePersonalizationPreference,
+  trackProductBehaviorEvent,
+} from "@/features/catalog/recommendation-client";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
 import {
   getSessionAccessToken,
@@ -141,9 +145,10 @@ export function SiteHeader() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isImageSearchOpen, setIsImageSearchOpen] = useState(false);
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
-  const [suggestions, setSuggestions] = useState<SearchSuggestionsResult | null>(
-    null,
-  );
+  const [suggestionResult, setSuggestionResult] = useState<{
+    owner: string;
+    data: SearchSuggestionsResult;
+  } | null>(null);
   const [publicShops, setPublicShops] = useState<PublicShopInfo[]>([]);
   const hasLoadedShopsRef = useRef(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -213,38 +218,6 @@ export function SiteHeader() {
     };
   }, [isUserMenuOpen, isLangMenuOpen, isSearchOpen, isImageSearchOpen]);
 
-  // Load real search recommendations from Catalog API + Shop API when search bar is active
-  useEffect(() => {
-    if (!isSearchOpen) return;
-    let active = true;
-
-    if (!hasLoadedShopsRef.current) {
-      hasLoadedShopsRef.current = true;
-      void getPublicShops().then((items) => {
-        if (active) setPublicShops(items);
-      });
-    }
-
-    const timer = setTimeout(() => {
-      setIsLoadingSuggestions(true);
-      void getSearchSuggestions(searchQuery, 6)
-        .then((res) => {
-          if (active) setSuggestions(res);
-        })
-        .catch(() => {
-          if (active) setSuggestions(null);
-        })
-        .finally(() => {
-          if (active) setIsLoadingSuggestions(false);
-        });
-    }, 160);
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [isSearchOpen, searchQuery]);
-
   const matchedShops = useMemo(() => {
     const clean = normalizeViText(searchQuery);
     if (!clean) return publicShops.slice(0, 3);
@@ -294,6 +267,60 @@ export function SiteHeader() {
   const sessionAccessToken = getSessionAccessToken(activeSession);
   const sessionUserId = activeSession?.user?.userId || "";
   const isAdmin = isAdminSession(activeSession);
+  const personalized = useSyncExternalStore(
+    subscribePersonalizationPreference,
+    getPersonalizationSnapshot,
+    getPersonalizationServerSnapshot,
+  );
+  const personalUserId = personalized && isAuthenticated && !isAdmin ? sessionUserId : "";
+  const suggestions = suggestionResult?.owner === personalUserId &&
+    suggestionResult.data.query === searchQuery.trim() ? suggestionResult.data : null;
+
+  // Load real search recommendations from Catalog API + Shop API when search bar is active
+  useEffect(() => {
+    if (!personalUserId) clearSuggestionHistory();
+    if (!isSearchOpen) return;
+    const controller = new AbortController();
+    let active = true;
+
+    if (!hasLoadedShopsRef.current) {
+      void getPublicShops().then((items) => {
+        if (active) {
+          hasLoadedShopsRef.current = true;
+          setPublicShops(items);
+        }
+      });
+    }
+
+    const timer = setTimeout(() => {
+      setIsLoadingSuggestions(true);
+      void getHeaderSuggestions(
+        searchQuery,
+        personalUserId,
+        sessionAccessToken,
+        controller.signal,
+      )
+        .then((res) => {
+          if (active) setSuggestionResult({ owner: personalUserId, data: res });
+        })
+        .catch(() => {
+          if (active) setSuggestionResult(null);
+        })
+        .finally(() => {
+          if (active) setIsLoadingSuggestions(false);
+        });
+    }, 160);
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [isSearchOpen, searchQuery, personalUserId, sessionAccessToken]);
+
+  // Pending shop owners can still have the BUYER role.
+  const hasShopSession =
+    activeSession?.user?.role === "SELLER" || Boolean(activeSession?.user?.shop?.shopId);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -304,7 +331,7 @@ export function SiteHeader() {
 
   useEffect(() => {
     let active = true;
-    if (!isAuthenticated || !sessionUserId || isAdmin) {
+    if (!isAuthenticated || !sessionUserId || isAdmin || !hasShopSession) {
       Promise.resolve().then(() => {
         if (!active) return;
         setMyShop(null);
@@ -330,7 +357,7 @@ export function SiteHeader() {
     return () => {
       active = false;
     };
-  }, [isAuthenticated, sessionAccessToken, sessionUserId, isAdmin]);
+  }, [isAuthenticated, sessionAccessToken, sessionUserId, isAdmin, hasShopSession]);
 
   const rawHeaderAvatar = activeSession?.user?.avatarUrl;
   const headerAvatarSrc =
@@ -1166,6 +1193,11 @@ export function SiteHeader() {
                 aria-label={translate("header.view_cart", currentLocale)}
                 className="craft-cart-btn"
                 href="/cart"
+                onNavigate={() => {
+                  if (pathname === "/cart") {
+                    window.dispatchEvent(new Event("cart-opened-from-header"));
+                  }
+                }}
                 title={translate("header.cart", currentLocale)}
               >
                 <div className="craft-cart-icon-wrap">

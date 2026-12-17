@@ -402,9 +402,6 @@ export function MessagesClientView() {
               shopName: resolvedName,
               shopSlug: resolvedSlug,
               shopLogoUrl: matchedShop?.logoUrl ?? null,
-              shopBadge: matchedShop?.verifiedAt
-                ? tx("Gian hàng xác thực", "Verified shop")
-                : null,
               shopRating,
               shopRatingCount:
                 typeof matchedShop?.ratingCount === "number"
@@ -1105,11 +1102,6 @@ export function MessagesClientView() {
                           {formatRelativeTime(conv.updatedAt, locale)}
                         </span>
                       </div>
-                      {conv.shopBadge && (
-                        <div className="msg-conv-badge-row">
-                          <span className="msg-shop-chip">{conv.shopBadge}</span>
-                        </div>
-                      )}
                       <div className="msg-conv-bottom">
                         <span className="msg-conv-preview">
                           {conv.lastMessagePreview}
@@ -1218,12 +1210,6 @@ export function MessagesClientView() {
                           <span className="msg-live-dot" />
                           {tx("Trực tuyến", "Live")}
                         </span>
-                      )}
-                      {activeConversation.shopBadge && (
-                        <>
-                          <span>·</span>
-                          <span>{activeConversation.shopBadge}</span>
-                        </>
                       )}
                     </div>
                   </div>

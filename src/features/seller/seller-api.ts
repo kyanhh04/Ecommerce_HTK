@@ -81,6 +81,8 @@ export interface SellerSku {
 }
 
 export interface SellerProduct {
+  specifications?: import("@/features/catalog/types").ProductSpecItem[];
+  detailSections?: import("@/features/catalog/types").ProductDetailSections;
   productId: string;
   shopId: string;
   categoryId: string;
@@ -93,6 +95,9 @@ export interface SellerProduct {
 }
 
 export interface CreateProductInput {
+  warranty?: import("@/features/catalog/types").ProductWarranty | null;
+  specifications?: import("@/features/catalog/types").ProductSpecItem[];
+  richText?: import("@tiptap/core").JSONContent;
   name: string;
   categoryId: string;
   description?: string;
@@ -108,6 +113,9 @@ export interface CreateSkuInput {
 }
 
 export interface UpdateProductInput {
+  warranty?: import("@/features/catalog/types").ProductWarranty | null;
+  specifications?: import("@/features/catalog/types").ProductSpecItem[];
+  richText?: import("@tiptap/core").JSONContent;
   name?: string;
   categoryId?: string;
   description?: string;

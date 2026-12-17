@@ -9,6 +9,14 @@ export interface Category {
 }
 
 export interface Banner {
+  mobileImageUrl?: string | null;
+  endsAt?: string | null;
+  startsAt?: string | null;
+  categoryId?: string | null;
+  target?:
+    | { type: "PRODUCT" | "CATEGORY" | "SHOP"; id?: string; value?: string }
+    | { type: "PAGE" | "NONE" };
+  featuredProduct?: Pick<ProductSummary, "name" | "productId" | "minPriceVnd" | "imageUrls">;
   id: string;
   title: string;
   description?: string | null;
@@ -96,6 +104,7 @@ export interface Sku {
 }
 
 export interface RecommendedProductItem extends ProductSummary {
+  matchedSkuId?: string;
   position?: number;
   reasonKey?: string;
   reason?: string;
@@ -115,7 +124,16 @@ export interface ProductSpecItem {
   highlight?: boolean;
 }
 
+export interface ProductWarranty {
+  provider: "SHOP" | "MANUFACTURER";
+  months: number;
+  terms: string;
+  address: string;
+}
+
 export interface ProductDetailSections {
+  warranty?: ProductWarranty | null;
+  richText?: import("@tiptap/core").JSONContent | null;
   story?: string;
   highlightsTitle?: string;
   highlights?: string[];
@@ -201,6 +219,14 @@ export interface ReviewEligibility {
 }
 
 export interface SearchSuggestedProduct {
+  relevance?: number;
+  createdAt?: string;
+  variants?: {
+    skuId: string;
+    price: number;
+    original?: number;
+    promoEndAt?: string;
+  }[];
   productId: string;
   shopId: string;
   categoryId: string;

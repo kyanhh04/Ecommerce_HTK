@@ -369,7 +369,7 @@ export function SearchClientView({
     };
   }, [activeImageQueryId]);
 
-  // Load categories & public shops once on mount
+  // Load categories and public shops once on mount
   useEffect(() => {
     let active = true;
     void Promise.all([
@@ -419,38 +419,46 @@ export function SearchClientView({
     return {};
   }, [priceRange, appliedCustomRange]);
 
-  const hasServerCategoryCounts = useMemo(
-    () => categories.some((c) => typeof c.productCount === "number"),
-    [categories],
-  );
+  const catalogFilters = useMemo(() => {
+    const q = searchQuery.trim();
+    const sale = ["sale", "flash sale", "giam gia"].includes(normalizeVi(q));
+    return {
+      q: q && !sale ? q : undefined,
+      ...resolvedPriceBounds,
+      ...(ratingFilter >= 1 && ratingFilter <= 5 ? { minRating: ratingFilter } : {}),
+      ...(onlyDiscounted || sale ? { discountedOnly: true } : {}),
+    };
+  }, [searchQuery, resolvedPriceBounds, ratingFilter, onlyDiscounted]);
 
-  const hasNonCategoryFilters = useMemo(() => {
-    return Boolean(
-      searchQuery.trim() ||
-        selectedShopId ||
-        selectedLocation ||
-        onlyDiscounted ||
-        resolvedPriceBounds.minPriceVnd !== undefined ||
-        resolvedPriceBounds.maxPriceVnd !== undefined ||
-        (ratingFilter >= 1 && ratingFilter <= 5),
-    );
-  }, [
-    searchQuery,
-    selectedShopId,
-    selectedLocation,
-    onlyDiscounted,
-    resolvedPriceBounds,
-    ratingFilter,
-  ]);
+  // Count all matching pages independently of the selected shop, location and page.
+  useEffect(() => {
+    if (activeImageQueryId || useMockData) return;
+    let active = true;
+    const loadFacets = async () => {
+      const fetchPage = (page: number) =>
+        searchCatalogProducts({ ...catalogFilters, page, pageSize: 100 });
+      const first = await fetchPage(1);
+      if (!active) return;
+      const pages = Math.ceil(first.total / (first.pageSize || 100));
+      const rest = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, (_, i) => fetchPage(i + 2)),
+      );
+      if (active) {
+        setFacetProducts([first, ...rest].flatMap((result) => result.items));
+      }
+    };
+    void loadFacets().catch(() => {
+      if (active) setFacetProducts(null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeImageQueryId, catalogFilters]);
 
   const loadRealCatalogData = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const trimmedQ = searchQuery.trim();
-      const normQ = normalizeVi(trimmedQ);
-      const isSaleKeyword =
-        normQ === "sale" || normQ === "flash sale" || normQ === "giam gia";
       const isUuidCategory =
         !selectedCategoryId ||
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -460,39 +468,16 @@ export function SearchClientView({
       const serverSort =
         sortBy === "SIMILARITY" ? "POPULAR" : sortBy;
 
-      const baseFilterParams = {
-        q: trimmedQ && !isSaleKeyword ? trimmedQ : undefined,
+      const result = await searchCatalogProducts({
+        ...catalogFilters,
+        categoryId:
+          selectedCategoryId && isUuidCategory ? selectedCategoryId : undefined,
         shopId: selectedShopId || undefined,
         sort: serverSort,
-        ...resolvedPriceBounds,
-        ...(ratingFilter >= 1 && ratingFilter <= 5
-          ? { minRating: ratingFilter }
-          : {}),
         ...(selectedLocation ? { shippingFrom: selectedLocation } : {}),
-        ...(onlyDiscounted || isSaleKeyword ? { discountedOnly: true } : {}),
-      } as const;
-
-      const hasSelectedCategory = Boolean(selectedCategoryId && isUuidCategory);
-      const needCategoryFacetForSelected =
-        !useMockData &&
-        hasSelectedCategory &&
-        (hasNonCategoryFilters || !hasServerCategoryCounts);
-
-      const [result, eagerFacetResult] = await Promise.all([
-        searchCatalogProducts({
-          ...baseFilterParams,
-          categoryId: hasSelectedCategory ? selectedCategoryId ?? undefined : undefined,
-          page,
-          pageSize: PAGE_SIZE,
-        }),
-        needCategoryFacetForSelected
-          ? searchCatalogProducts({
-              ...baseFilterParams,
-              page: 1,
-              pageSize: 100,
-            }).catch(() => null)
-          : Promise.resolve(null),
-      ]);
+        page,
+        pageSize: PAGE_SIZE,
+      });
 
       setRawProducts(result.items || []);
       setServerTotal(
@@ -500,25 +485,6 @@ export function SearchClientView({
           ? result.total
           : (result.items?.length ?? 0),
       );
-
-      if (eagerFacetResult) {
-        setFacetProducts(eagerFacetResult.items || []);
-      } else if (
-        !useMockData &&
-        !hasSelectedCategory &&
-        (hasNonCategoryFilters || !hasServerCategoryCounts) &&
-        typeof result.total === "number" &&
-        result.total > (result.items?.length ?? 0)
-      ) {
-        const pagedFacetResult = await searchCatalogProducts({
-          ...baseFilterParams,
-          page: 1,
-          pageSize: 100,
-        }).catch(() => null);
-        setFacetProducts(pagedFacetResult?.items || null);
-      } else {
-        setFacetProducts(null);
-      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -532,16 +498,11 @@ export function SearchClientView({
     }
   }, [
     page,
-    searchQuery,
+    catalogFilters,
     selectedCategoryId,
     selectedShopId,
     sortBy,
-    resolvedPriceBounds,
-    ratingFilter,
     selectedLocation,
-    onlyDiscounted,
-    hasNonCategoryFilters,
-    hasServerCategoryCounts,
   ]);
 
   useEffect(() => {
@@ -633,7 +594,7 @@ export function SearchClientView({
         currentPrice,
         originalPrice,
         imageUrl: p.imageUrls?.[0] || null,
-        specialBadge: p.originBadge?.trim() || fallbackShop?.tag,
+        specialBadge: p.originBadge?.trim() || undefined,
         discountBadge: discountPct >= 5 ? `-${discountPct}%` : undefined,
         similarityScore,
         createdAt: p.createdAt,
@@ -757,6 +718,16 @@ export function SearchClientView({
     );
   }, [allProducts, enrichedImageProducts, isImageSearchActive, searchQuery]);
 
+  // Real product count per category across full catalog (not truncated by page or active category filter)
+  const facetItems = useMemo(() => {
+    if (isImageSearchActive || useMockData || !facetProducts) return queryMatchedProducts;
+    return facetProducts.map((p) => ({
+      categoryId: p.categoryId,
+      shopId: p.shopId,
+      location: p.shippingFrom?.trim() || null,
+    }));
+  }, [facetProducts, isImageSearchActive, queryMatchedProducts]);
+
   // Real product count per category, location, and shop from API data
   const categoryCounts = useMemo(
     () =>
@@ -766,7 +737,8 @@ export function SearchClientView({
         facetProducts,
         isImageSearchActive,
         useMock: useMockData,
-        hasNonCategoryFilters,
+        hasNonCategoryFilters:
+          Object.values(catalogFilters).some((value) => value !== undefined),
         selectedCategoryId,
         serverTotal,
         isLoading,
@@ -776,16 +748,23 @@ export function SearchClientView({
       queryMatchedProducts,
       facetProducts,
       isImageSearchActive,
-      hasNonCategoryFilters,
+      catalogFilters,
       selectedCategoryId,
       serverTotal,
       isLoading,
     ],
   );
 
+  const categoryItems = useMemo(
+    () => selectedCategoryId
+      ? facetItems.filter((item) => item.categoryId === selectedCategoryId)
+      : facetItems,
+    [facetItems, selectedCategoryId],
+  );
+
   const locationOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const prod of queryMatchedProducts) {
+    for (const prod of categoryItems) {
       if (!prod.location) continue;
       counts.set(prod.location, (counts.get(prod.location) || 0) + 1);
     }
@@ -795,11 +774,11 @@ export function SearchClientView({
     return Array.from(counts.entries())
       .map(([location, count]) => ({ location, count }))
       .sort((a, b) => b.count - a.count);
-  }, [queryMatchedProducts, selectedLocation]);
+  }, [categoryItems, selectedLocation]);
 
   const shopOptions = useMemo(() => {
     const counts = new Map<string, { shopId: string; name: string; count: number }>();
-    for (const prod of queryMatchedProducts) {
+    for (const prod of categoryItems) {
       const liveName = shopMap.get(prod.shopId)?.name;
       if (!liveName) continue;
       const existing = counts.get(prod.shopId);
@@ -810,7 +789,7 @@ export function SearchClientView({
       }
     }
     return Array.from(counts.values()).sort((a, b) => b.count - a.count);
-  }, [queryMatchedProducts, shopMap]);
+  }, [categoryItems, shopMap]);
 
   // Filtered & Sorted products (server handles catalog filtering/sorting/pagination in API mode)
   const filteredProducts = useMemo(() => {
@@ -1669,13 +1648,6 @@ export function SearchClientView({
               <div className="filter-sidebar-title">
                 <span>{tx("Bộ lọc tìm kiếm", "Search Filters")}</span>
               </div>
-              <button
-                type="button"
-                className="btn-filter-reset"
-                onClick={handleResetFilters}
-              >
-                {tx("Thiết lập lại", "Reset")}
-              </button>
             </div>
 
             {/* Filter Group 1: Danh mục sản phẩm (REAL CATEGORIES FROM API) */}

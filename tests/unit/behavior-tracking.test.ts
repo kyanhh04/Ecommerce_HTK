@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildBehaviorEventRecord,
+  clearSuggestionHistory,
+  getHeaderSuggestions,
+  rankSuggestions,
+  trackProductBehaviorEvent,
   isRecommendationTraceActive,
   sendBehaviorEventsWithRetry,
   setPersonalizationEnabled,
@@ -33,6 +37,7 @@ function setCookieBuyerSession(role = "BUYER") {
 
 beforeEach(() => {
   localStorage.clear();
+  clearSuggestionHistory();
 });
 
 afterEach(() => {
@@ -159,9 +164,9 @@ describe("behavior tracking client", () => {
     expect(fetchMock.mock.calls[0][1]?.body).toBe(
       fetchMock.mock.calls[1][1]?.body,
     );
-    const parsedBody = JSON.parse(
-      String(fetchMock.mock.calls[0][1]?.body),
-    ) as { events: Array<{ eventId: string; type: string }> };
+    const parsedBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as {
+      events: Array<{ eventId: string; type: string }>;
+    };
     expect(parsedBody.events[0].eventId).toBe(record.eventId);
     expect(parsedBody.events[0].type).toBe("cart.add-clicked.v1");
   });
@@ -194,10 +199,13 @@ describe("behavior tracking client", () => {
 
   it("respects authentication, buyer role, and personalization toggle", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ items: [{ eventId: "x", duplicate: false }] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ items: [{ eventId: "x", duplicate: false }] }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -231,5 +239,145 @@ describe("behavior tracking client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("/v1/behavior-events");
     expect(fetchMock.mock.calls[0][1]?.credentials).toBe("include");
+  });
+});
+
+describe("header recommendations", () => {
+  const product = (productId: string, categoryId = productId) => ({
+    productId,
+    categoryId,
+    shopId: "shop",
+    name: productId,
+    imageUrls: [],
+    minPriceVnd: 100,
+  });
+  const userId = "55555555-5555-5555-5555-555555555555";
+  it("mixes sources, deduplicates and limits featured categories", () => {
+    const personal = [
+      product("a", "x"),
+      product("b", "x"),
+      product("c", "x"),
+      product("d"),
+    ];
+    const accessory = product("e");
+    const newest = { ...product("new"), createdAt: new Date().toISOString() };
+    const ranked = rankSuggestions(
+      [product("popular"), product("other"), ...personal, accessory, newest],
+      { personal, accessories: [personal[0], accessory] },
+      "",
+    );
+    expect(ranked.map((p) => p.productId)).toEqual([
+      "a",
+      "b",
+      "d",
+      "e",
+      "popular",
+      "new",
+    ]);
+  });
+  it("uses preferences only within the same keyword relevance class", () => {
+    const rows = [120, 90, 90].map((relevance, i) => ({
+      ...product(String(i), "same"),
+      relevance,
+    }));
+    expect(
+      rankSuggestions(
+        rows,
+        { personal: [rows[2]], accessories: [] },
+        "phone",
+      ).map((p) => p.productId),
+    ).toEqual(["0", "2", "1"]);
+  });
+  it("uses stocked catalog results when recommendations fail", async () => {
+    setCookieBuyerSession();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (String(url).includes("recommendation-requests"))
+          return new Response(null, { status: 503 });
+        if (String(url).includes("skus/stock"))
+          return Response.json({
+            items: [{ skuId: SKU_ID, inStock: true, available: 1 }],
+          });
+        return Response.json({
+          products: [
+            {
+              ...product(PRODUCT_ID),
+              variants: [{ skuId: SKU_ID, price: 42 }],
+            },
+          ],
+        });
+      }),
+    );
+    const result = await getHeaderSuggestions(
+      "",
+      userId,
+      undefined,
+      new AbortController().signal,
+    );
+    expect(result.products).toMatchObject([
+      { productId: PRODUCT_ID, minPriceVnd: 42 },
+    ]);
+  });
+  it("caches picks but rechecks stock and stops using personal data on opt-out", async () => {
+    setCookieBuyerSession();
+    const requests: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      requests.push(String(url));
+      if (String(url).includes("behavior-events")) return Response.json({});
+      if (String(url).includes("recommendation-requests")) {
+        const body = JSON.parse(String(init.body));
+        if (body.context === "complementary")
+          return Response.json({ items: [] });
+        return Response.json({ items: [product(PRODUCT_ID)] });
+      }
+      if (String(url).includes("skus/stock"))
+        return Response.json({
+          items: [{ skuId: "ok", inStock: true, available: 1 }],
+        });
+      return Response.json({
+        query: "",
+        categories: [],
+        keywords: [],
+        products: [
+          {
+            ...product(PRODUCT_ID),
+            variants: [
+              { skuId: "empty", price: 10 },
+              { skuId: "ok", price: 20 },
+            ],
+          },
+          { ...product("sold-out"), variants: [{ skuId: "gone", price: 50 }] },
+        ],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    trackProductBehaviorEvent({
+      type: "product.viewed.v1",
+      productId: PRODUCT_ID,
+      skuId: SKU_ID,
+    });
+    const load = () =>
+      getHeaderSuggestions("", userId, undefined, new AbortController().signal);
+    expect((await load()).products.map((p) => p.minPriceVnd)).toEqual([20]);
+    await load();
+    expect(
+      requests.filter((url) => url.includes("recommendation-requests")),
+    ).toHaveLength(2);
+    expect(requests.filter((url) => url.includes("skus/stock"))).toHaveLength(
+      2,
+    );
+    expect(requests.some((url) => url.includes("ids=" + PRODUCT_ID))).toBe(
+      true,
+    );
+    setPersonalizationEnabled(false);
+    requests.length = 0;
+    await load();
+    expect(
+      requests.some(
+        (url) =>
+          url.includes("recommendation-requests") || url.includes("ids="),
+      ),
+    ).toBe(false);
   });
 });

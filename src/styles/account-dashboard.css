@@ -267,6 +267,34 @@
   gap: 10px;
 }
 
+.account-menu-item:has(.account-menu-points) {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.account-menu-points {
+  flex: none;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-inline-start: auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.account-menu-item.is-active .account-menu-points {
+  background: var(--brand);
+  color: #fff;
+}
+
 .account-menu-badge-count {
   background: #005b52;
   color: #ffffff;
@@ -416,7 +444,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  overflow-x: auto;
+  flex-wrap: wrap;
 }
 
 .account-tab-pill {
@@ -4017,4 +4045,87 @@
 
 .password-view-wrap .password-form-card {
   max-width: 560px;
+}
+/* Account voucher wallet */
+.wallet-browser {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  font-size: 13px;
+}
+.wallet-browser .vouchers-tab-btn { flex: 1 0 auto; min-height: 40px; }
+.wallet-browser .vouchers-tab-btn.is-active {
+  background: var(--brand-soft, #ccfbf1);
+  color: var(--brand, #0f766e);
+}
+.wallet-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.wallet-tools input, .wallet-tools select, .wallet-pages button {
+  min-width: 0;
+  padding: 8px;
+  min-height: 40px;
+  font: inherit;
+  border: 1px solid var(--border, #e4e4e7);
+  border-radius: 6px;
+  background: var(--surface, white);
+  color: var(--text, #18181b);
+}
+.wallet-tools input, .wallet-tools select:last-child { grid-column: 1 / -1; }
+.wallet-browser .voucher-rich-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.wallet-browser .voucher-ticket-box:only-child { max-width: 440px; }
+.wallet-browser .voucher-ticket-box:hover { transform: none; box-shadow: none; }
+.wallet-browser .voucher-col-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #52525b;
+  line-height: 1.5;
+}
+.wallet-meta, .wallet-pages, .wallet-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.wallet-meta { justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+.wallet-meta .voucher-badge-chip { font-size: 12px; letter-spacing: .04em; }
+.wallet-browser .voucher-rich-title { font-size: 17px; }
+.wallet-browser [data-usable="false"] { background: #fafafa; }
+.wallet-browser [data-usable="false"] .voucher-badge-chip { background: #e4e4e7; color: #52525b; }
+.wallet-soon { color: #9a4309; }
+.wallet-urgent { color: #b91c1c; }
+.wallet-link, .wallet-empty button {
+  border: 0;
+  background: none;
+  color: var(--brand, #0f766e);
+  font-weight: 600;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.wallet-link:hover { text-decoration: underline; }
+.wallet-browser .voucher-btn-claim { padding: 9px 16px; background: var(--brand, #0f766e); }
+.wallet-pages button:disabled { opacity: .5; }
+.wallet-dialog {
+  margin: auto;
+  width: min(440px, 92vw);
+  max-height: 85dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 24px;
+  border: 0;
+  border-radius: 12px;
+  line-height: 1.6;
+  color: var(--text, #18181b);
+}
+.wallet-dialog::backdrop { background: rgb(24 24 27 / 40%); }
+.wallet-dialog h2 { margin: 0 0 16px; font-size: 18px; }
+.wallet-dialog p { margin: 8px 0; white-space: pre-line; }
+.wallet-dialog form { text-align: right; margin-top: 16px; }
+@media (min-width: 960px) {
+  .wallet-tools { grid-template-columns: minmax(130px, 1fr) auto auto auto; }
+  .wallet-tools input, .wallet-tools select:last-child { grid-column: auto; }
 }

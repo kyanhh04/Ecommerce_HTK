@@ -7,10 +7,16 @@ export const metadata = {
   description: "Quản lý giỏ hàng và tiến hành thanh toán các sản phẩm tuyển chọn tại HTK.",
 };
 
-export default function CartPage() {
+export default async function CartPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ skuId?: string | string[] }>;
+}) {
+  const { skuId } = await searchParams;
+  const initialSkuId = typeof skuId === "string" ? skuId : "";
   return (
     <BuyerOnlyGuard>
-      <CartClientView />
+      <CartClientView key={initialSkuId} initialSkuId={initialSkuId} />
     </BuyerOnlyGuard>
   );
 }

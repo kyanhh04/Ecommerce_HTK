@@ -114,14 +114,8 @@ import type {
   LoyaltyWalletSummary,
   ShopOrderSummary,
 } from "@/features/order/types";
-import {
-  formatVoucherExpiry,
-  formatVoucherHeadline,
-  formatVoucherSubtitle,
-  getMyVoucherWallet,
-  isFreeshipVoucher,
-  saveVoucherByCode,
-} from "@/features/promotion/voucher-client";
+import { saveVoucherByCode } from "@/features/promotion/voucher-client";
+import { VoucherWallet } from "./voucher-wallet";
 import {
   deleteNotification as deleteNotificationApi,
   fetchNotifications as fetchNotificationsApi,
@@ -463,11 +457,8 @@ export function AccountDashboardView({
   const [notifListTab, setNotifListTab] = useState<"ALL" | "ORDERS" | "PROMO" | "SYSTEM">("ALL");
 
   // Vouchers state
-  const [vouchers, setVouchers] = useState<VoucherItem[]>([]);
+  const [walletRevision, setWalletRevision] = useState(0);
   const [inputVoucherCode, setInputVoucherCode] = useState("");
-  const [activeVoucherTab, setActiveVoucherTab] = useState<
-    "ALL" | "FREESHIP" | "DISCOUNT" | "EXPIRED"
-  >("ALL");
 
   // Favorites state
   const [favorites, setFavorites] = useState<FavoriteProductItem[]>([]);
@@ -1207,45 +1198,6 @@ export function AccountDashboardView({
     }
   }, [tx]);
 
-  const fetchVouchers = useCallback(async () => {
-    const session = getStoredSession();
-    if (!hasAuthSession(session) || isAdminSession(session)) return;
-    const token = getSessionAccessToken(session);
-    try {
-      const [page, wallet] = await Promise.all([
-        getMyVoucherWallet({ page: 1, pageSize: 100 }, token),
-        getMyLoyaltyWallet(token).catch(() => null),
-      ]);
-      if (wallet) {
-        setLoyaltyWallet(wallet);
-      }
-      setVouchers(
-        (page.items ?? []).map((v) => ({
-          code: v.code,
-          title: `${locale === "en"
-            ? v.title?.en || v.title?.vi || v.code
-            : v.title?.vi || v.title?.en || v.code
-            } · ${formatVoucherHeadline(v, locale)} (${formatVoucherSubtitle(v, locale)})`,
-          category:
-            v.walletStatus && v.walletStatus !== "AVAILABLE"
-              ? "EXPIRED"
-              : isFreeshipVoucher(v)
-                ? "FREESHIP"
-                : "DISCOUNT",
-          expiresAt: formatVoucherExpiry(v.endsAt, locale),
-          claimNote: v.claimNote ?? null,
-        })),
-      );
-    } catch {
-      // ignore
-    }
-  }, [locale]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (activeSidebarTab === "vouchers") void fetchVouchers();
-  }, [activeSidebarTab, fetchVouchers]);
-
   const handleRemoveFavorite = async (productId: string) => {
     try {
       await removeFavoriteApi(productId);
@@ -1284,29 +1236,37 @@ export function AccountDashboardView({
     } catch {
       // ignore
     }
-    void loadProfileFromApi();
-    void fetchAddresses();
-    void fetchOrders();
-    void fetchNotifications();
-    void fetchFavorites();
-    void fetchVouchers();
-  }, [loadProfileFromApi, fetchAddresses, fetchOrders, fetchNotifications, fetchFavorites, fetchVouchers]);
+  }, []);
+
+  // Profile writes also emit auth-changed. Only a new account needs a fresh sync.
+  const accountId = sessionUser?.userId;
+  useEffect(() => {
+    if (!accountId) return;
+    const timer = setTimeout(() => {
+      void loadProfileFromApi();
+      void fetchNotifications();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [accountId, loadProfileFromApi, fetchNotifications]);
+
+  useEffect(() => {
+    if (!accountId) return;
+    const loaders: Partial<Record<AccountSidebarTab, () => Promise<void>>> = {
+      address: fetchAddresses,
+      orders: fetchOrders,
+      favorites: fetchFavorites,
+    };
+    const load = loaders[activeSidebarTab];
+    if (!load) return;
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, [accountId, activeSidebarTab, fetchAddresses, fetchOrders, fetchFavorites]);
 
   useEffect(() => {
     const handleAuthChange = () => {
-      const session = getStoredSession();
-      if (session?.user) {
-        setSessionUser(session.user);
-        if (session.user.fullName) {
-          setFormFullName(session.user.fullName);
-        }
-      }
-      void loadProfileFromApi();
-      void fetchAddresses();
-      void fetchOrders();
-      void fetchNotifications();
-      void fetchFavorites();
-      void fetchVouchers();
+      const user = getStoredSession()?.user ?? null;
+      setSessionUser(user);
+      if (user?.fullName) setFormFullName(user.fullName);
     };
     const handleNotifChange = () => {
       void fetchNotifications(true);
@@ -1317,7 +1277,7 @@ export function AccountDashboardView({
       window.removeEventListener("auth-changed", handleAuthChange);
       window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, handleNotifChange);
     };
-  }, [loadProfileFromApi, fetchAddresses, fetchOrders, fetchNotifications, fetchFavorites, fetchVouchers]);
+  }, [fetchNotifications]);
 
   const hasPassword = sessionUser?.hasPassword !== false;
 
@@ -1562,26 +1522,17 @@ export function AccountDashboardView({
       WAITING_CONFIRM: 0,
       SHIPPING: 0,
       COMPLETED: 0,
-      RATING: 0,
       CANCELLED: 0,
     };
     for (const o of orders) {
       const cat = mapOrderStatusCategory(o.status, o.paymentStatus);
       counts[cat] += 1;
-      if (cat === "COMPLETED") {
-        counts.RATING += 1;
-      }
     }
     return counts;
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
     if (activeOrderTab === "ALL") return orders;
-    if (activeOrderTab === "RATING") {
-      return orders.filter(
-        (o) => mapOrderStatusCategory(o.status, o.paymentStatus) === "COMPLETED"
-      );
-    }
     return orders.filter(
       (o) => mapOrderStatusCategory(o.status, o.paymentStatus) === activeOrderTab
     );
@@ -1624,10 +1575,6 @@ export function AccountDashboardView({
     return combinedNotifications.filter((n) => n.category === notifListTab);
   }, [combinedNotifications, notifListTab]);
 
-  const filteredVouchers = useMemo(() => {
-    if (activeVoucherTab === "ALL") return vouchers;
-    return vouchers.filter((v) => v.category === activeVoucherTab);
-  }, [vouchers, activeVoucherTab]);
 
   return (
     <div className="account-dashboard-wrap">
@@ -1807,11 +1754,8 @@ export function AccountDashboardView({
                     <span>{tx("Điểm tích lũy", "Loyalty points")}</span>
                   </div>
                   {loyaltyWallet && (
-                    <span
-                      className="account-menu-badge-count"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {loyaltyWallet.balancePoints}
+                    <span className="account-menu-points">
+                      {loyaltyWallet.balancePoints.toLocaleString(locale === "en" ? "en-US" : "vi-VN")}
                     </span>
                   )}
                 </button>
@@ -1866,12 +1810,12 @@ export function AccountDashboardView({
                     { key: "WAITING_CONFIRM", label: tx("Chờ xác nhận", "Pending") },
                     { key: "SHIPPING", label: tx("Đang giao", "Shipping") },
                     { key: "COMPLETED", label: tx("Đã giao", "Delivered") },
-                    { key: "RATING", label: tx("Đánh giá", "To review") },
                     { key: "CANCELLED", label: tx("Đã hủy", "Cancelled") },
                   ] as const
                 ).map((tab) => (
                   <button
                     className={`account-tab-pill ${activeOrderTab === tab.key ? "is-active" : ""}`}
+                    aria-pressed={activeOrderTab === tab.key}
                     key={tab.key}
                     onClick={() => setActiveOrderTab(tab.key)}
                     type="button"
@@ -2129,7 +2073,7 @@ export function AccountDashboardView({
                               >
                                 {existingReview
                                   ? tx("Sửa đánh giá", "Edit review")
-                                  : tx("★ Đánh giá", "★ Review")}
+                                  : tx("Đánh giá", "Review")}
                               </button>
                             )}
                             <Link
@@ -2988,7 +2932,7 @@ export function AccountDashboardView({
                         .then(() => {
                           showToast(tx(`Đã lưu mã ${code}`, `Saved code ${code}`));
                           setInputVoucherCode("");
-                          return fetchVouchers();
+                          setWalletRevision((revision) => revision + 1);
                         })
                         .catch((err: unknown) =>
                           showToast(
@@ -3008,80 +2952,8 @@ export function AccountDashboardView({
                 </div>
               </div>
 
-              <div className="vouchers-tabs-bar">
-                {(
-                  [
-                    { key: "ALL", label: tx("Tất cả", "All") },
-                    { key: "FREESHIP", label: tx("Vận chuyển", "Shipping") },
-                    { key: "DISCOUNT", label: tx("Giảm giá", "Discount") },
-                    { key: "EXPIRED", label: tx("Hết hạn", "Expired") },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    className={`vouchers-tab-btn ${activeVoucherTab === tab.key ? "is-active" : ""}`}
-                    key={tab.key}
-                    onClick={() => setActiveVoucherTab(tab.key)}
-                    type="button"
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-
-              {filteredVouchers.length === 0 ? (
-                <div className="account-empty-box">
-                  {tx("Chưa có voucher nào.", "No vouchers yet.")}
-                </div>
-              ) : (
-                <div className="voucher-rich-grid">
-                  {filteredVouchers.map((v) => (
-                    <div className="voucher-ticket-box" key={v.code}>
-                      <div className="voucher-col-content">
-                        <div className="voucher-content-top">
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                            <span
-                              style={{
-                                display: "inline-block",
-                                padding: "2px 8px",
-                                borderRadius: 4,
-                                background: "#f0fdfa",
-                                border: "1px solid #99f6e4",
-                                color: "#0f766e",
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                letterSpacing: 0.4,
-                              }}
-                            >
-                              {v.code}
-                            </span>
-                            {v.expiresAt && (
-                              <span className="voucher-expiry-label">
-                                {tx("HSD:", "Exp:")} {v.expiresAt}
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="voucher-rich-title">{v.title}</h4>
-                          {v.claimNote && (
-                            <p
-                              style={{
-                                margin: "6px 0 0",
-                                fontSize: 12.5,
-                                color: "var(--brand, #0f766e)",
-                              }}
-                            >
-                              {tx("Lời nhắn:", "Note:")} {v.claimNote}
-                            </p>
-                          )}
-                        </div>
-                        <div className="voucher-content-bottom">
-                          <Link className="voucher-btn-claim" href="/checkout">
-                            {tx("Dùng ngay", "Use now")}
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              {accountId && (
+                <VoucherWallet key={accountId + ":" + walletRevision} />
               )}
 
               {loyaltyWallet && (
@@ -3133,7 +3005,7 @@ export function AccountDashboardView({
               loading={loyaltyLoading}
               onNavigateTab={(tab) => handleSelectSidebarTab(tab)}
               onRefresh={async () => {
-                await Promise.all([fetchLoyaltyData(), fetchVouchers()]);
+                await fetchLoyaltyData();
               }}
               rewards={loyaltyRewards}
               showToast={showToast}

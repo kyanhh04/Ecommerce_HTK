@@ -7,6 +7,7 @@ import type {
   Category,
   Product,
   ProductPage,
+  ProductSummary,
   ProductReviewAiSummary,
   ProductReviewItem,
   ProductReviewPage,
@@ -21,20 +22,94 @@ import type {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function resolveHero(
+  banner: Banner,
+  index: number,
+  loadCatalog: () => Promise<ProductSummary[]>,
+): Promise<Banner | null> {
+  const now = Date.now();
+  if (
+    banner.status !== "ACTIVE" ||
+    (banner.startsAt && Date.parse(banner.startsAt) > now) ||
+    (banner.endsAt && Date.parse(banner.endsAt) <= now)
+  ) return null;
+
+  const target = banner.target;
+  const paths = [banner.linkUrl, banner.floatingLink].filter(
+    (path): path is string => Boolean(path),
+  );
+  const queries = paths.map((path) => new URLSearchParams(path.split("?")[1]?.split("#")[0]));
+  // Legacy banners use target.value or only a link, managed banners use target.id.
+  const productId = (target?.type === "PRODUCT" && (target.id || target.value)) ||
+    paths.map((path) => path.match(/^\/products\/([^/?#]+)/)?.[1]).find(Boolean) ||
+    queries.map((query) => query.get("productId")).find(Boolean);
+  const categoryId = (target?.type === "CATEGORY" && (target.id || target.value)) ||
+    queries.map((query) => query.get("categoryId")).find(Boolean) || banner.categoryId || undefined;
+  const shopId = (target?.type === "SHOP" && (target.id || target.value)) ||
+    queries.map((query) => query.get("shopId")).find(Boolean) || undefined;
+  let linkUrl = paths[0];
+  let product: ProductSummary | undefined;
+
+  if (productId) {
+    const detail = await getProduct(productId);
+    if (!detail || detail.status !== "ACTIVE") return null;
+    const prices = detail.skus.filter((sku) => sku.status === "ACTIVE")
+      .map((sku) => sku.unitPriceVnd);
+    if (!prices.length) return null;
+    product = { ...detail, minPriceVnd: Math.min(...prices) };
+    linkUrl ||= "/products/" + encodeURIComponent(productId);
+  } else {
+    const matches = (item: ProductSummary) =>
+      (!categoryId || item.categoryId === categoryId) && (!shopId || item.shopId === shopId);
+    if (categoryId) linkUrl ||= "/products?categoryId=" + encodeURIComponent(categoryId);
+    if (shopId) linkUrl ||= "/shops/" + encodeURIComponent(shopId);
+    if (!useMockData && (categoryId || shopId)) {
+      const result = await searchCatalogProducts({
+        categoryId, shopId, page: 1, pageSize: 1, sort: "BEST_SELLER",
+      }).catch(() => null);
+      product = result?.items.find(matches);
+      if (result && result.total === 0) return null;
+    }
+    if (!product) {
+      const candidates = (await loadCatalog()).filter(matches)
+        .sort((a, b) => (b.soldCount ?? 0) - (a.soldCount ?? 0));
+      product = candidates[categoryId || shopId ? 0 : index % candidates.length];
+    }
+    if (!product) return null;
+  }
+
+  return {
+    ...banner,
+    linkUrl: linkUrl || "/products/" + encodeURIComponent(product.productId),
+    featuredProduct: {
+      productId: product.productId,
+      name: product.name,
+      minPriceVnd: product.minPriceVnd,
+      imageUrls: product.imageUrls.slice(0, 1),
+    },
+  };
+}
+
 export async function getBanners(
   locale?: string,
   revalidateSeconds?: number,
+  homeProducts?: Promise<ProductPage>,
 ): Promise<Banner[]> {
-  if (useMockData) return mockBanners;
-  try {
-    const response = await gatewayRequest<{ items: Banner[] }>("/v1/banners", {
+  let catalog = homeProducts;
+  const loadCatalog = async () => {
+    catalog ??= getProducts(1, 100, revalidateSeconds);
+    return (await catalog).items;
+  };
+  const items = useMockData ? mockBanners : (await gatewayRequest<{ items: Banner[] }>(
+    "/v1/banners", {
       headers: locale ? { "Accept-Language": locale } : undefined,
       revalidateSeconds,
-    });
-    return response.items;
-  } catch {
-    return mockBanners;
-  }
+    },
+  ).catch(() => ({ items: [] }))).items;
+  const heroes = await Promise.all(
+    items.map((banner, index) => resolveHero(banner, index, loadCatalog).catch(() => null)),
+  );
+  return heroes.filter((banner): banner is Banner => banner !== null);
 }
 
 export async function getCategories(
@@ -107,6 +182,8 @@ export function buildCatalogProductsQuery(
   }
   return searchParams.toString();
 }
+
+export const HOME_PRODUCT_PAGE_SIZE = 12;
 
 export async function getProducts(
   page = 1,
@@ -246,11 +323,12 @@ export async function submitProductReview(
 export async function getPublicSkuStocks(
   skuIds: string[],
   revalidateSeconds?: number,
+  signal?: AbortSignal,
 ): Promise<PublicSkuStock[]> {
   if (!skuIds.length) return [];
   const res = await gatewayRequest<{ items: PublicSkuStock[] }>(
     `/v1/skus/stock?skuIds=${encodeURIComponent(skuIds.join(","))}`,
-    { revalidateSeconds },
+    { revalidateSeconds, signal },
   );
   return Array.isArray(res?.items) ? res.items : [];
 }
@@ -283,6 +361,8 @@ export async function getPublicShops(
 export async function getSearchSuggestions(
   q: string,
   limit = 6,
+  poolIds?: string[],
+  signal?: AbortSignal,
 ): Promise<SearchSuggestionsResult> {
   const trimmed = q.trim();
   if (useMockData) {
@@ -305,8 +385,13 @@ export async function getSearchSuggestions(
   if (trimmed) params.set("q", trimmed);
   params.set("limit", String(limit));
 
+  if (poolIds) {
+    params.set("pool", "true");
+    if (poolIds.length) params.set("ids", poolIds.join(","));
+  }
   return gatewayRequest<SearchSuggestionsResult>(
     `/v1/products/suggestions?${params.toString()}`,
+    { signal },
   );
 }
 
