@@ -84,6 +84,7 @@ export interface PublicShopInfo {
   logoUrl?: string | null;
   ratingAvg?: number;
   ratingCount?: number;
+  followerCount?: number;
   address?: string | null;
 }
 

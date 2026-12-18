@@ -19,16 +19,17 @@
 import React, { useState, useMemo, useSyncExternalStore, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { getPublicShops } from "@/features/catalog/data";
+import { SuggestedShops, useSearchShops } from "@/features/catalog/suggested-shops";
 import type {
   ImageSearchPage,
-  PublicShopInfo,
   SearchSuggestionsResult,
 } from "@/features/catalog/types";
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
 import {
   clearSuggestionHistory,
   getHeaderSuggestions,
+  getSuggestionView,
+  subscribeSuggestionView,
   getPersonalizationServerSnapshot,
   getPersonalizationSnapshot,
   subscribePersonalizationPreference,
@@ -109,15 +110,6 @@ function clearRecentSearchTerms() {
   }
 }
 
-function normalizeViText(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[đĐ]/g, "d")
-    .trim();
-}
-
 // Subscribe to auth changes
 function subscribeToAuth(callback: () => void) {
   if (typeof window === "undefined") return () => { };
@@ -147,10 +139,10 @@ export function SiteHeader() {
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const [suggestionResult, setSuggestionResult] = useState<{
     owner: string;
+    view: ReturnType<typeof getSuggestionView>;
     data: SearchSuggestionsResult;
   } | null>(null);
-  const [publicShops, setPublicShops] = useState<PublicShopInfo[]>([]);
-  const hasLoadedShopsRef = useRef(false);
+  const directory = useSearchShops(isSearchOpen);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -218,25 +210,6 @@ export function SiteHeader() {
     };
   }, [isUserMenuOpen, isLangMenuOpen, isSearchOpen, isImageSearchOpen]);
 
-  const matchedShops = useMemo(() => {
-    const clean = normalizeViText(searchQuery);
-    if (!clean) return publicShops.slice(0, 3);
-    const tokens = clean.split(/[^a-z0-9]+/).filter(Boolean);
-    if (tokens.length === 0) return [];
-    return publicShops
-      .filter((s) => {
-        const words = normalizeViText(`${s.name} ${s.slug}`)
-          .split(/[^a-z0-9]+/)
-          .filter(Boolean);
-        return tokens.every((tok) =>
-          tok.length <= 3
-            ? words.some((w) => w === tok)
-            : words.some((w) => w === tok || w.startsWith(tok)),
-        );
-      })
-      .slice(0, 3);
-  }, [publicShops, searchQuery]);
-
   const rawSession = useSyncExternalStore(
     subscribeToAuth,
     getAuthSnapshot,
@@ -273,24 +246,47 @@ export function SiteHeader() {
     getPersonalizationServerSnapshot,
   );
   const personalUserId = personalized && isAuthenticated && !isAdmin ? sessionUserId : "";
-  const suggestions = suggestionResult?.owner === personalUserId &&
-    suggestionResult.data.query === searchQuery.trim() ? suggestionResult.data : null;
+  const lastView = useSyncExternalStore(
+    subscribeSuggestionView,
+    getSuggestionView,
+    () => undefined,
+  );
+  const view =
+    !searchQuery.trim() &&
+    personalized &&
+    !isAdmin &&
+    lastView?.userId === personalUserId
+      ? lastView
+      : undefined;
+  const suggestions =
+    suggestionResult?.owner === personalUserId &&
+    suggestionResult.view === view &&
+    suggestionResult.data.query === searchQuery.trim()
+      ? suggestionResult.data
+      : null;
+
+  const shopSuggestions = (
+    <SuggestedShops
+      directory={directory}
+      query={searchQuery}
+      products={suggestions?.products ?? []}
+      locale={currentLocale}
+      placement="dropdown"
+      onSelect={() => setIsSearchOpen(false)}
+    />
+  );
 
   // Load real search recommendations from Catalog API + Shop API when search bar is active
   useEffect(() => {
-    if (!personalUserId) clearSuggestionHistory();
+    if (!personalized || isAdmin || (lastView && lastView.userId !== personalUserId)) {
+      clearSuggestionHistory();
+    }
+  }, [personalized, isAdmin, lastView, personalUserId]);
+
+  useEffect(() => {
     if (!isSearchOpen) return;
     const controller = new AbortController();
     let active = true;
-
-    if (!hasLoadedShopsRef.current) {
-      void getPublicShops().then((items) => {
-        if (active) {
-          hasLoadedShopsRef.current = true;
-          setPublicShops(items);
-        }
-      });
-    }
 
     const timer = setTimeout(() => {
       setIsLoadingSuggestions(true);
@@ -301,7 +297,7 @@ export function SiteHeader() {
         controller.signal,
       )
         .then((res) => {
-          if (active) setSuggestionResult({ owner: personalUserId, data: res });
+          if (active) setSuggestionResult({ owner: personalUserId, view, data: res });
         })
         .catch(() => {
           if (active) setSuggestionResult(null);
@@ -316,7 +312,7 @@ export function SiteHeader() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [isSearchOpen, searchQuery, personalUserId, sessionAccessToken]);
+  }, [isSearchOpen, searchQuery, personalUserId, sessionAccessToken, view]);
 
   // Pending shop owners can still have the BUYER role.
   const hasShopSession =
@@ -431,13 +427,23 @@ export function SiteHeader() {
     }
   };
 
+  const searchHref = (term: string) => {
+    const trimmed = term.trim();
+    const category = suggestions?.categories.find(
+      (item) => item.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    return category
+      ? "/products?categoryId=" + encodeURIComponent(category.categoryId)
+      : "/products?search=" + encodeURIComponent(trimmed);
+  };
+
   const navigateSearchTerm = (term: string) => {
     const trimmed = term.trim();
     setSearchQuery(trimmed);
     setIsSearchOpen(false);
     if (trimmed) {
       saveRecentSearchTerm(trimmed);
-      router.push(`/products?search=${encodeURIComponent(trimmed)}`);
+      router.push(searchHref(trimmed));
     } else {
       router.push("/products");
     }
@@ -743,13 +749,15 @@ export function SiteHeader() {
                   </div>
                 )}
 
+                {searchQuery.trim() && shopSuggestions}
+
                 {suggestions?.keywords && suggestions.keywords.length > 0 && (
                   <div className="craft-search-section">
                     <div className="craft-search-section-head">
                       <span>
                         {searchQuery.trim()
                           ? translate("header.keyword_suggestions", currentLocale)
-                          : translate("header.trending_searches", currentLocale)}
+                          : translate("header.featured_keywords", currentLocale)}
                       </span>
                     </div>
                     {!searchQuery.trim() ? (
@@ -793,36 +801,7 @@ export function SiteHeader() {
                   </div>
                 )}
 
-                {matchedShops.length > 0 && (
-                  <div className="craft-search-section">
-                    <div className="craft-search-section-head">
-                      <span>{translate("header.suggested_shops", currentLocale)}</span>
-                    </div>
-                    <div className="craft-search-chips">
-                      {matchedShops.map((shopItem) => (
-                        <Link
-                          className="craft-search-chip"
-                          href={`/shops/${shopItem.slug || shopItem.id}`}
-                          key={shopItem.id}
-                          onClick={() => setIsSearchOpen(false)}
-                        >
-                          <svg
-                            fill="none"
-                            height="12"
-                            stroke="#0b5751"
-                            strokeWidth="2"
-                            viewBox="0 0 24 24"
-                            width="12"
-                          >
-                            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                            <polyline points="9 22 9 12 15 12 15 22" />
-                          </svg>
-                          <span>{shopItem.name}</span>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {!searchQuery.trim() && shopSuggestions}
 
                 <div className="craft-search-section">
                   <div className="craft-search-section-head">
@@ -906,9 +885,7 @@ export function SiteHeader() {
                 {searchQuery.trim() && (
                   <Link
                     className="craft-search-footer-link"
-                    href={`/products?search=${encodeURIComponent(
-                      searchQuery.trim(),
-                    )}`}
+                    href={searchHref(searchQuery)}
                     onClick={() => {
                       saveRecentSearchTerm(searchQuery);
                       setIsSearchOpen(false);

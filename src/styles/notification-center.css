@@ -1,0 +1,237 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.nc {
+  min-width: 0;
+  width: 100%;
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.nc h1 {
+  font-size: 22px;
+  margin: 0;
+}
+.nc h1 small,
+.nc b {
+  color: var(--brand);
+  font-weight: 600;
+}
+.nc h2,
+.nc legend {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+.nc button,
+.nc label {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.nc button {
+  background: none;
+  color: var(--brand);
+  border: 0;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+  min-width: 44px;
+  justify-content: center;
+  border-radius: 4px;
+}
+.nc button:hover {
+  background: var(--background);
+}
+.nc :focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.nc button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.nc .nc-primary {
+  background: var(--brand);
+  color: var(--surface);
+  padding: 8px 16px;
+}
+.nc .nc-primary:hover {
+  background: var(--brand-hover);
+}
+.nc input[type="checkbox"] {
+  accent-color: var(--brand);
+  width: 16px;
+  height: 16px;
+}
+.nc-row,
+.nc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nc-row {
+  margin: 8px 0;
+}
+.nc-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.nc-tabs button {
+  white-space: nowrap;
+  flex: 1 0 auto;
+  color: var(--muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.nc-tabs button[aria-pressed="true"] {
+  color: var(--brand);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.nc article,
+.nc-empty,
+.nc-settings,
+.nc fieldset,
+.nc-skeleton {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin: 8px 0;
+  padding: 16px;
+}
+.nc article {
+  display: flex;
+  align-items: flex-start;
+  padding: 0;
+}
+.nc article.nc-new {
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+  border-left: 3px solid var(--brand);
+}
+.nc .nc-open {
+  text-align: left;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 16px;
+  color: var(--text);
+}
+.nc img {
+  object-fit: cover;
+  border-radius: 4px;
+}
+.nc-copy {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.nc-copy strong {
+  color: var(--text);
+  font-size: 15px;
+}
+.nc-meta {
+  font-size: 13px;
+}
+.nc-empty {
+  text-align: center;
+  padding: 32px 16px;
+}
+.nc .nc-more {
+  width: 100%;
+  border: 1px solid var(--border);
+}
+.nc-skeleton {
+  height: 100px;
+  border-left: 8px solid var(--border);
+}
+.nc-setting {
+  display: grid;
+  grid-template-columns: 1fr 56px 56px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  min-height: 44px;
+}
+.nc-setting :is(label, strong:not(:first-child)) {
+  justify-content: center;
+  text-align: center;
+}
+.nc-settings p {
+  color: var(--muted);
+  margin: 12px 0;
+}
+.nc-settings .nc-primary {
+  margin-top: 16px;
+}
+.nc-admin {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.nc-admin fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.nc-admin label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.nc-admin :is(input, textarea, select) {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+.nc-pair {
+  display: grid;
+  gap: 12px;
+}
+.nc-admin article {
+  padding: 16px;
+  flex-wrap: wrap;
+}
+.nc [role="alert"] {
+  color: var(--error);
+}
+@media (min-width: 640px) {
+  .nc-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .nc-admin {
+    padding: 24px;
+  }
+  .nc-setting {
+    grid-template-columns: 1fr 100px 100px;
+  }
+}

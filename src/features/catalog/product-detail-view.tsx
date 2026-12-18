@@ -30,6 +30,7 @@ import {
 } from "@/features/catalog/data";
 import {
   isRecommendationTraceActive,
+  rememberSuggestionView,
   requestRecommendations,
   trackProductBehaviorEvent,
 } from "@/features/catalog/recommendation-client";
@@ -157,7 +158,11 @@ export function ProductDetailView({
     expiresAt: similarRecMeta?.expiresAt,
     enabled: similarProducts.length > 0 && canTraceSimilar,
   });
-  const viewedProductIdRef = useRef<string | null>(null);
+  const [accessoryFeed, setAccessoryFeed] = useState<{
+    skuId: string;
+    items: RecommendedProductItem[];
+  } | null>(null);
+  const galleryRef = useRef<HTMLDivElement>(null);
   const [shopVouchers, setShopVouchers] = useState<VoucherRecord[]>([]);
   const [claimingVoucherId, setClaimingVoucherId] = useState<string | null>(null);
   const [isFollowingShop, setIsFollowingShop] = useState(false);
@@ -208,7 +213,7 @@ export function ProductDetailView({
     globalToast.show(msg, options);
   }, []);
 
-  const loadAllProductData = useCallback(async (id: string) => {
+  const loadAllProductData = useCallback(async (id: string, signal: AbortSignal) => {
     setLoading(true);
     setNotFoundError(false);
     setShowReviewForm(false);
@@ -225,6 +230,7 @@ export function ProductDetailView({
     setFollowerCount(0);
     try {
       const prod = await getProduct(id);
+      if (signal.aborted) return;
       if (!prod) {
         setNotFoundError(true);
         setLoading(false);
@@ -239,15 +245,6 @@ export function ProductDetailView({
       const firstAvailableSku = pickDefaultSku(prod.skus);
       setSelectedSkuId(firstAvailableSku?.skuId ?? "");
       setQuantity(1);
-
-      if (viewedProductIdRef.current !== prod.productId) {
-        viewedProductIdRef.current = prod.productId;
-        trackProductBehaviorEvent({
-          type: "product.viewed.v1",
-          productId: prod.productId,
-          skuId: firstAvailableSku?.skuId,
-        });
-      }
 
       const skuIds = prod.skus.map((s) => s.skuId);
       const session = getStoredSession();
@@ -287,7 +284,9 @@ export function ProductDetailView({
         requestRecommendations({
           context: "similar",
           productId: prod.productId,
-          limit: 5,
+          checkStock: true,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+          limit: 10,
           locale,
           accessToken,
         }),
@@ -295,6 +294,7 @@ export function ProductDetailView({
         getPublicKnowledgeDoc("return-refund-policy", locale),
       ]);
 
+      if (signal.aborted) return;
       if (shopRes.status === "fulfilled" && shopRes.value) {
         setShop(shopRes.value);
         setFollowerCount(shopRes.value.followerCount ?? 0);
@@ -371,23 +371,20 @@ export function ProductDetailView({
         returns: returnPolicyRes.status === "fulfilled" ? returnPolicyRes.value : null,
       });
     } catch {
-      setNotFoundError(true);
+      if (!signal.aborted) setNotFoundError(true);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [locale]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const run = async () => {
       await Promise.resolve();
-      if (!active) return;
-      await loadAllProductData(productId);
+      if (!controller.signal.aborted) await loadAllProductData(productId, controller.signal);
     };
     void run();
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [loadAllProductData, productId]);
 
   useEffect(() => {
@@ -479,6 +476,84 @@ export function ProductDetailView({
   const safeActiveImageIndex =
     activeImageIndex < galleryImages.length ? activeImageIndex : 0;
 
+  useEffect(() => {
+    const target = galleryRef.current;
+    if (!target || loading || product?.productId !== productId ||
+        typeof IntersectionObserver === "undefined") return;
+    let timer: number | undefined;
+    let disposed = false;
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = undefined;
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (disposed || document.visibilityState !== "visible") return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.5) {
+          reset();
+        } else if (timer === undefined) {
+          timer = window.setTimeout(() => {
+            if (disposed || document.visibilityState !== "visible") return;
+            trackProductBehaviorEvent({
+              type: "product.viewed.v1", productId, skuId: pickDefaultSku(product.skus)?.skuId,
+            });
+            disposed = true;
+            observer.disconnect();
+          }, 1000);
+        }
+      }
+    }, { threshold: 0.5 });
+    const refresh = () => {
+      reset();
+      observer.disconnect();
+      if (!disposed && document.visibilityState === "visible") observer.observe(target);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      disposed = true;
+      reset();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loading, product, productId]);
+
+  const currentSkuId = activeSku?.skuId;
+  useEffect(() => {
+    if (!product || product.productId !== productId) return;
+    rememberSuggestionView(
+      product,
+      similarProducts,
+      accessoryFeed?.skuId === currentSkuId ? accessoryFeed?.items ?? [] : [],
+    );
+  }, [product, productId, similarProducts, accessoryFeed, currentSkuId]);
+
+  useEffect(() => {
+    if (loading || !currentSkuId || product?.productId !== productId) return;
+    const controller = new AbortController();
+    void requestRecommendations({
+      context: "complementary",
+      productId,
+      skuId: currentSkuId,
+      checkStock: true,
+      locale,
+      limit: 5,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
+    }).then((result) => {
+      if (!controller.signal.aborted) {
+        setAccessoryFeed({ skuId: currentSkuId, items: result?.items ?? [] });
+      }
+    });
+    return () => controller.abort();
+  }, [currentSkuId, loading, locale, product?.productId, productId]);
+
+  const accessories = accessoryFeed?.skuId === currentSkuId ? accessoryFeed?.items ?? [] : [];
+  const related = similarProducts.filter(
+    (item) => !accessories.some((accessory) => accessory.productId === item.productId),
+  );
+  const otherShopProducts = sameShopProducts.filter(
+    (item) => !accessories.some((accessory) => accessory.productId === item.productId),
+  );
   const activeStockInfo = activeSku ? stockBySkuId[activeSku.skuId] : undefined;
   const stockRemaining = activeStockInfo ? activeStockInfo.available : 0;
   const isOutOfStock =
@@ -927,7 +1002,7 @@ export function ProductDetailView({
                 {product.originBadge}
               </span>
             )}
-            <div className="craft-gallery-main-image-wrap">
+            <div className="craft-gallery-main-image-wrap" ref={galleryRef}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 alt={galleryImages[safeActiveImageIndex].alt}
@@ -1099,15 +1174,13 @@ export function ProductDetailView({
                 </span>
               )}
             </div>
-            {(activeSku?.promoEndAt || shopVouchers.length > 0) && (
+            {activeSku?.promoEndAt && (
               <div className="craft-price-deal-badge">
                 <span>
-                  {activeSku?.promoEndAt
-                    ? tx(
-                      `Ưu đãi đến ${formatDateVi(activeSku.promoEndAt, locale)}`,
-                      `Promo until ${formatDateVi(activeSku.promoEndAt, locale)}`,
-                    )
-                    : `${shopVouchers[0].code}: ${formatVoucherHeadline(shopVouchers[0], locale)}`}
+                  {tx(
+                    `Ưu đãi đến ${formatDateVi(activeSku.promoEndAt, locale)}`,
+                    `Promo until ${formatDateVi(activeSku.promoEndAt, locale)}`,
+                  )}
                 </span>
               </div>
             )}
@@ -2256,19 +2329,30 @@ export function ProductDetailView({
           )}
 
           {/* Box 2: Sản phẩm tương tự gợi ý từ recommendation-service */}
-          {similarProducts.length > 0 && (
-            <div className="craft-sidebar-card">
+          {[
+            {
+              title: tx("Sản phẩm tương tự", "Similar products"),
+              items: related.filter((item) => item.reasonKey !== "recommendations.category"),
+            },
+            {
+              title: tx("Phụ kiện tương thích", "Compatible accessories"),
+              items: accessories,
+            },
+            {
+              title: tx("Cùng danh mục", "More in this category"),
+              items: related.filter((item) => item.reasonKey === "recommendations.category"),
+            },
+          ].map(({ title, items }) => items.length > 0 && (
+            <div className="craft-sidebar-card" key={title}>
               <div className="craft-sidebar-header-row">
-                <h3>
-                  {tx("Sản phẩm tương tự", "Similar Products")}
-                </h3>
+                <h3>{title}</h3>
               </div>
 
               <div className="craft-related-products-list">
-                {similarProducts.map((rel) => {
+                {items.map((rel) => {
                   const thumbUrl = rel.imageUrls?.[0] ?? FALLBACK_PLACEHOLDER;
                   const attributedPosition =
-                    canTraceSimilar && typeof rel.position === "number"
+                    items !== accessories && canTraceSimilar && typeof rel.position === "number"
                       ? rel.position
                       : undefined;
                   return (
@@ -2327,7 +2411,7 @@ export function ProductDetailView({
                 })}
               </div>
             </div>
-          )}
+          ))}
 
           {/* Box 2: Cùng người bán */}
           <div className="craft-sidebar-card">
@@ -2344,7 +2428,7 @@ export function ProductDetailView({
             </div>
 
             <div className="craft-related-products-list">
-              {sameShopProducts.length === 0 ? (
+              {otherShopProducts.length === 0 ? (
                 <p style={{ fontSize: 12.5, color: "#64748b", margin: 0 }}>
                   {tx(
                     `Chưa có thêm sản phẩm khác từ ${shopDisplayName}.`,
@@ -2352,7 +2436,7 @@ export function ProductDetailView({
                   )}
                 </p>
               ) : (
-                sameShopProducts.map((rel) => {
+                otherShopProducts.map((rel) => {
                   const thumbUrl = rel.imageUrls?.[0] ?? FALLBACK_PLACEHOLDER;
                   return (
                     <Link

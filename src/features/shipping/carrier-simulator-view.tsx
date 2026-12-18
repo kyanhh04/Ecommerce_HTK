@@ -28,14 +28,13 @@ import {
   advanceSimulatorShipment,
   getBuyerShipmentEvents,
   getSellerShipmentEvents,
-  getShipmentStatusLabel,
   isCarrierSimulatorEnabled,
   listSimulatorShipments,
   type ShipmentEventItem,
   type ShipmentView,
   type SimulatorAdvanceAction,
 } from "./shipping-client";
-import { TrackingVisualizer } from "./tracking-visualizer";
+import { getShortStatusLabel, TrackingVisualizer } from "./tracking-visualizer";
 
 function isTerminalStatus(status: ShipmentView["status"]): boolean {
   return status === "DELIVERED" || status === "RETURNED" || status === "CANCELLED";
@@ -180,12 +179,7 @@ export function CarrierSimulatorView() {
           setNoteDraft("");
         }
         await loadSelectedEvents(targetId);
-        showToast(
-          tx(
-            `Đã cập nhật trạng thái: ${getShipmentStatusLabel(updated.status, locale)}`,
-            `Updated status: ${getShipmentStatusLabel(updated.status, locale)}`,
-          ),
-        );
+        showToast(getShortStatusLabel(updated.status, locale));
         if (isTerminalStatus(updated.status)) {
           setAutoDemoId((cur) => (cur === updated.shipmentId ? null : cur));
         }
@@ -244,14 +238,8 @@ export function CarrierSimulatorView() {
           }}
         >
           <h1 style={{ margin: "0 0 8px", fontSize: 18 }}>
-            {tx("Cổng giả lập ĐVVC đang tắt", "Carrier Simulator is disabled")}
+            {tx("Giả lập vận chuyển đang tắt", "Carrier Simulator is disabled")}
           </h1>
-          <p style={{ margin: 0, fontSize: 14 }}>
-            {tx(
-              "Đặt SHIPPING_SIMULATOR_ENABLED=true (BE) và NEXT_PUBLIC_SHIPPING_SIMULATOR_ENABLED=true (FE) nếu bạn muốn bật lại trên môi trường demo.",
-              "Set SHIPPING_SIMULATOR_ENABLED=true and NEXT_PUBLIC_SHIPPING_SIMULATOR_ENABLED=true to enable demo simulation.",
-            )}
-          </p>
         </div>
       </main>
     );
@@ -261,11 +249,7 @@ export function CarrierSimulatorView() {
     <main style={{ maxWidth: 1180, margin: "28px auto", padding: "0 20px 60px" }}>
       <div
         style={{
-          padding: "14px 18px",
-          borderRadius: 12,
-          background: "#fffbeb",
-          border: "1px solid #fde68a",
-          marginBottom: 18,
+          marginBottom: 16,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -273,28 +257,18 @@ export function CarrierSimulatorView() {
           gap: 10,
         }}
       >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: "#92400e" }}>
-            {tx(
-              "Cổng giả lập Đơn vị vận chuyển (GHN Simulator Console)",
-              "Carrier Webhook Simulator Console",
-            )}
-          </h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#78350f" }}>
-            {tx(
-              "Đóng vai hệ thống GHN gửi webhook cập nhật hành trình về shipping-service → đồng bộ order-service & COD.",
-              "Acts as external 3PL webhook emitter into shipping-service → order-service sync & COD.",
-            )}
-          </p>
-        </div>
+        <h1 style={{ margin: 0, fontSize: "clamp(22px, 2.5vw, 28px)", fontWeight: 600 }}>
+          {tx("Giả lập vận chuyển", "Shipping simulator")}
+        </h1>
         <button
           disabled={loadingList}
           onClick={() => void loadShipments()}
           style={{
-            border: "1px solid #d97706",
-            background: "#fff",
-            color: "#b45309",
-            borderRadius: 8,
+            border: "1px solid var(--border)",
+            background: "var(--surface)",
+            color: "var(--brand)",
+            minHeight: 44,
+            borderRadius: 4,
             padding: "7px 14px",
             fontSize: 13,
             fontWeight: 600,
@@ -304,7 +278,7 @@ export function CarrierSimulatorView() {
         >
           {loadingList
             ? tx("Đang tải...", "Loading...")
-            : tx("Tải lại danh sách", "Reload list")}
+            : tx("Tải lại", "Reload")}
         </button>
       </div>
 
@@ -320,8 +294,8 @@ export function CarrierSimulatorView() {
         >
           <p style={{ margin: "0 0 12px", fontSize: 14.5 }}>
             {tx(
-              "Vui lòng đăng nhập bằng tài khoản Buyer hoặc Seller sở hữu đơn hàng để thao tác giả lập.",
-              "Please log in as the Buyer or Seller owning the shipment to simulate carrier webhooks.",
+              "Đăng nhập bằng tài khoản mua hoặc bán đơn hàng này.",
+              "Sign in as the buyer or seller for this order.",
             )}
           </p>
           <Link
@@ -342,10 +316,10 @@ export function CarrierSimulatorView() {
       ) : (
         <div
           style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(280px, 360px) minmax(0, 1fr)",
-            gap: 18,
-            alignItems: "start",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 16,
+            alignItems: "flex-start",
           }}
         >
           {/* Left column: shipments */}
@@ -354,7 +328,9 @@ export function CarrierSimulatorView() {
               background: "#fff",
               border: "1px solid #e2e8f0",
               borderRadius: 12,
-              padding: 14,
+              flex: "1 1 320px",
+              minWidth: 0,
+              padding: 16,
               display: "flex",
               flexDirection: "column",
               gap: 10,
@@ -362,11 +338,10 @@ export function CarrierSimulatorView() {
           >
             <input
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={tx(
-                "Tìm mã vận đơn / tỉnh thành...",
-                "Search tracking code / province...",
-              )}
+              aria-label={tx("Tìm vận đơn", "Search shipments")}
+              placeholder={tx("Mã vận đơn hoặc tỉnh, thành", "Tracking code or province")}
               style={{
+                minHeight: 44,
                 width: "100%",
                 boxSizing: "border-box",
                 padding: "8px 10px",
@@ -381,10 +356,9 @@ export function CarrierSimulatorView() {
               <p style={{ margin: "8px 0", fontSize: 13, color: "#64748b" }}>
                 {loadingList
                   ? tx("Đang tải vận đơn...", "Loading shipments...")
-                  : tx(
-                    "Chưa có vận đơn SIMULATOR nào thuộc tài khoản này.",
-                    "No SIMULATOR shipments found for this account.",
-                  )}
+                  : searchTerm.trim()
+                    ? tx("Không tìm thấy vận đơn.", "No matching shipments.")
+                    : tx("Chưa có vận đơn.", "No shipments yet.")}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -417,10 +391,11 @@ export function CarrierSimulatorView() {
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
-                          gap: 6,
+                          flexWrap: "wrap",
+                          gap: 8,
                         }}
                       >
-                        <strong style={{ fontSize: 13, color: "#0f766e" }}>
+                        <strong style={{ fontSize: 13, color: "var(--brand)", overflowWrap: "anywhere" }}>
                           {item.trackingCode || item.shipmentId.slice(0, 12)}
                         </strong>
                         <span
@@ -433,7 +408,7 @@ export function CarrierSimulatorView() {
                             color: "#334155",
                           }}
                         >
-                          {getShipmentStatusLabel(item.status, locale)}
+                          {getShortStatusLabel(item.status, locale)}
                         </span>
                       </div>
                       {item.route && (
@@ -457,7 +432,10 @@ export function CarrierSimulatorView() {
               background: "#fff",
               border: "1px solid #e2e8f0",
               borderRadius: 12,
-              padding: 20,
+              flex: "2 1 480px",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              padding: 16,
               display: "flex",
               flexDirection: "column",
               gap: 16,
@@ -481,8 +459,8 @@ export function CarrierSimulatorView() {
             {!selectedShipment ? (
               <p style={{ margin: 0, fontSize: 14, color: "#64748b" }}>
                 {tx(
-                  "Chọn một vận đơn ở cột bên trái để bắt đầu mô phỏng hành trình.",
-                  "Select a shipment on the left to simulate carrier progress.",
+                  "Chọn vận đơn để bắt đầu.",
+                  "Select a shipment to start.",
                 )}
               </p>
             ) : (
@@ -496,14 +474,9 @@ export function CarrierSimulatorView() {
                     gap: 10,
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>
-                      {tx("Mã vận đơn", "Tracking code")}
-                    </div>
-                    <div style={{ fontSize: 17, fontWeight: 800, color: "#0f766e" }}>
-                      {selectedShipment.trackingCode || selectedShipment.shipmentId}
-                    </div>
-                  </div>
+                  <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: "var(--brand)" }}>
+                    {selectedShipment.trackingCode || selectedShipment.shipmentId}
+                  </h2>
                   <Link
                     href={`/orders/${encodeURIComponent(selectedShipment.shopOrderId)}`}
                     style={{
@@ -517,120 +490,74 @@ export function CarrierSimulatorView() {
                       borderRadius: 8,
                     }}
                   >
-                    {tx("Xem dưới góc nhìn Buyer ↗", "Open Buyer Order ↗")}
+                    {tx("Xem đơn hàng", "View order")}
                   </Link>
                 </div>
 
                 {/* Controls */}
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: "#f8fafc",
-                    border: "1px solid #e2e8f0",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>
-                    {tx("Điều khiển giả lập Webhook", "Webhook Simulation Controls")}
-                  </div>
-
-                  <input
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    placeholder={tx(
-                      "Ghi chú tùy chọn cho sự kiện tiếp theo (vd: Khách hẹn giao lại chiều mai)...",
-                      "Optional note for next carrier event...",
-                    )}
+                {!isTerminalStatus(selectedShipment.status) && (
+                  <div
                     style={{
-                      width: "100%",
-                      boxSizing: "border-box",
-                      padding: "7px 10px",
-                      borderRadius: 8,
-                      border: "1px solid #cbd5e1",
-                      fontSize: 13,
-                      background: "#fff",
+                      padding: 14,
+                      borderRadius: 10,
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
                     }}
-                    value={noteDraft}
-                  />
+                  >
+                    <input
+                      aria-label={tx("Ghi chú cho bước tiếp theo", "Note for next step")}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      placeholder={tx("Ghi chú (không bắt buộc)", "Optional note")}
+                      style={{
+                        minHeight: 44,
+                        width: "100%",
+                        boxSizing: "border-box",
+                        padding: "7px 10px",
+                        borderRadius: 8,
+                        border: "1px solid #cbd5e1",
+                        fontSize: 13,
+                        background: "#fff",
+                      }}
+                      value={noteDraft}
+                    />
 
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {selectedShipment.nextRecommendedStatus && (
-                      <button
-                        disabled={Boolean(advancingAction)}
-                        onClick={() => void handleAdvance("NEXT")}
-                        style={{
-                          background: "#0d9488",
-                          color: "#fff",
-                          border: "none",
-                          borderRadius: 8,
-                          padding: "8px 14px",
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: advancingAction ? "not-allowed" : "pointer",
-                        }}
-                        type="button"
-                      >
-                        {advancingAction === "NEXT"
-                          ? tx("Đang gửi...", "Sending...")
-                          : `${tx("Đẩy bước tiếp", "Next step")} → ${getShipmentStatusLabel(
-                            selectedShipment.nextRecommendedStatus,
-                            locale,
-                          )}`}
-                      </button>
-                    )}
-
-                    {selectedShipment.status === "DELIVERING" && (
-                      <button
-                        disabled={Boolean(advancingAction)}
-                        onClick={() => void handleAdvance("FAIL")}
-                        style={{
-                          background: "#fffbeb",
-                          color: "#b45309",
-                          border: "1px solid #f59e0b",
-                          borderRadius: 8,
-                          padding: "8px 12px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                        type="button"
-                      >
-                        {tx("Giao thất bại", "Delivery failed")}
-                      </button>
-                    )}
-
-                    {selectedShipment.status === "DELIVERY_FAILED" && (
-                      <button
-                        disabled={Boolean(advancingAction)}
-                        onClick={() => void handleAdvance("RETRY")}
-                        style={{
-                          background: "#eff6ff",
-                          color: "#1d4ed8",
-                          border: "1px solid #93c5fd",
-                          borderRadius: 8,
-                          padding: "8px 12px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                        type="button"
-                      >
-                        {tx("Hẹn giao lại", "Retry delivery")}
-                      </button>
-                    )}
-
-                    {["DELIVERING", "DELIVERY_FAILED", "IN_TRANSIT", "RETURNING"].includes(
-                      selectedShipment.status,
-                    ) && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {selectedShipment.nextRecommendedStatus && (
                         <button
                           disabled={Boolean(advancingAction)}
-                          onClick={() => void handleAdvance("RETURN")}
+                          onClick={() => void handleAdvance("NEXT")}
                           style={{
-                            background: "#fef2f2",
-                            color: "#b91c1c",
-                            border: "1px solid #fca5a5",
+                            background: "#0d9488",
+                            color: "#fff",
+                            border: "none",
+                            borderRadius: 8,
+                            padding: "8px 14px",
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: advancingAction ? "not-allowed" : "pointer",
+                          }}
+                          type="button"
+                        >
+                          {advancingAction === "NEXT"
+                            ? tx("Đang gửi...", "Sending...")
+                            : `${tx("Tiếp", "Next")}: ${getShortStatusLabel(
+                              selectedShipment.nextRecommendedStatus,
+                              locale,
+                            )}`}
+                        </button>
+                      )}
+
+                      {selectedShipment.status === "DELIVERING" && (
+                        <button
+                          disabled={Boolean(advancingAction)}
+                          onClick={() => void handleAdvance("FAIL")}
+                          style={{
+                            background: "#fffbeb",
+                            color: "#b45309",
+                            border: "1px solid #f59e0b",
                             borderRadius: 8,
                             padding: "8px 12px",
                             fontSize: 13,
@@ -639,34 +566,75 @@ export function CarrierSimulatorView() {
                           }}
                           type="button"
                         >
-                          {selectedShipment.status === "RETURNING"
-                            ? tx("Xác nhận đã hoàn kho", "Confirm returned")
-                            : tx("Chuyển hoàn về shop", "Return to seller")}
+                          {tx("Giao thất bại", "Delivery failed")}
                         </button>
                       )}
 
-                    {["READY", "PICKING"].includes(selectedShipment.status) && (
-                      <button
-                        disabled={Boolean(advancingAction)}
-                        onClick={() => void handleAdvance("CANCEL")}
-                        style={{
-                          background: "#fff",
-                          color: "#64748b",
-                          border: "1px solid #cbd5e1",
-                          borderRadius: 8,
-                          padding: "8px 12px",
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: "pointer",
-                        }}
-                        type="button"
-                      >
-                        {tx("Hủy vận đơn", "Cancel shipment")}
-                      </button>
-                    )}
+                      {selectedShipment.status === "DELIVERY_FAILED" && (
+                        <button
+                          disabled={Boolean(advancingAction)}
+                          onClick={() => void handleAdvance("RETRY")}
+                          style={{
+                            background: "#eff6ff",
+                            color: "#1d4ed8",
+                            border: "1px solid #93c5fd",
+                            borderRadius: 8,
+                            padding: "8px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx("Hẹn giao lại", "Retry delivery")}
+                        </button>
+                      )}
 
-                    {!isTerminalStatus(selectedShipment.status) &&
-                      selectedShipment.nextRecommendedStatus && (
+                      {["DELIVERING", "DELIVERY_FAILED", "IN_TRANSIT", "RETURNING"].includes(
+                        selectedShipment.status,
+                      ) && (
+                          <button
+                            disabled={Boolean(advancingAction)}
+                            onClick={() => void handleAdvance("RETURN")}
+                            style={{
+                              background: "#fef2f2",
+                              color: "#b91c1c",
+                              border: "1px solid #fca5a5",
+                              borderRadius: 8,
+                              padding: "8px 12px",
+                              fontSize: 13,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                            type="button"
+                          >
+                            {selectedShipment.status === "RETURNING"
+                              ? tx("Xác nhận hoàn hàng", "Confirm returned")
+                              : tx("Hoàn hàng", "Return to seller")}
+                          </button>
+                        )}
+
+                      {["READY", "PICKING"].includes(selectedShipment.status) && (
+                        <button
+                          disabled={Boolean(advancingAction)}
+                          onClick={() => void handleAdvance("CANCEL")}
+                          style={{
+                            background: "#fff",
+                            color: "#64748b",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 8,
+                            padding: "8px 12px",
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                          type="button"
+                        >
+                          {tx("Hủy vận đơn", "Cancel shipment")}
+                        </button>
+                      )}
+
+                      {selectedShipment.nextRecommendedStatus && (
                         <button
                           onClick={() =>
                             setAutoDemoId((cur) =>
@@ -695,14 +663,16 @@ export function CarrierSimulatorView() {
                           type="button"
                         >
                           {autoDemoId === selectedShipment.shipmentId
-                            ? tx("Dừng Auto Demo", "Stop Auto Demo")
-                            : tx("Auto Demo (5s/chặng)", "Auto Demo (5s/step)")}
+                            ? tx("Dừng tự động", "Stop auto-run")
+                            : tx("Tự động (5 giây/bước)", "Auto-run (5s/step)")}
                         </button>
                       )}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <TrackingVisualizer
+                  compact
                   events={events}
                   livePolling={autoDemoId === selectedShipment.shipmentId}
                   locale={locale}

@@ -87,6 +87,7 @@ export async function fetchShopProducts(
   shopId: string,
   page = 1,
   pageSize = 60,
+  options: { throwOnError?: boolean } = {},
 ): Promise<ProductPage> {
   try {
     const first = await gatewayRequest<ProductPage>(
@@ -104,7 +105,8 @@ export async function fetchShopProducts(
       if (Array.isArray(more?.items)) allItems.push(...more.items);
     }
     return { ...first, items: allItems };
-  } catch {
+  } catch (error) {
+    if (options.throwOnError) throw error;
     return { items: [], page, pageSize, total: 0 };
   }
 }

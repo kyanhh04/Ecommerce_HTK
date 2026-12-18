@@ -19,7 +19,7 @@ import { useMockData } from "@/lib/api/data-source";
 import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import { isAdminSession } from "@/features/user/role-policy";
 import type { RecommendedProductItem, SearchSuggestedProduct } from "./types";
-import { getPublicSkuStocks, getSearchSuggestions } from "./data";
+import { getPublicSkuStocks, getSearchSuggestions, searchCatalogProducts } from "./data";
 
 export const PERSONALIZATION_PREF_STORAGE_KEY =
   "app_personalized_recommendations";
@@ -247,7 +247,11 @@ export async function sendBehaviorEventsWithRetry(
   const retryDelays = options.retryDelaysMs ?? DEFAULT_BEHAVIOR_RETRY_DELAYS_MS;
   const requestBody = JSON.stringify({ events });
 
+  const owner = getStoredSession()?.user.userId;
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    if (owner && (getStoredSession()?.user.userId !== owner || !canTrackClientBehavior())) {
+      return null;
+    }
     try {
       const response = await fetchImpl("/v1/behavior-events", {
         method: "POST",
@@ -306,21 +310,11 @@ export async function trackProductBehaviorEventsBatch(
 export function trackProductBehaviorEvent(
   input: TrackBehaviorEventInput,
 ): void {
-  if (
-    input.type === "product.viewed.v1" &&
-    input.skuId &&
-    canTrackClientBehavior()
-  ) {
-    lastView = {
-      userId: getStoredSession()?.user.userId,
-      productId: input.productId,
-      skuId: input.skuId,
-    };
-  }
   void trackProductBehaviorEventsBatch([input]);
 }
 
 export async function requestRecommendations(options: {
+  checkStock?: boolean;
   context:
     "similar" | "category" | "popular" | "personalized" | "complementary";
   productId?: string;
@@ -375,13 +369,36 @@ export async function requestRecommendations(options: {
       },
     );
     if (!res || !Array.isArray(res.items)) return null;
-    return res;
+    if (!options.checkStock || !res.items.length) return res;
+    const signal = options.signal ?? AbortSignal.timeout(3000);
+    const ids = res.items.map((item) => item.productId);
+    const pool = await getSearchSuggestions("", 12, ids, signal);
+    const requested = new Set(ids);
+    const matched = new Map(res.items.map((item) => [item.productId, item.matchedSkuId]));
+    const available = await availableVariants(
+      pool.products.filter((item) => requested.has(item.productId)),
+      matched,
+      signal,
+    );
+    // Keep the original server positions: filtering must not reassign trace slots.
+    const items = res.items.flatMap((item) => {
+      const variant = available.get(item.productId);
+      return variant ? [{
+        ...item,
+        defaultSkuId: variant.skuId,
+        minPriceVnd: variant.price,
+        originalPriceVnd: variant.original,
+        promoEndAt: variant.promoEndAt,
+      }] : [];
+    });
+    return { ...res, items };
   } catch {
     return null;
   }
 }
 
 export async function getPersonalizedRecommendations(options: {
+  signal?: AbortSignal;
   accessToken?: string;
   locale?: string;
   limit?: 5 | 10 | 12;
@@ -396,68 +413,106 @@ export async function getPersonalizedRecommendations(options: {
   }
   return requestRecommendations({
     context: "personalized",
+    checkStock: true,
+    signal: options.signal,
     limit: options.limit ?? 10,
     locale: options.locale,
     ...(options.accessToken ? { accessToken: options.accessToken } : {}),
   });
 }
 
-let lastView: { userId?: string; productId: string; skuId: string } | undefined;
 type Picks = {
   personal: Pick<RecommendedProductItem, "productId">[];
   accessories: Pick<RecommendedProductItem, "productId" | "matchedSkuId">[];
 };
+
+type SuggestionView = {
+  userId: string;
+  productId: string;
+  categoryId: string;
+  similarIds: string[];
+  accessories: Picks["accessories"];
+};
+
+// One tab-local context, independent of analytics delivery. Never persist guest views.
+let lastView: SuggestionView | undefined;
+const viewListeners = new Set<() => void>();
+export function subscribeSuggestionView(listener: () => void) {
+  viewListeners.add(listener);
+  return () => {
+    viewListeners.delete(listener);
+  };
+}
+
+export function getSuggestionView() {
+  return lastView;
+}
+
+export function rememberSuggestionView(
+  product: { productId: string; categoryId: string },
+  similar: readonly { productId: string }[],
+  accessories: Picks["accessories"],
+) {
+  if (typeof window === "undefined" || !isPersonalizationEnabled()) return;
+  const session = getStoredSession();
+  if (isAdminSession(session)) return;
+  const userId = hasAuthSession(session) ? (session?.user.userId ?? "") : "";
+  const next = {
+    userId,
+    productId: product.productId,
+    categoryId: product.categoryId,
+    similarIds: similar.map((item) => item.productId),
+    accessories: accessories.map(({ productId, matchedSkuId }) => ({
+      productId,
+      matchedSkuId,
+    })),
+  };
+  // Empty accessory responses and rerenders must not restart an open search.
+  if (lastView && JSON.stringify(lastView) === JSON.stringify(next)) return;
+  lastView = next;
+  for (const listener of viewListeners) listener();
+}
+
 let suggestionCache:
-  { key: string; expires: number; result: Promise<Picks> } | undefined;
+  | { key: string; expires: number; result: Promise<Picks["personal"]> }
+  | undefined;
 
 export function clearSuggestionHistory() {
-  lastView = undefined;
   suggestionCache = undefined;
+  if (!lastView) return;
+  lastView = undefined;
+  for (const listener of viewListeners) listener();
 }
 
 // Cache only ranking signals, never prices or inventory. No user data on disk.
-async function suggestionPicks(
+async function personalPicks(
   userId: string,
-  accessToken?: string,
-): Promise<Picks> {
+  accessToken: string | undefined,
+  productId?: string,
+): Promise<Picks["personal"]> {
   if (
     !userId ||
     !canTrackClientBehavior() ||
     getStoredSession()?.user.userId !== userId
   ) {
-    clearSuggestionHistory();
-    return { personal: [], accessories: [] };
+    suggestionCache = undefined;
+    return [];
   }
-  const seed = lastView?.userId === userId ? lastView : undefined;
-  const key = [userId, seed?.productId, seed?.skuId].join(":");
+  const key = [userId, productId].join(":");
   if (suggestionCache?.key === key && suggestionCache.expires > Date.now())
     return suggestionCache.result;
 
-  const signal = AbortSignal.timeout(900);
-  const result = Promise.all([
-    requestRecommendations({ context: "personalized", accessToken, signal }),
-    seed
-      ? requestRecommendations({
-          context: "complementary",
-          productId: seed.productId,
-          skuId: seed.skuId,
-          limit: 5,
-          accessToken,
-          signal,
-        })
-      : null,
-  ]).then(([personal, accessories]) => {
+  const result = requestRecommendations({
+    context: "personalized",
+    accessToken,
+    signal: AbortSignal.timeout(900),
+  }).then((personal) => {
     if (!personal && suggestionCache?.key === key) suggestionCache = undefined;
-    return {
-      personal: personal?.fallbackReasonKey?.startsWith(
-        "recommendations.personalization.",
-      )
-        ? []
-        : (personal?.items ?? []).map(({ productId }) => ({ productId })),
-      accessories: (accessories?.items ?? []).map(
-        ({ productId, matchedSkuId }) => ({ productId, matchedSkuId }),
-      ),
-    };
+    return personal?.fallbackReasonKey?.startsWith(
+      "recommendations.personalization.",
+    )
+      ? []
+      : (personal?.items ?? []).map(({ productId }) => ({ productId }));
   });
   suggestionCache = { key, expires: Date.now() + 300_000, result };
   return result;
@@ -467,6 +522,7 @@ export function rankSuggestions(
   available: SearchSuggestedProduct[],
   picks: Picks,
   query: string,
+  view?: Pick<SuggestionView, "productId" | "categoryId" | "similarIds">,
 ): SearchSuggestedProduct[] {
   const byId = new Map(available.map((item) => [item.productId, item]));
   const personal = picks.personal.flatMap(
@@ -494,7 +550,15 @@ export function rankSuggestions(
       count--;
     }
   }
-  take(personal, 3);
+  if (view) {
+    byId.delete(view.productId);
+    const similar = view.similarIds.flatMap((id) => byId.get(id) ?? []);
+    const sameCategory = available.filter(
+      (item) => item.categoryId === view.categoryId,
+    );
+    take([...similar, ...sameCategory], 2);
+  }
+  take(personal, result.length === 2 ? 2 : 3);
   take(
     picks.accessories.flatMap((item) => byId.get(item.productId) ?? []),
     1,
@@ -519,17 +583,60 @@ export async function getHeaderSuggestions(
   accessToken: string | undefined,
   signal: AbortSignal,
 ) {
-  if (useMockData) return getSearchSuggestions(query, 6);
-  const picks = await suggestionPicks(userId, accessToken).catch(() => ({
-    personal: [],
-    accessories: [],
-  }));
+  const session = getStoredSession();
+  const owner = hasAuthSession(session) ? session?.user.userId : "";
+  const view =
+    !query.trim() &&
+    isPersonalizationEnabled() &&
+    !isAdminSession(session) &&
+    owner === userId &&
+    lastView?.userId === userId
+      ? lastView
+      : undefined;
+  const accessories = view?.accessories ?? [];
+  if (useMockData) {
+    const pool = await getSearchSuggestions(query, view ? 100 : 6);
+    return view
+      ? {
+          ...pool,
+          products: rankSuggestions(
+            pool.products,
+            { personal: [], accessories },
+            query,
+            view,
+          ),
+        }
+      : pool;
+  }
+  // The detail page already fetched similar items and compatible SKUs.
+  // When unavailable, include category candidates even outside the popular pool.
+  const [personal, category] = await Promise.all([
+    personalPicks(
+      userId,
+      accessToken,
+      lastView?.userId === userId ? lastView.productId : undefined,
+    ),
+    view && !view.similarIds.length
+      ? searchCatalogProducts(
+          { categoryId: view.categoryId, pageSize: 6, sort: "POPULAR" },
+          AbortSignal.any([signal, AbortSignal.timeout(900)]),
+        ).catch(() => null)
+      : null,
+  ]);
+  const picks = { personal, accessories };
+  const relatedIds = view?.similarIds.length
+    ? view.similarIds
+    : (category?.items ?? [])
+        .map((item) => item.productId)
+        .filter((id) => id !== view?.productId);
   signal.throwIfAborted();
   const ids = [
     ...new Set(
-      [...picks.personal, ...picks.accessories]
-        .map((item) => item.productId)
-        .filter((id) => UUID_REGEX.test(id)),
+      [
+        ...relatedIds.slice(0, 5),
+        ...accessories.map((item) => item.productId),
+        ...personal.map((item) => item.productId),
+      ].filter((id) => id !== view?.productId && UUID_REGEX.test(id)),
     ),
   ]
     .slice(0, 15)
@@ -538,8 +645,27 @@ export async function getHeaderSuggestions(
   const matched = new Map(
     picks.accessories.map((item) => [item.productId, item.matchedSkuId]),
   );
-  const pending = pool.products.map((item) => {
-    const requiredSku = query.trim() ? undefined : matched.get(item.productId);
+  const available = await availableVariants(
+    pool.products,
+    query.trim() ? new Map() : matched,
+    signal,
+  );
+  const products = pool.products.flatMap((item) => {
+    const sku = available.get(item.productId);
+    return sku
+      ? [{ ...item, minPriceVnd: sku.price, originalPriceVnd: sku.original }]
+      : [];
+  });
+  return { ...pool, products: rankSuggestions(products, picks, query, view) };
+}
+
+async function availableVariants(
+  products: SearchSuggestedProduct[],
+  matched: Map<string, string | undefined>,
+  signal: AbortSignal,
+) {
+  const pending = products.map((item) => {
+    const requiredSku = matched.get(item.productId);
     const variants = (item.variants ?? [])
       .filter((sku) => !requiredSku || sku.skuId === requiredSku)
       .map((sku) =>
@@ -554,7 +680,8 @@ export async function getHeaderSuggestions(
   });
   // Inventory accepts at most 50 SKUs. Check the cheapest variant of each
   // product first and expand only for products that are still unavailable.
-  const available = new Map<string, SearchSuggestedProduct>();
+  type Variant = NonNullable<SearchSuggestedProduct["variants"]>[number];
+  const available = new Map<string, Variant>();
   for (let round = 0; round < 3; round++) {
     const missing = pending.filter(
       ({ item, variants }) => variants.length && !available.has(item.productId),
@@ -581,16 +708,8 @@ export async function getHeaderSuggestions(
     );
     for (const { item, skus } of batch) {
       const sku = skus.find((candidate) => inStock.has(candidate.skuId));
-      if (sku)
-        available.set(item.productId, {
-          ...item,
-          minPriceVnd: sku.price,
-          originalPriceVnd: sku.original,
-        });
+      if (sku) available.set(item.productId, sku);
     }
   }
-  const products = pool.products.flatMap(
-    (item) => available.get(item.productId) ?? [],
-  );
-  return { ...pool, products: rankSuggestions(products, picks, query) };
+  return available;
 }

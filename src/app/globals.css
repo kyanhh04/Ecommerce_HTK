@@ -1317,6 +1317,49 @@ body:has(.seller-reg-page) .site-full-footer {
   color: var(--brand-hover, #115e59);
 }
 
+.search-shop-picks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.craft-search-dropdown .search-shop-picks {
+  padding: 8px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.search-shop-picks .craft-search-chip,
+.search-shop-picks button {
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  background: var(--background);
+  color: var(--text);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.search-shop-picks :is(a, button):is(:hover, :focus-visible) {
+  color: var(--brand-hover);
+  border-color: var(--brand);
+}
+
+.search-shop-picks :is(a, button):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.search-shop-placeholder {
+  height: 44px;
+  width: 75%;
+  border-radius: 4px;
+  background: var(--background);
+}
+
 .craft-search-suggest-list {
   display: flex;
   flex-direction: column;

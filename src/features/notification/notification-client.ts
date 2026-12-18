@@ -22,7 +22,8 @@ import type { SupportedLocale } from "@/lib/i18n/client";
 
 export interface AppNotification {
   notificationId: string;
-  checkoutId: string;
+  checkoutId: string | null;
+  category?: "ORDERS" | "PROMO" | "LOYALTY" | "SYSTEM";
   shopOrderId?: string;
   messageKey: string;
   params: Record<string, string | number>;
@@ -38,11 +39,7 @@ export interface NotificationPageResponse {
 }
 
 export type NotificationCategory =
-  | "ORDERS"
-  | "PAYMENT"
-  | "PROMOTION"
-  | "MESSAGE"
-  | "SYSTEM";
+  "ORDERS" | "PAYMENT" | "PROMOTION" | "MESSAGE" | "SYSTEM";
 
 export interface NotificationDisplayMeta {
   title: string;
@@ -63,10 +60,14 @@ export function emitNotificationsChanged(): void {
 export async function fetchNotifications(options?: {
   limit?: number;
   cursor?: string | null;
+  category?: AppNotification["category"];
+  unread?: boolean;
 }): Promise<NotificationPageResponse> {
   const params = new URLSearchParams();
   const limit = Math.min(100, Math.max(1, options?.limit ?? 20));
   params.set("limit", String(limit));
+  if (options?.category) params.set("category", options.category);
+  if (options?.unread) params.set("unread", "true");
   if (options?.cursor) {
     params.set("cursor", options.cursor);
   }
@@ -77,7 +78,7 @@ export async function fetchNotifications(options?: {
   });
 
   if (!res.ok) {
-    return { items: [], nextCursor: null };
+    throw new Error("Không thể tải thông báo.");
   }
 
   const data = (await res.json()) as Partial<NotificationPageResponse>;
@@ -169,7 +170,9 @@ export function formatNotificationMessage(
   locale: SupportedLocale,
 ): string {
   const isEn = locale === "en";
-  const rawMessage = typeof item.message === "string" ? item.message.trim() : "";
+  if (typeof item.params?.body === "string") return item.params.body;
+  const rawMessage =
+    typeof item.message === "string" ? item.message.trim() : "";
   if (
     rawMessage &&
     !rawMessage.startsWith("notifications.") &&
@@ -287,7 +290,9 @@ export function formatNotificationMessage(
         ? `Thank you for your review! You earned +${points} loyalty points.`
         : `Cảm ơn bạn đã đánh giá! Bạn nhận được +${points} điểm tích lũy.`;
     default:
-      return rawMessage || str("note") || getNotificationMeta(item, locale).title;
+      return (
+        rawMessage || str("note") || getNotificationMeta(item, locale).title
+      );
   }
 }
 
@@ -299,6 +304,24 @@ export function getNotificationMeta(
   const shortOrderId = item.shopOrderId
     ? `#${item.shopOrderId.slice(0, 8).toUpperCase()}`
     : null;
+  if (typeof item.params?.title === "string") {
+    const link = item.params.href;
+    return {
+      title: item.params.title,
+      shortOrderId,
+      tone: "teal",
+      category:
+        item.category === "ORDERS"
+          ? "ORDERS"
+          : item.category === "PROMO"
+            ? "PROMOTION"
+            : "SYSTEM",
+      href:
+        typeof link === "string" && /^\/(?!\/)[^\\\s]*$/.test(link)
+          ? link
+          : "/account/notifications",
+    };
+  }
   const href = item.shopOrderId
     ? `/orders/${encodeURIComponent(item.shopOrderId)}`
     : "/account/orders";
@@ -306,7 +329,7 @@ export function getNotificationMeta(
   switch (item.messageKey) {
     case "notifications.order.confirmed":
       return {
-        title: isEn ? "Order confirmed" : "Đơn hàng đã xác nhận",
+        title: isEn ? "Order placed" : "Đặt hàng thành công",
         category: "ORDERS",
         tone: "blue",
         href,
@@ -419,7 +442,9 @@ export function getNotificationMeta(
     case "notifications.loyalty.expiring":
     case "notifications.loyalty.loyalty_expiring":
       return {
-        title: isEn ? "Loyalty points expiring soon" : "Điểm tích lũy sắp hết hạn",
+        title: isEn
+          ? "Loyalty points expiring soon"
+          : "Điểm tích lũy sắp hết hạn",
         category: "PROMOTION",
         tone: "orange",
         href: "/account/loyalty",
@@ -436,7 +461,9 @@ export function getNotificationMeta(
       };
     case "notifications.loyalty.loyalty_tier_up":
       return {
-        title: isEn ? "Membership tier upgraded" : "Chúc mừng thăng hạng thành viên",
+        title: isEn
+          ? "Membership tier upgraded"
+          : "Chúc mừng thăng hạng thành viên",
         category: "PROMOTION",
         tone: "green",
         href: "/account/loyalty",
@@ -444,7 +471,9 @@ export function getNotificationMeta(
       };
     case "notifications.loyalty.loyalty_redeemed":
       return {
-        title: isEn ? "Voucher redeemed with points" : "Đổi điểm lấy voucher thành công",
+        title: isEn
+          ? "Voucher redeemed with points"
+          : "Đổi điểm lấy voucher thành công",
         category: "PROMOTION",
         tone: "teal",
         href: "/account/loyalty",
@@ -452,7 +481,9 @@ export function getNotificationMeta(
       };
     case "notifications.loyalty.loyalty_admin_adjust":
       return {
-        title: isEn ? "Loyalty points adjusted" : "Cập nhật số dư điểm tích lũy",
+        title: isEn
+          ? "Loyalty points adjusted"
+          : "Cập nhật số dư điểm tích lũy",
         category: "SYSTEM",
         tone: "blue",
         href: "/account/loyalty",
@@ -544,7 +575,7 @@ export function formatNotificationTime(
 
 export function useNotificationUnreadCount(
   enabled: boolean,
-  pollMs: number = 25_000,
+  pollMs: number = 120_000,
 ): number {
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -589,7 +620,10 @@ export function useNotificationUnreadCount(
       active = false;
       window.clearTimeout(initialTimer);
       window.clearInterval(timer);
-      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, handleRefreshEvent);
+      window.removeEventListener(
+        NOTIFICATIONS_CHANGED_EVENT,
+        handleRefreshEvent,
+      );
       window.removeEventListener("focus", handleRefreshEvent);
       document.removeEventListener("visibilitychange", handleRefreshEvent);
     };

@@ -31,7 +31,7 @@ export interface NotificationItem {
   id: string;
   title: string;
   message: string;
-  category: "ORDERS" | "PROMO" | "SYSTEM";
+  category: "ORDERS" | "PROMO" | "LOYALTY" | "SYSTEM";
   createdAt: string;
   isRead: boolean;
   href?: string;

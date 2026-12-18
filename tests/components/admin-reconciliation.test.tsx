@@ -31,12 +31,10 @@ const adminCreateSettlementReceiptMock = vi.fn();
 const adminAllocateSettlementReceiptMock = vi.fn();
 const adminSettlementShopOrderActionMock = vi.fn();
 
-vi.mock("@/lib/i18n/client", () => ({
-  useI18n: () => ({
-    locale: "vi",
-    tx: (viText: string) => viText,
-  }),
-}));
+vi.mock("@/lib/i18n/client", () => {
+  const tx = (viText: string) => viText;
+  return { useI18n: () => ({ locale: "vi", tx }) };
+});
 
 vi.mock("@/features/admin/admin-api", () => ({
   adminGetSettlementPositions: (...args: unknown[]) =>
@@ -135,7 +133,7 @@ describe("<AdminReconciliationPage /> receipt & allocation flows", () => {
     fireEvent.click(receiptsTab);
 
     const quickSourceSelect = await screen.findByLabelText(
-      /Chọn nhanh nguồn khớp với đơn đối soát/,
+      /Chọn nhanh nguồn tiền/,
     );
     const option = within(quickSourceSelect).getByRole("option", {
       name: /MOMO · momo-merchant-1/,
@@ -157,7 +155,7 @@ describe("<AdminReconciliationPage /> receipt & allocation flows", () => {
       target: { value: "200000" },
     });
     fireEvent.change(screen.getByLabelText(/Ngày giờ nhận \(UTC\+7\)/), {
-      target: { value: "2026-12-13T10:00" },
+      target: { value: "2024-12-13T10:00" },
     });
     fireEvent.change(screen.getByLabelText("Mã hoặc link chứng từ"), {
       target: { value: "UNC-999" },
@@ -180,6 +178,60 @@ describe("<AdminReconciliationPage /> receipt & allocation flows", () => {
         }),
       );
     });
+  });
+
+  it("fills a first receipt from configured accounts and a Vietnamese Excel row", async () => {
+    adminGetSettlementPositionsMock.mockResolvedValue({ items: [] });
+    adminGetSettlementReceiptsMock.mockResolvedValue({
+      items: [],
+      bankAccountKey: "bank-1",
+      providerAccountKey: "merchant-1",
+    });
+    render(<AdminReconciliationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Chứng từ tiền về \(0\)/ }));
+    const quick = screen.getByLabelText("Chọn nhanh nguồn tiền");
+    const option = within(quick).getByRole("option", { name: /MOMO · merchant-1/ });
+    fireEvent.change(quick, { target: { value: option.getAttribute("value") } });
+    expect(screen.getByLabelText("Mã tài khoản nhận")).toHaveAttribute("readonly");
+    const ref = screen.getByLabelText("Mã giao dịch ngân hàng");
+    fireEvent.paste(ref, {
+      clipboardData: { getData: () => "FT123\t1.250.000 ₫\t13/12/2024 10:05\r\n" },
+    });
+    expect(ref).toHaveValue("FT123");
+    expect(screen.getByLabelText("Số tiền nhận (VNĐ)")).toHaveValue("1.250.000");
+    fireEvent.change(screen.getByLabelText("Mã hoặc link chứng từ"), {
+      target: { value: "UNC-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu chứng từ tiền về" }));
+    await waitFor(() => expect(adminCreateSettlementReceiptMock).toHaveBeenCalledWith({
+      kind: "PROVIDER",
+      provider: "MOMO",
+      sourceAccountKey: "merchant-1",
+      bankAccountKey: "bank-1",
+      reference: "FT123",
+      amountVnd: 1250000,
+      receivedAt: "2024-12-13T03:05:00.000Z",
+      evidenceRef: "UNC-1",
+    }));
+  });
+
+  it("preserves existing values on invalid paste and flags duplicate references and decimals", async () => {
+    adminGetSettlementReceiptsMock.mockResolvedValue({ items: [sampleProviderReceipt] });
+    render(<AdminReconciliationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Chứng từ tiền về \(1\)/ }));
+    const ref = screen.getByLabelText("Mã giao dịch ngân hàng");
+    fireEvent.change(ref, { target: { value: "FT1" } });
+    fireEvent.paste(ref, {
+      clipboardData: { getData: () => "FT2\t100000\t31/02/2024 10:05" },
+    });
+    expect(ref).toHaveValue("FT1");
+    expect(screen.getByText(/Dán 3 ô trên cùng một dòng/)).toBeVisible();
+    fireEvent.change(ref, { target: { value: sampleProviderReceipt.reference } });
+    expect(screen.getByText(/Mã này đã được ghi nhận/)).toBeVisible();
+    fireEvent.change(ref, { target: { value: "FT3" } });
+    fireEvent.change(screen.getByLabelText("Số tiền nhận (VNĐ)"), { target: { value: "12,50" } });
+    expect(screen.getByText(/Nhập số tiền nguyên lớn hơn 0/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Lưu chứng từ tiền về" })).toBeDisabled();
   });
 
   it("opens allocation modal, computes grossVnd = netVnd + feeWithheldVnd, and submits allocation", async () => {

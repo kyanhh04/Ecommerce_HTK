@@ -71,12 +71,13 @@ function subscribeAuthChange(onStoreChange: () => void): () => void {
   };
 }
 
-function getAuthSessionSnapshot(): boolean {
-  return hasAuthSession(getStoredSession());
+function getAuthSessionSnapshot() {
+  const session = getStoredSession();
+  return hasAuthSession(session) ? session?.user.userId : undefined;
 }
 
-function getAuthSessionServerSnapshot(): boolean {
-  return false;
+function getAuthSessionServerSnapshot() {
+  return undefined;
 }
 
 interface HomeClientViewProps {
@@ -263,7 +264,7 @@ export function HomeClientView({
     useState<PublicSkuStock[]>(initialFlashStocks);
 
   // Personalized recommendations when signed in and opted in
-  const isAuthenticated = useSyncExternalStore(
+  const accountId = useSyncExternalStore(
     subscribeAuthChange,
     getAuthSessionSnapshot,
     getAuthSessionServerSnapshot,
@@ -273,28 +274,28 @@ export function HomeClientView({
     getPersonalizationSnapshot,
     getPersonalizationServerSnapshot,
   );
-  const [personalizedRec, setPersonalizedRec] =
-    useState<RecommendationResponsePayload | null>(null);
+  const [feed, setFeed] = useState<{
+    accountId: string;
+    result: RecommendationResponsePayload | null;
+  } | null>(null);
+  const personalizedRec = feed?.accountId === accountId ? feed?.result : null;
 
   useEffect(() => {
-    if (!isAuthenticated || !personalizationEnabled || useMockData) return;
-    let active = true;
+    if (!accountId || !personalizationEnabled || useMockData) return;
+    const controller = new AbortController();
     void getPersonalizedRecommendations({
       accessToken: getSessionAccessToken(),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
       locale,
       limit: HOME_PRODUCT_PAGE_SIZE,
     }).then((result) => {
-      if (active) {
-        setPersonalizedRec(result);
-      }
+      if (!controller.signal.aborted) setFeed({ accountId, result });
     });
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, personalizationEnabled, locale]);
+    return () => controller.abort();
+  }, [accountId, personalizationEnabled, locale]);
 
   const showPersonalizedSection = Boolean(
-    isAuthenticated &&
+    accountId &&
     personalizationEnabled &&
     !useMockData &&
     personalizedRec?.items &&
@@ -1135,10 +1136,9 @@ export function HomeClientView({
                 {tx("Gợi ý hôm nay", "Today's picks")}
               </h2>
               <p className="craft-section-subtitle">
-                {tx(
-                  "Dựa trên các sản phẩm bạn đã xem, tìm kiếm và thêm vào giỏ",
-                  "Based on products you recently viewed, clicked, and added to cart",
-                )}
+                {personalizedRec.algorithmVersion?.startsWith("hybrid-")
+                  ? tx("Dựa trên hoạt động mua sắm của bạn", "Based on your shopping activity")
+                  : tx("Khám phá sản phẩm từ nhiều danh mục", "Explore products across categories")}
               </p>
             </div>
           </div>

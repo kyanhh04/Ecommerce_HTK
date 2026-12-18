@@ -175,6 +175,12 @@ const adminNavList = [
     ),
   },
   {
+    href: "/admin/notifications",
+    labelVi: "Thông báo",
+    labelEn: "Notifications",
+    icon: null,
+  },
+  {
     href: "/admin/vouchers",
     labelVi: "Voucher & Khuyến mãi",
     labelEn: "Vouchers & Promos",

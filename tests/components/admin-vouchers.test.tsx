@@ -124,7 +124,7 @@ beforeEach(() => {
   });
 });
 
-describe("AdminVouchersPage delete buttons", () => {
+describe("AdminVouchersPage", () => {
   it("deletes a platform voucher after confirmation", async () => {
     render(<AdminVouchersPage />);
 
@@ -146,9 +146,7 @@ describe("AdminVouchersPage delete buttons", () => {
     render(<AdminVouchersPage />);
 
     await screen.findByText("PLAT50K");
-    fireEvent.click(
-      screen.getByRole("button", { name: /Voucher Gian Hàng/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Voucher Gian Hàng/i }));
     await screen.findByText("SHOP20K");
 
     fireEvent.click(screen.getByRole("button", { name: "Xóa" }));
@@ -199,11 +197,51 @@ describe("AdminVouchersPage delete buttons", () => {
     await screen.findByText("PLAT50K");
     expect(screen.queryByText("OLDPLAT")).toBeNull();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Voucher Gian Hàng/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Voucher Gian Hàng/i }));
     await screen.findByText("SHOP20K");
     expect(screen.queryByText("OLDSHOP")).toBeNull();
+  });
+
+  it("filters the current tab and opens history without showing a lock form", async () => {
+    render(<AdminVouchersPage />);
+    await screen.findByText("PLAT50K");
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "plat50" } });
+    expect(screen.getByText("PLAT50K")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.queryByText("PLAT50K")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Voucher gian hàng/i }));
+    expect(screen.getByText("SHOP20K")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Lịch sử" }));
+    expect(
+      await screen.findByText("Chưa có lần khóa hoặc mở khóa nào."),
+    ).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sends the trimmed reason only after confirmation", async () => {
+    adminSuspendShopVoucherMock.mockResolvedValue({
+      ...shopVoucher,
+      adminSuspended: true,
+    });
+    render(<AdminVouchersPage />);
+    await screen.findByText("PLAT50K");
+    fireEvent.click(screen.getByRole("button", { name: /Voucher gian hàng/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Khóa" }));
+    fireEvent.change(screen.getByLabelText("Lý do khóa"), {
+      target: { value: "  Sai ưu đãi  " },
+    });
+    expect(adminSuspendShopVoucherMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận khóa" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(adminSuspendShopVoucherMock).toHaveBeenCalledWith(
+      shopVoucher.id,
+      shopVoucher.version,
+      true,
+      "Sai ưu đãi",
+    );
   });
 
   it("shows validation message when locking or unlocking without a reason", async () => {
@@ -225,12 +263,11 @@ describe("AdminVouchersPage delete buttons", () => {
     render(<AdminVouchersPage />);
 
     await screen.findByText("PLAT50K");
-    fireEvent.click(
-      screen.getByRole("button", { name: /Voucher Gian Hàng/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Voucher Gian Hàng/i }));
     await screen.findByText("SHOP20K");
 
     fireEvent.click(screen.getByRole("button", { name: "Khóa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận khóa" }));
     expect(
       await screen.findByText("Vui lòng nhập lý do trước khi khóa voucher."),
     ).toBeTruthy();
@@ -238,7 +275,9 @@ describe("AdminVouchersPage delete buttons", () => {
       "Vui lòng nhập lý do trước khi khóa voucher.",
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
     fireEvent.click(screen.getByRole("button", { name: "Mở khóa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận mở khóa" }));
     expect(
       await screen.findByText("Vui lòng nhập lý do trước khi mở khóa voucher."),
     ).toBeTruthy();

@@ -32,6 +32,13 @@ const UUID_PATTERN =
 
 const defaultBankAccountKey = "htk-settlement-bank-local";
 
+function parseReceiptAmount(input: string): number | null {
+  const value = input.trim().replace(/\s*(?:₫|đ|vnd)$/i, "").replace(/\u00a0/g, " ");
+  if (!/^(?:\d+|\d{1,3}([., ])\d{3}(?:\1\d{3})*)$/.test(value)) return null;
+  const amount = Number(value.replace(/[., ]/g, ""));
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+}
+
 function buildPayoutReference(shopOrderId: string): string {
   return `PAY-${shopOrderId.slice(0, 8)}-${Date.now()}`;
 }
@@ -118,15 +125,22 @@ export default function AdminReconciliationPage() {
 
   const [kind, setKind] = useState<ReceiptKind>("PROVIDER");
   const [provider, setProvider] = useState("");
-  const [sourceAccountKey, setSourceAccountKey] = useState("");
+  const [manualSource, setSourceAccountKey] = useState<string | null>(null);
   const [bankAccountKey, setBankAccountKey] = useState(defaultBankAccountKey);
+  const [configuredBank, setConfiguredBank] = useState("");
+  const [providerAccount, setProviderAccount] = useState("");
+  const sourceAccountKey = manualSource ?? providerAccount;
   const [reference, setReference] = useState("");
   const [amountVnd, setAmountVnd] = useState("");
   const [receivedAt, setReceivedAt] = useState("");
+  const [dateError, setDateError] = useState("");
   const [evidenceRef, setEvidenceRef] = useState("");
-  const [statementRow, setStatementRow] = useState("");
   const [statementError, setStatementError] = useState("");
   const [receiptError, setReceiptError] = useState("");
+  const amount = parseReceiptAmount(amountVnd);
+  const duplicate = receipts.some((r) =>
+    r.bankAccountKey === bankAccountKey.trim() && r.reference === reference.trim(),
+  );
 
   // Allocation modal state
   const [allocReceipt, setAllocReceipt] = useState<AdminSettlementReceipt | null>(null);
@@ -157,6 +171,7 @@ export default function AdminReconciliationPage() {
 
     for (const receipt of receipts) {
       if (receipt.kind !== kind) continue;
+      if (configuredBank && receipt.bankAccountKey !== configuredBank) continue;
       const key = JSON.stringify([
         receipt.provider,
         receipt.sourceAccountKey,
@@ -193,6 +208,11 @@ export default function AdminReconciliationPage() {
           addDerived(p.provider, p.sourceAccountKey);
         }
       }
+      if (providerAccount) {
+        for (const code of ["MOMO", "VNPAY", "SIMULATOR"]) {
+          addDerived(code, providerAccount);
+        }
+      }
     } else if (kind === "CARRIER") {
       for (const p of positions) {
         if (p.channel === "COD") {
@@ -209,7 +229,7 @@ export default function AdminReconciliationPage() {
     }
 
     return map;
-  }, [bankAccountKey, kind, positions, receipts]);
+  }, [bankAccountKey, configuredBank, kind, positions, providerAccount, receipts]);
 
   const sourceKey = JSON.stringify([
     provider,
@@ -275,8 +295,12 @@ export default function AdminReconciliationPage() {
       const nextReceipts = recRes.items ?? [];
       setPositions(nextPositions);
       setReceipts(nextReceipts);
+      setConfiguredBank(recRes.bankAccountKey ?? "");
+      setProviderAccount(recRes.providerAccountKey ?? "");
       const firstReceiptBank = nextReceipts[0]?.bankAccountKey;
-      if (firstReceiptBank) {
+      if (recRes.bankAccountKey) {
+        setBankAccountKey(recRes.bankAccountKey);
+      } else if (firstReceiptBank) {
         setBankAccountKey((prev) =>
           !prev.trim() || prev === defaultBankAccountKey
             ? firstReceiptBank
@@ -393,32 +417,37 @@ export default function AdminReconciliationPage() {
     }
   };
 
-  const fillStatementRow = () => {
-    const columns = statementRow.trim().split("\t").map((column) => column.trim());
-    const [bankReference, amount, dateTime] = columns;
-    const normalizedDate = dateTime?.replace(" ", "T");
+  const pasteStatement = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const statementRow = event.clipboardData.getData("text");
+    if (!statementRow.includes("\t") && !/[\r\n]/.test(statementRow.trim())) return;
+    event.preventDefault();
+    const columns = statementRow.replace(/[\r\n]+$/, "").split("\t").map((column) => column.trim());
+    const [bankReference, rawAmount, dateTime] = columns;
+    const pastedAmount = parseReceiptAmount(rawAmount ?? "");
+    const normalizedDate = dateTime
+      ?.replace(/^(\d{2})\/(\d{2})\/(\d{4}) /, "$3-$2-$1T")
+      .replace(" ", "T");
     const parsedDate = new Date(`${normalizedDate}:00Z`);
     if (
       columns.length !== 3 ||
       !bankReference ||
       /[\r\n]/.test(statementRow.trim()) ||
-      !/^\d+$/.test(amount) ||
-      !Number.isSafeInteger(Number(amount)) ||
-      Number(amount) <= 0 ||
+      bankReference.length > 120 ||
+      pastedAmount === null ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalizedDate ?? "") ||
       !Number.isFinite(parsedDate.getTime()) ||
       parsedDate.toISOString().slice(0, 16) !== normalizedDate
     ) {
       setStatementError(tx(
-        "Dán đúng một dòng gồm mã giao dịch, số tiền nguyên dương và ngày giờ dạng YYYY-MM-DD HH:mm.",
-        "Paste one row with a reference, a positive whole amount, and a YYYY-MM-DD HH:mm timestamp.",
+        "Dán 3 ô trên cùng một dòng: mã giao dịch, số tiền nguyên dương và ngày giờ (DD/MM/YYYY HH:mm hoặc YYYY-MM-DD HH:mm).",
+        "Paste three cells in one row: reference, positive whole amount and date (DD/MM/YYYY HH:mm or YYYY-MM-DD HH:mm).",
       ));
       return;
     }
     setReference(bankReference);
-    setAmountVnd(amount);
+    setAmountVnd(pastedAmount.toLocaleString("vi-VN"));
     setReceivedAt(normalizedDate);
-    setStatementRow("");
+    setDateError("");
     setStatementError("");
     setReceiptError("");
   };
@@ -427,11 +456,10 @@ export default function AdminReconciliationPage() {
     e.preventDefault();
     if (busyKey !== null) return;
     setReceiptError("");
-    const amount = Number(amountVnd);
+    if (duplicate || statementError || amount === null) return;
     const receivedDate = new Date(`${receivedAt}:00+07:00`);
     if (!provider.trim() || !sourceAccountKey.trim() || !bankAccountKey.trim() ||
-        !reference.trim() || !evidenceRef.trim() || !Number.isSafeInteger(amount) ||
-        amount <= 0 || !Number.isFinite(receivedDate.getTime())) {
+        !reference.trim() || !evidenceRef.trim() || !Number.isFinite(receivedDate.getTime())) {
       setReceiptError(tx(
         "Điền đủ thông tin và nhập số tiền nguyên dương.",
         "Complete all fields and enter a positive whole amount.",
@@ -439,7 +467,7 @@ export default function AdminReconciliationPage() {
       return;
     }
     if (receivedDate.getTime() > Date.now() + 300_000) {
-      setReceiptError(tx(
+      setDateError(tx(
         "Ngày giờ nhận không được vượt quá thời điểm hiện tại.",
         "Received timestamp cannot be in the future.",
       ));
@@ -466,6 +494,7 @@ export default function AdminReconciliationPage() {
       setReference("");
       setAmountVnd("");
       setReceivedAt("");
+      setDateError("");
       setEvidenceRef("");
       await loadAll();
     } catch (err) {
@@ -845,100 +874,119 @@ export default function AdminReconciliationPage() {
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <form className="admin-reconciliation-receipt" onSubmit={handleCreateReceipt}>
+          <form
+            className="admin-reconciliation-receipt admin-receipt-entry"
+            onSubmit={handleCreateReceipt}
+            onChange={() => setReceiptError("")}
+          >
             <h2>{tx("Ghi nhận tiền về", "Record incoming funds")}</h2>
             <fieldset disabled={busyKey !== null}>
-              <legend>{tx("Giao dịch trên sao kê", "Bank statement transaction")}</legend>
-              <details className="admin-reconciliation-paste">
-                <summary>{tx("Điền nhanh từ sao kê", "Fill from a statement")}</summary>
-                <label>
-                  {tx("Dòng sao kê", "Statement row")}
-                  <textarea
-                    aria-describedby="receipt-paste-help"
-                    onChange={(e) => {
-                      setStatementRow(e.target.value);
-                      setStatementError("");
-                    }}
-                    rows={2}
-                    value={statementRow}
-                  />
-                </label>
-                <p id="receipt-paste-help">
-                  {tx(
-                    "Sao chép 3 ô trên Excel theo thứ tự: mã giao dịch, số tiền (chỉ chữ số), ngày giờ (YYYY-MM-DD HH:mm, UTC+7).",
-                    "Copy three Excel cells in order: reference, amount (digits only), date and time (YYYY-MM-DD HH:mm, UTC+7).",
-                  )}
-                </p>
-                {statementError && <p className="admin-reconciliation-error" role="alert">{statementError}</p>}
-                <button className="admin-btn admin-btn-secondary" onClick={fillStatementRow} type="button">
-                  {tx("Điền thông tin", "Fill transaction details")}
-                </button>
-              </details>
+              <legend>{tx("1. Giao dịch trên sao kê", "1. Bank statement transaction")}</legend>
+              <p className="admin-receipt-help" id="receipt-paste-help">
+                {tx(
+                  "Nhập từng ô hoặc dán 3 ô Excel vào ô mã giao dịch: mã giao dịch, số tiền, ngày giờ (DD/MM/YYYY HH:mm).",
+                  "Enter details or paste three Excel cells into the reference field: reference, amount, date and time (DD/MM/YYYY HH:mm).",
+                )}
+              </p>
               <div className="admin-reconciliation-grid">
-                <label>
-                  {tx("Mã giao dịch ngân hàng", "Bank transaction reference")}
+                <div>
+                  <label htmlFor="receipt-reference">
+                    {tx("Mã giao dịch ngân hàng", "Bank transaction reference")}
+                  </label>
                   <input
+                    id="receipt-reference"
+                    aria-describedby="receipt-paste-help receipt-reference-error"
+                    aria-invalid={!!statementError || duplicate}
                     placeholder={tx("VD: FT261213001", "e.g. FT261213001")}
                     required
+                    maxLength={120}
                     value={reference}
-                    onChange={(e) => setReference(e.target.value)}
+                    onPaste={pasteStatement}
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      setStatementError("");
+                    }}
                   />
-                </label>
-                <label>
-                  {tx("Số tiền nhận (VNĐ)", "Amount received (VND)")}
+                  <div id="receipt-reference-error" className="admin-reconciliation-error" role="alert">
+                    {statementError || (duplicate && tx(
+                      "Mã này đã được ghi nhận trên tài khoản nhận. Kiểm tra lại sao kê.",
+                      "This reference already exists on this account. Check the statement.",
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="receipt-amount">
+                    {tx("Số tiền nhận (VNĐ)", "Amount received (VND)")}
+                  </label>
                   <input
-                    placeholder={tx("VD: 250000", "e.g. 250000")}
+                    id="receipt-amount"
+                    placeholder={tx("VD: 250.000", "e.g. 250,000")}
                     required
-                    min={1}
-                    step={1}
-                    type="number"
                     inputMode="numeric"
+                    aria-describedby="receipt-amount-error"
+                    aria-invalid={!!amountVnd && amount === null}
                     value={amountVnd}
                     onChange={(e) => setAmountVnd(e.target.value)}
+                    onBlur={() => {
+                      if (amount !== null) setAmountVnd(amount.toLocaleString("vi-VN"));
+                    }}
+                    onFocus={() => {
+                      if (amount !== null) setAmountVnd(String(amount));
+                    }}
                   />
-                </label>
-                <div style={{ display: "grid", minWidth: 0, alignContent: "start", gap: 4, fontSize: 13 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <label htmlFor="receipt-received-at">
-                      {tx("Ngày giờ nhận (UTC+7)", "Received date and time (UTC+7)")}
-                    </label>
+                  <div id="receipt-amount-error" className="admin-reconciliation-error" role="alert">
+                    {amountVnd && amount === null && tx(
+                      "Nhập số tiền nguyên lớn hơn 0, ví dụ 250.000.",
+                      "Enter a positive whole amount, e.g. 250,000.",
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="receipt-received-at">
+                    {tx("Ngày giờ nhận (UTC+7)", "Received date and time (UTC+7)")}
+                  </label>
+                  <div className="admin-receipt-time">
+                    <input
+                      id="receipt-received-at"
+                      aria-invalid={!!dateError}
+                      aria-describedby="receipt-date-error"
+                      required
+                      type="datetime-local"
+                      value={receivedAt}
+                      onChange={(e) => {
+                        setDateError("");
+                        setReceivedAt(e.target.value);
+                      }}
+                    />
                     <button
-                      onClick={() => setReceivedAt(currentVietnamDatetimeLocal())}
-                      style={{
-                        border: "none",
-                        background: "none",
-                        padding: 0,
-                        fontSize: 12,
-                        textDecoration: "underline",
-                        cursor: "pointer",
-                        color: "inherit",
+                      className="admin-btn admin-btn-secondary"
+                      onClick={() => {
+                        setDateError("");
+                        setReceivedAt(currentVietnamDatetimeLocal());
                       }}
                       type="button"
                     >
-                      {tx("Dùng giờ hiện tại", "Use current time")}
+                      {tx("Bây giờ", "Now")}
                     </button>
                   </div>
-                  <input
-                    id="receipt-received-at"
-                    required
-                    type="datetime-local"
-                    value={receivedAt}
-                    onChange={(e) => setReceivedAt(e.target.value)}
-                  />
+                  <div id="receipt-date-error" className="admin-reconciliation-error" role="alert">
+                    {dateError}
+                  </div>
                 </div>
                 <label>
                   {tx("Mã hoặc link chứng từ", "Evidence reference or link")}
                   <input
-                    placeholder={tx("VD: UNC-20261213 hoặc URL ảnh", "e.g. UNC-20261213 or doc URL")}
+                    placeholder={tx("VD: UNC-20261213 hoặc liên kết ảnh", "e.g. UNC-20261213 or document URL")}
                     required
+                    maxLength={300}
                     value={evidenceRef}
                     onChange={(e) => setEvidenceRef(e.target.value)}
                   />
                 </label>
               </div>
             </fieldset>
-            <fieldset disabled={busyKey !== null}>
-              <legend>{tx("Nguồn tiền và tài khoản nhận", "Source and receiving account")}</legend>
+            <fieldset disabled={busyKey !== null || loading}>
+              <legend>{tx("2. Nguồn tiền và tài khoản nhận", "2. Source and receiving account")}</legend>
               <div className="admin-reconciliation-grid">
                 <label>
                   {tx("Loại nguồn", "Source type")}
@@ -949,8 +997,8 @@ export default function AdminReconciliationPage() {
                       setProvider("PLATFORM");
                       setSourceAccountKey("platform-treasury");
                     } else {
-                      setProvider("");
-                      setSourceAccountKey("");
+                      setProvider(nextKind === "SHOP" ? "SHOP" : "");
+                      setSourceAccountKey(nextKind === "PROVIDER" ? null : "");
                     }
                   }}>
                     {Object.entries(kindLabels).map(([value, label]) => (
@@ -958,9 +1006,9 @@ export default function AdminReconciliationPage() {
                     ))}
                   </select>
                 </label>
-                {suggestedSources.size > 0 && (
+                {suggestedSources.size > 0 ? (
                   <label className="admin-reconciliation-source">
-                    {tx("Chọn nhanh nguồn khớp với đơn đối soát", "Quick-select matching source")}
+                    {tx("Chọn nhanh nguồn tiền", "Quick-select source")}
                     <select value={suggestedSources.has(sourceKey) ? sourceKey : ""} onChange={(e) => {
                       const src = suggestedSources.get(e.target.value);
                       if (!src) return;
@@ -968,41 +1016,49 @@ export default function AdminReconciliationPage() {
                       setSourceAccountKey(src.sourceAccountKey);
                       if (src.bankAccountKey) setBankAccountKey(src.bankAccountKey);
                     }}>
-                      <option value="" disabled>{tx("Chọn để điền tài khoản", "Select to fill account details")}</option>
+                      <option value="" disabled>{tx("Chọn để tự điền các mã bên dưới", "Select to fill account details")}</option>
                       {Array.from(suggestedSources, ([key, src]) => (
                         <option key={key} value={key}>
-                          {src.provider} · {src.sourceAccountKey} → {src.bankAccountKey}
+                          {src.provider} · {src.sourceAccountKey}{!configuredBank && ` → ${src.bankAccountKey}`}
                         </option>
                       ))}
                     </select>
                   </label>
+                ) : (
+                  <p className="admin-receipt-help">
+                    {kind === "SHOP"
+                      ? tx("Dán mã cửa hàng vào ô tài khoản nguồn.", "Paste the shop ID into the source account field.")
+                      : tx("Chưa có nguồn gợi ý. Nhập mã đơn vị và mã tài khoản nguồn theo đơn đối soát.", "No suggestions yet. Enter the sender and account codes from the settlement order.")}
+                  </p>
                 )}
+              </div>
+              <div className="admin-reconciliation-grid admin-receipt-accounts">
                 <label>
                   {tx("Mã đơn vị chuyển tiền", "Sender code")}
                   <input
-                    placeholder={
-                      kind === "TREASURY"
-                        ? "PLATFORM"
-                        : kind === "CARRIER"
-                          ? tx("VD: GHN hoặc SIMULATOR", "e.g. GHN or SIMULATOR")
-                          : tx("VD: MOMO, VNPAY, SIMULATOR", "e.g. MOMO, VNPAY, SIMULATOR")
-                    }
+                    list="receipt-senders"
+                    placeholder={kind === "CARRIER" ? "GHN" : "MOMO"}
                     required
+                    maxLength={30}
                     value={provider}
+                    readOnly={kind === "TREASURY"}
                     onChange={(e) => setProvider(e.target.value)}
                   />
+                  <datalist id="receipt-senders">
+                    {(kind === "PROVIDER" ? ["MOMO", "VNPAY", "SIMULATOR"] :
+                      kind === "CARRIER" ? ["GHN", "SIMULATOR"] : []).map((code) => (
+                      <option key={code} value={code} />
+                    ))}
+                  </datalist>
                 </label>
                 <label>
                   {tx("Mã tài khoản nguồn", "Source account key")}
                   <input
-                    placeholder={
-                      kind === "SHOP"
-                        ? tx("Shop UUID", "Shop UUID")
-                        : kind === "TREASURY"
-                          ? "platform-treasury"
-                          : tx("Khớp sourceAccountKey trên đơn", "Matches position sourceAccountKey")
-                    }
+                    placeholder={kind === "SHOP"
+                      ? tx("Mã cửa hàng (UUID)", "Shop ID (UUID)")
+                      : tx("Mã tài khoản trên đơn đối soát", "Account code on the settlement order")}
                     required
+                    maxLength={80}
                     value={sourceAccountKey}
                     onChange={(e) => setSourceAccountKey(e.target.value)}
                   />
@@ -1012,26 +1068,34 @@ export default function AdminReconciliationPage() {
                   <input
                     placeholder={defaultBankAccountKey}
                     required
+                    maxLength={80}
+                    readOnly={!!configuredBank}
                     value={bankAccountKey}
                     onChange={(e) => setBankAccountKey(e.target.value)}
                   />
                 </label>
               </div>
             </fieldset>
-            <p className="admin-reconciliation-note">
-              {tx(
-                "Lưu ý: Chứng từ tiền về sau khi lưu là bất biến (không sửa/xóa được, mã giao dịch ngân hàng không được trùng). Kiểm tra kỹ số tiền và cặp nguồn khớp với đơn đối soát.",
-                "Note: Saved receipts are immutable (cannot be edited or deleted, and bank references cannot be reused). Verify amount and source keys carefully.",
-              )}
-            </p>
             {sourceMismatchWarning && (
               <p className="admin-reconciliation-warning" role="status">
                 {sourceMismatchWarning}
               </p>
             )}
             {receiptError && <p className="admin-reconciliation-error" role="alert">{receiptError}</p>}
-            <div>
-              <button className="admin-btn admin-btn-primary" disabled={busyKey !== null} type="submit">
+            <div className="admin-receipt-footer">
+              <div>
+                <strong>
+                  {amount !== null && formatVnd(amount)}
+                  {amount !== null && provider.trim() && " · "}
+                  {provider.trim()}
+                </strong>
+                <p>{tx("Sau khi lưu, bạn không thể sửa hoặc xóa chứng từ.", "Saved receipts cannot be edited or deleted.")}</p>
+              </div>
+              <button
+                className="admin-btn admin-btn-primary"
+                disabled={busyKey !== null || loading || duplicate || !!statementError || (!!amountVnd && amount === null)}
+                type="submit"
+              >
                 {busyKey === "create-receipt"
                   ? tx("Đang lưu...", "Saving...")
                   : tx("Lưu chứng từ tiền về", "Save incoming receipt")}

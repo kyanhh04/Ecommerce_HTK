@@ -17,8 +17,8 @@
 import { AccountDashboardView } from "@/features/account/account-dashboard-view";
 
 export const metadata = {
-  title: "Cài Đặt Thông Báo · Tài Khoản",
-  description: "Cấu hình tùy chọn nhận thông báo đơn hàng COD, bưu tá và ưu đãi voucher.",
+  title: "Thông báo · Tài khoản",
+  description: "Xem thông báo và chọn cách nhận cập nhật từ HTK.",
 };
 
 export default function AccountNotificationsPage() {

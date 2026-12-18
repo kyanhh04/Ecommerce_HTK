@@ -65,9 +65,6 @@ import {
 } from "@/features/order/data";
 import {
   claimReviewBonusPoints,
-  dismissExpiryNotification,
-  getExpiryNotificationStatus,
-  markExpiryNotificationRead,
 } from "@/features/order/loyalty-extras";
 import { LoyaltyWalletView } from "./loyalty-wallet-view";
 import {
@@ -117,14 +114,7 @@ import type {
 import { saveVoucherByCode } from "@/features/promotion/voucher-client";
 import { VoucherWallet } from "./voucher-wallet";
 import {
-  deleteNotification as deleteNotificationApi,
-  fetchNotifications as fetchNotificationsApi,
-  fetchUnreadNotificationCount,
-  formatNotificationMessage,
-  getNotificationMeta,
-  markAllNotificationsAsRead,
-  markNotificationAsRead,
-  NOTIFICATIONS_CHANGED_EVENT,
+  useNotificationUnreadCount,
 } from "@/features/notification/notification-client";
 import "@/styles/account-dashboard.css";
 
@@ -242,6 +232,8 @@ export function AccountDashboardView({
   const [isSendingEmailOtp, setIsSendingEmailOtp] = useState(false);
   const [isVerifyingEmailOtp, setIsVerifyingEmailOtp] = useState(false);
   const [newEmailInput, setNewEmailInput] = useState("");
+  const [emailChangeToken, setEmailChangeToken] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [isSubmittingNewEmail, setIsSubmittingNewEmail] = useState(false);
 
   useEffect(() => {
@@ -259,7 +251,6 @@ export function AccountDashboardView({
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyRewardItem[]>([]);
   const [loyaltyLoading, setLoyaltyLoading] = useState(false);
   const [loyaltyError, setLoyaltyError] = useState<string | null>(null);
-  const [expiryNotifRev, setExpiryNotifRev] = useState(0);
 
   const buildAuthHeaders = (
     token?: string,
@@ -451,10 +442,7 @@ export function AccountDashboardView({
   const [reviewTags, setReviewTags] = useState<string[]>([]);
 
   // Notifications state
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [isLoadingNotifications, setIsLoadingNotifications] = useState(false);
-  const [realUnreadNotifs, setRealUnreadNotifs] = useState<number>(0);
-  const [notifListTab, setNotifListTab] = useState<"ALL" | "ORDERS" | "PROMO" | "SYSTEM">("ALL");
+  const effectiveUnreadNotifs = useNotificationUnreadCount(Boolean(sessionUser));
 
   // Vouchers state
   const [walletRevision, setWalletRevision] = useState(0);
@@ -655,11 +643,12 @@ export function AccountDashboardView({
       } else {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
         setPhoneError(
-          errData.message ||
-          tx(
-            "Cập nhật số điện thoại thất bại.",
-            "Failed to update phone number.",
-          ),
+          res.status === 409
+            ? tx("Số điện thoại này đã được sử dụng.", "This phone number is already in use.")
+            : errData.message || tx(
+              "Cập nhật số điện thoại thất bại.",
+              "Failed to update phone number.",
+            ),
         );
       }
     } catch {
@@ -669,20 +658,36 @@ export function AccountDashboardView({
     }
   };
 
+  const showEmailConflict = () => {
+    setEmailStep(2);
+    setEmailError(tx(
+      "Email này đã được sử dụng. Vui lòng nhập email khác.",
+      "This email is already in use. Enter another email.",
+    ));
+  };
+
   const sendEmailOtp = async (targetEmail: string): Promise<boolean> => {
+    setEmailError(null);
     setEmailOtpCountdown(60);
     setIsSendingEmailOtp(true);
     try {
-      const res = await authFetch("/api/auth/send-email-otp", {
+      const res = await authFetch("/v1/users/me/email/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: targetEmail }),
+        body: JSON.stringify({
+          email: targetEmail,
+          ...(emailChangeToken && { changeToken: emailChangeToken }),
+        }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
       if (!res.ok) {
         setEmailOtpCountdown(0);
+        if (res.status === 409) {
+          showEmailConflict();
+          return false;
+        }
         showToast(
-          data.error || tx("Không thể gửi mã OTP", "Could not send OTP code"),
+          data.message || tx("Không thể gửi mã OTP", "Could not send OTP code"),
         );
         return false;
       }
@@ -708,8 +713,7 @@ export function AccountDashboardView({
     setNewEmailOtp("");
     setNewEmailInput("");
     if (!userEmail || !userEmail.includes("@")) {
-      setEmailStep(2);
-      setShowEmailModal(true);
+      showToast(tx("Vui lòng tải lại hồ sơ.", "Please reload your profile."));
       return;
     }
     setEmailStep(1);
@@ -719,6 +723,8 @@ export function AccountDashboardView({
 
   const handleCancelEmailModal = () => {
     setShowEmailModal(false);
+    setEmailChangeToken("");
+    setEmailError(null);
     setEmailStep(1);
     setEmailOtp("");
     setNewEmailOtp("");
@@ -746,16 +752,17 @@ export function AccountDashboardView({
     }
     try {
       setIsVerifyingEmailOtp(true);
-      const res = await authFetch("/api/auth/verify-email-otp", {
+      const res = await authFetch("/v1/users/me/email/verify-current", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: userEmail, otp: cleanOtp }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        showToast(data.error || tx("Mã OTP không hợp lệ", "Invalid OTP code"));
+      const data = (await res.json().catch(() => ({}))) as { message?: string; changeToken?: string };
+      if (!res.ok || !data.changeToken) {
+        showToast(data.message || tx("Mã OTP không hợp lệ", "Invalid OTP code"));
         return;
       }
+      setEmailChangeToken(data.changeToken);
       setEmailOtpCountdown(0);
       setEmailStep(2);
     } catch {
@@ -809,35 +816,21 @@ export function AccountDashboardView({
     const token = getSessionAccessToken(session);
     try {
       setIsSubmittingNewEmail(true);
-      const verifyRes = await authFetch("/api/auth/verify-email-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
-      });
-      const verifyData = (await verifyRes.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      if (!verifyRes.ok) {
-        showToast(
-          verifyData.error || tx("Mã OTP không hợp lệ", "Invalid OTP code"),
-        );
-        return;
-      }
-
       const res = await authFetch("/v1/users/me", {
         method: "PUT",
         headers: buildAuthHeaders(token, {
           "Content-Type": "application/json",
         }),
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({ email: cleanEmail, emailOtp: cleanOtp }),
       });
       if (res.ok) {
-        setSessionUser((prev) =>
-          prev ? { ...prev, email: cleanEmail, isEmailVerified: true } : prev
-        );
-        updateStoredSessionUser({ email: cleanEmail, isEmailVerified: true });
+        const { email, isEmailVerified } = await res.json();
+        setSessionUser((prev) => prev ? { ...prev, email, isEmailVerified } : prev);
+        updateStoredSessionUser({ email, isEmailVerified });
         showToast(tx("Đã cập nhật email", "Email updated"));
         handleCancelEmailModal();
+      } else if (res.status === 409) {
+        showEmailConflict();
       } else {
         const errData = (await res.json().catch(() => ({}))) as { message?: string };
         showToast(
@@ -1140,44 +1133,6 @@ export function AccountDashboardView({
     }
   };
 
-  const fetchNotifications = useCallback(async (silent = false) => {
-    const session = getStoredSession();
-    if (!hasAuthSession(session)) return;
-    try {
-      if (!silent) setIsLoadingNotifications(true);
-      const [unreadCount, page] = await Promise.all([
-        fetchUnreadNotificationCount(),
-        fetchNotificationsApi({ limit: 50 }),
-      ]);
-      setRealUnreadNotifs(unreadCount);
-      setNotifications(
-        page.items.map((item) => {
-          const meta = getNotificationMeta(item, locale);
-          return {
-            id: item.notificationId,
-            title: meta.shortOrderId
-              ? `${meta.title} · ${meta.shortOrderId}`
-              : meta.title,
-            message: formatNotificationMessage(item, locale),
-            category:
-              meta.category === "ORDERS"
-                ? "ORDERS"
-                : meta.category === "PROMOTION"
-                  ? "PROMO"
-                  : "SYSTEM",
-            createdAt: item.createdAt,
-            isRead: Boolean(item.readAt),
-            href: meta.href,
-          };
-        }),
-      );
-    } catch {
-      // ignore
-    } finally {
-      if (!silent) setIsLoadingNotifications(false);
-    }
-  }, [locale]);
-
   const fetchFavorites = useCallback(async () => {
     const session = getStoredSession();
     if (!hasAuthSession(session)) return;
@@ -1244,10 +1199,9 @@ export function AccountDashboardView({
     if (!accountId) return;
     const timer = setTimeout(() => {
       void loadProfileFromApi();
-      void fetchNotifications();
     }, 0);
     return () => clearTimeout(timer);
-  }, [accountId, loadProfileFromApi, fetchNotifications]);
+  }, [accountId, loadProfileFromApi]);
 
   useEffect(() => {
     if (!accountId) return;
@@ -1268,16 +1222,11 @@ export function AccountDashboardView({
       setSessionUser(user);
       if (user?.fullName) setFormFullName(user.fullName);
     };
-    const handleNotifChange = () => {
-      void fetchNotifications(true);
-    };
     window.addEventListener("auth-changed", handleAuthChange);
-    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, handleNotifChange);
     return () => {
       window.removeEventListener("auth-changed", handleAuthChange);
-      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, handleNotifChange);
     };
-  }, [fetchNotifications]);
+  }, []);
 
   const hasPassword = sessionUser?.hasPassword !== false;
 
@@ -1537,44 +1486,6 @@ export function AccountDashboardView({
       (o) => mapOrderStatusCategory(o.status, o.paymentStatus) === activeOrderTab
     );
   }, [orders, activeOrderTab]);
-
-  const expiryNotificationItem = useMemo(() => {
-    void expiryNotifRev;
-    if (!loyaltyWallet || !loyaltyWallet.expiringSoonPoints || loyaltyWallet.expiringSoonPoints <= 0) {
-      return null;
-    }
-    const status = getExpiryNotificationStatus(loyaltyWallet, loyaltyWallet.userId);
-    if (!status || status.isDismissed) return null;
-    const expiryDateText = loyaltyWallet.nextExpiryAt
-      ? formatDateTime(loyaltyWallet.nextExpiryAt, locale)
-      : tx("trong 30 ngày tới", "within 30 days");
-    return {
-      id: `loyalty-expiry:${status.key}`,
-      title: tx("Nhắc nhở: Điểm tích lũy sắp hết hạn", "Reminder: Loyalty points expiring soon"),
-      message: tx(
-        `Bạn có ${loyaltyWallet.expiringSoonPoints} điểm sắp hết hạn vào ${expiryDateText}. Dùng điểm khi thanh toán hoặc đổi voucher ngay.`,
-        `You have ${loyaltyWallet.expiringSoonPoints} points expiring on ${expiryDateText}. Use them at checkout or redeem a voucher.`,
-      ),
-      category: "PROMO" as const,
-      createdAt: loyaltyWallet.nextExpiryAt ?? new Date().toISOString(),
-      isRead: status.isRead,
-      href: "/account/loyalty",
-    };
-  }, [loyaltyWallet, locale, tx, expiryNotifRev]);
-
-  const combinedNotifications = useMemo(() => {
-    if (!expiryNotificationItem) return notifications;
-    return [expiryNotificationItem, ...notifications];
-  }, [expiryNotificationItem, notifications]);
-
-  const effectiveUnreadNotifs =
-    realUnreadNotifs + (expiryNotificationItem && !expiryNotificationItem.isRead ? 1 : 0);
-
-  const filteredNotifications = useMemo(() => {
-    if (notifListTab === "ALL") return combinedNotifications;
-    return combinedNotifications.filter((n) => n.category === notifListTab);
-  }, [combinedNotifications, notifListTab]);
-
 
   return (
     <div className="account-dashboard-wrap">
@@ -3012,58 +2923,7 @@ export function AccountDashboardView({
               wallet={loyaltyWallet}
             />
           ) : (
-            <AccountNotificationsTab
-              activeTab={notifListTab}
-              hasUnread={combinedNotifications.some((n) => !n.isRead)}
-              isLoading={isLoadingNotifications}
-              locale={locale}
-              notifications={filteredNotifications}
-              onDeleteNotification={(item) => {
-                if (item.id.startsWith("loyalty-expiry:")) {
-                  const key = item.id.replace("loyalty-expiry:", "");
-                  dismissExpiryNotification(key, loyaltyWallet?.userId);
-                  setExpiryNotifRev((r) => r + 1);
-                  return;
-                }
-                setNotifications((prev) => prev.filter((n) => n.id !== item.id));
-                if (!item.isRead) {
-                  setRealUnreadNotifs((c) => Math.max(0, c - 1));
-                }
-                void deleteNotificationApi(item.id);
-              }}
-              onMarkAllRead={() => {
-                setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-                setRealUnreadNotifs(0);
-                if (expiryNotificationItem) {
-                  const key = expiryNotificationItem.id.replace("loyalty-expiry:", "");
-                  markExpiryNotificationRead(key, loyaltyWallet?.userId);
-                  setExpiryNotifRev((r) => r + 1);
-                }
-                void markAllNotificationsAsRead();
-                showToast(tx("Đã đánh dấu tất cả đã đọc", "Marked all as read"));
-              }}
-              onOpenNotification={(item) => {
-                if (item.id.startsWith("loyalty-expiry:")) {
-                  const key = item.id.replace("loyalty-expiry:", "");
-                  markExpiryNotificationRead(key, loyaltyWallet?.userId);
-                  setExpiryNotifRev((r) => r + 1);
-                  handleSelectSidebarTab("loyalty");
-                  return;
-                }
-                if (!item.isRead) {
-                  setNotifications((prev) =>
-                    prev.map((n) =>
-                      n.id === item.id ? { ...n, isRead: true } : n,
-                    ),
-                  );
-                  setRealUnreadNotifs((c) => Math.max(0, c - 1));
-                  void markNotificationAsRead(item.id);
-                }
-                if (item.href) router.push(item.href);
-              }}
-              onSelectTab={setNotifListTab}
-              tx={tx}
-            />
+            <AccountNotificationsTab key={accountId} />
           )}
         </main>
       </div>
@@ -3517,13 +3377,28 @@ export function AccountDashboardView({
                   <input
                     autoFocus
                     className="profile-text-input"
-                    onChange={(e) => setNewEmailInput(e.target.value)}
+                    disabled={isSendingEmailOtp}
+                    onChange={(e) => {
+                      setNewEmailInput(e.target.value);
+                      setEmailError(null);
+                    }}
                     placeholder={tx("Nhập email mới", "Enter new email")}
                     required
                     style={{ maxWidth: "100%" }}
                     type="email"
                     value={newEmailInput}
                   />
+                  {emailError && (
+                    <span role="alert" style={{ fontSize: 12, color: "var(--error)" }}>{emailError}</span>
+                  )}
+                  {!hasPassword && (
+                    <p style={{ fontSize: 13, margin: 0 }}>
+                      {tx(
+                        "Sau khi đổi email, tài khoản Google hoặc Facebook cũ sẽ không còn đăng nhập được. Hãy đặt mật khẩu hoặc dùng “Quên mật khẩu” với email mới.",
+                        "Your old Google or Facebook login will be disconnected. Set a password or use “Forgot password” with your new email.",
+                      )}
+                    </p>
+                  )}
                   <p style={{ fontSize: 12, color: "#71717a", margin: 0 }}>
                     {tx(
                       "Hệ thống sẽ gửi mã OTP xác nhận tới địa chỉ email mới này.",

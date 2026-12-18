@@ -87,6 +87,7 @@ export function useRecommendationImpressions(
 
     const observer = new IntersectionObserver(
       (entries) => {
+        if (observerRef.current !== observer || document.visibilityState !== "visible") return;
         const ctx = traceContextRef.current;
         if (
           !ctx.canTrace ||
@@ -102,7 +103,7 @@ export function useRecommendationImpressions(
 
         const pendingEvents: TrackBehaviorEventInput[] = [];
         for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.5) continue;
           const el = entry.target as HTMLElement;
           const matchedEntry = Array.from(targetsRef.current.entries()).find(
             ([, item]) => item.el === el,
@@ -130,16 +131,19 @@ export function useRecommendationImpressions(
     );
 
     observerRef.current = observer;
-    for (const [key, target] of targetsRef.current.entries()) {
-      if (
-        key.startsWith(`${normalizedRequestId}:`) &&
-        !sentKeysRef.current.has(key)
-      ) {
-        observer.observe(target.el);
+    const observeVisibleTab = () => {
+      observer.disconnect();
+      if (document.visibilityState !== "visible") return;
+      for (const [key, target] of targetsRef.current.entries()) {
+        if (key.startsWith(normalizedRequestId + ":") && !sentKeysRef.current.has(key)) {
+          observer.observe(target.el);
+        }
       }
-    }
-
+    };
+    observeVisibleTab();
+    document.addEventListener("visibilitychange", observeVisibleTab);
     return () => {
+      document.removeEventListener("visibilitychange", observeVisibleTab);
       observer.disconnect();
       if (observerRef.current === observer) {
         observerRef.current = null;

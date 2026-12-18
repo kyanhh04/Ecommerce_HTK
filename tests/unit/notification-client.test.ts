@@ -20,10 +20,7 @@ import {
   type AppNotification,
 } from "../../src/features/notification/notification-client";
 
-function makeNotif(
-  messageKey: string,
-  shopOrderId?: string,
-): AppNotification {
+function makeNotif(messageKey: string, shopOrderId?: string): AppNotification {
   return {
     notificationId: "n-1",
     checkoutId: "chk-1",
@@ -38,10 +35,25 @@ function makeNotif(
 }
 
 describe("getNotificationMeta (order, payment, voucher, loyalty sync)", () => {
+  it("uses the internal action and never follows an external campaign URL", () => {
+    const item = makeNotif("notifications.campaign");
+    item.params = {
+      title: "Ưu đãi",
+      body: "Nội dung",
+      href: "/account/vouchers",
+    };
+    expect(getNotificationMeta(item, "vi").href).toBe("/account/vouchers");
+    item.params.href = "//external.invalid";
+    expect(getNotificationMeta(item, "vi").href).toBe("/account/notifications");
+  });
+
   it("maps order and payment notification keys to order detail routes", () => {
     const orderId = "11111111-2222-3333-4444-555555555555";
     expect(
-      getNotificationMeta(makeNotif("notifications.order.delivered", orderId), "vi"),
+      getNotificationMeta(
+        makeNotif("notifications.order.delivered", orderId),
+        "vi",
+      ),
     ).toMatchObject({
       title: "Giao hàng thành công",
       category: "ORDERS",
@@ -61,9 +73,18 @@ describe("getNotificationMeta (order, payment, voucher, loyalty sync)", () => {
     const keys = [
       ["notifications.loyalty.loyalty_expiring", "Điểm tích lũy sắp hết hạn"],
       ["notifications.loyalty.loyalty_unlocked", "Điểm tích lũy đã khả dụng"],
-      ["notifications.loyalty.loyalty_tier_up", "Chúc mừng thăng hạng thành viên"],
-      ["notifications.loyalty.loyalty_redeemed", "Đổi điểm lấy voucher thành công"],
-      ["notifications.loyalty.loyalty_admin_adjust", "Cập nhật số dư điểm tích lũy"],
+      [
+        "notifications.loyalty.loyalty_tier_up",
+        "Chúc mừng thăng hạng thành viên",
+      ],
+      [
+        "notifications.loyalty.loyalty_redeemed",
+        "Đổi điểm lấy voucher thành công",
+      ],
+      [
+        "notifications.loyalty.loyalty_admin_adjust",
+        "Cập nhật số dư điểm tích lũy",
+      ],
     ] as const;
 
     for (const [key, expectedTitle] of keys) {
@@ -73,4 +94,3 @@ describe("getNotificationMeta (order, payment, voucher, loyalty sync)", () => {
     }
   });
 });
-

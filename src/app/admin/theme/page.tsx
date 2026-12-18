@@ -32,6 +32,8 @@ import {
 import type { ThemeColors } from "@/features/user/types";
 import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import { useI18n } from "@/lib/i18n/client";
+import { ThemePreview } from "./theme-preview";
+import styles from "./theme.module.css";
 import { toast } from "@/lib/toast";
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -63,13 +65,11 @@ export default function AdminThemePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+  const [selected, setSelected] = useState<keyof ThemeColors>("brandPrimary");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const contrastViolations = useMemo(
-    () => getThemeContrastViolations(colors),
-    [colors],
-  );
+  const contrastViolations = useMemo(() => getThemeContrastViolations(colors), [colors]);
 
   const loadThemeData = React.useCallback(async () => {
     try {
@@ -102,11 +102,7 @@ export default function AdminThemePage() {
     };
   }, [loadThemeData]);
 
-  const handleColorChange = (
-    key: keyof ThemeColors,
-    value: string,
-    autoDerive = false,
-  ) => {
+  const handleColorChange = (key: keyof ThemeColors, value: string, autoDerive = false) => {
     setColors((prev) => {
       const next: ThemeColors = { ...prev, [key]: value };
       if (autoDerive && HEX_RE.test(value)) {
@@ -180,9 +176,7 @@ export default function AdminThemePage() {
       setColors({ ...DEFAULT_THEME_COLORS, ...resetRes.colors });
       applyThemeToDom(resetRes.colors);
       setShowResetModal(false);
-      toast.success(
-        tx("Đã khôi phục bảng màu gốc mặc định.", "Theme reset to default palette."),
-      );
+      toast.success(tx("Đã khôi phục bảng màu gốc mặc định.", "Theme reset to default palette."));
       void loadThemeData();
     } catch (err) {
       toast.error(
@@ -195,163 +189,209 @@ export default function AdminThemePage() {
     }
   };
 
-  const primaryTokens: Array<{
-    key: keyof ThemeColors;
-    label: string;
-    where: string;
-    note?: string;
-  }> = [
+  const primaryTokens = [
     {
       key: "brandPrimary",
-      label: tx("Màu chủ đạo của sàn", "Primary Brand Color"),
+      label: tx("Thanh đầu trang & nút Đăng nhập", "Header & sign-in button"),
       where: tx(
-        "Thanh trên cùng (Header), nút Tìm kiếm, nút Trợ lý AI, nút Lưu / Đăng nhập.",
-        "Top header bar, Search button, AI Assistant, Save & Login buttons.",
+        "Nền thanh tìm kiếm toàn sàn và nút Đăng nhập trên trang tài khoản.",
+        "Storefront header and sign-in button background.",
       ),
       note: tx(
-        "Tự động tạo màu khi di chuột và màu nền banner nhạt theo tông này.",
-        "Automatically derives hover state and soft banner tint.",
+        "Đổi màu này cũng cập nhật nút Tìm kiếm và nền nhãn.",
+        "Also updates the search button and badge background.",
       ),
     },
     {
       key: "purchasePrimary",
-      label: tx("Màu nút Mua hàng & Giá bán", "Buy Button & Price Color"),
+      label: tx("Giá bán & nút Thêm vào giỏ", "Prices & Add to cart"),
       where: tx(
-        "Nút Mua ngay, nút Thêm vào giỏ, số đếm Giỏ hàng, giá tiền và nhãn Flash Sale.",
-        "Buy Now, Add to Cart, cart count badge, highlighted prices, and Flash Sale badges.",
+        "Giá sản phẩm, nút Thêm vào giỏ và nút Mua ngay trên điện thoại.",
+        "Product prices, Add to cart and mobile Buy now.",
       ),
       note: tx(
-        "Tự động tạo màu đậm hơn khi di chuột vào nút mua.",
-        "Automatically derives a darker hover shade.",
+        "Đổi màu này cũng cập nhật nút Mua ngay trên máy tính.",
+        "Also updates the desktop Buy now button.",
       ),
     },
     {
       key: "background",
-      label: tx("Màu nền trang", "Page Background"),
-      where: tx(
-        "Lớp nền phía sau toàn bộ website (khoảng trống bao quanh các khung sản phẩm).",
-        "Overall page canvas behind all cards and sections.",
-      ),
+      label: tx("Nền trang", "Page background"),
+      where: tx("Khoảng trống bên ngoài các thẻ sản phẩm.", "Space around product cards."),
     },
     {
       key: "surface",
-      label: tx("Màu nền thẻ & khung", "Card & Panel Background"),
+      label: tx("Nền thẻ & ô tìm kiếm", "Card & search backgrounds"),
       where: tx(
-        "Nền của thẻ sản phẩm, khung danh mục, ô tìm kiếm, bảng và hộp thoại.",
-        "Background of product cards, category tiles, tables, inputs, and modals.",
+        "Bên trong thẻ sản phẩm và ô tìm kiếm ở đầu trang.",
+        "Inside product cards and the header search field.",
       ),
     },
     {
       key: "textPrimary",
-      label: tx("Màu chữ chính", "Main Text Color"),
+      label: tx("Tên sản phẩm & tiêu đề", "Product names & headings"),
       where: tx(
-        "Tiêu đề mục, tên sản phẩm, tên danh mục và nội dung chính.",
-        "Headings, product names, category titles, and main content.",
+        "Tên sản phẩm trên thẻ gợi ý và tiêu đề mục trên trang chủ.",
+        "Recommended product names and homepage section titles.",
       ),
-      note: tx(
-        "Tự động tạo màu chữ phụ/mô tả nhạt hơn theo tông này.",
-        "Automatically derives muted secondary text color.",
-      ),
+      note: tx("Đổi màu này cũng cập nhật màu chữ phụ.", "Also updates secondary text."),
     },
-  ];
+  ] as const;
 
-  const advancedTokens: Array<{
-    key: keyof ThemeColors;
-    label: string;
-    where: string;
-  }> = [
-    {
-      key: "brandSubtle",
-      label: tx("Nền Banner & nhãn nhạt", "Banner & Soft Badge Tint"),
-      where: tx(
-        "Nền khung Banner trang chủ và nền nhãn/tab đang chọn.",
-        "Homepage banner background and active pill/badge tint.",
-      ),
-    },
+  const advancedTokens = [
     {
       key: "brandPrimaryHover",
-      label: tx("Màu chủ đạo khi di chuột", "Primary Hover"),
+      label: tx("Nút Tìm kiếm & nền khi rê chuột", "Search button & sign-in hover"),
       where: tx(
-        "Màu khi rê chuột lên nút Tìm kiếm, nút Lưu, nút Trợ lý AI.",
-        "Hover state on Search, Save, and AI Assistant buttons.",
+        "Nút Tìm kiếm ở đầu trang và nút Đăng nhập khi rê chuột.",
+        "Header search button and sign-in button on hover.",
       ),
     },
     {
       key: "purchasePrimaryHover",
-      label: tx("Màu nút Mua khi di chuột", "Buy Button Hover"),
+      label: tx("Nút Mua ngay trên máy tính", "Desktop Buy now"),
       where: tx(
-        "Màu khi rê chuột lên nút Mua ngay và Thêm vào giỏ.",
-        "Hover state on Buy Now and Add to Cart buttons.",
+        "Trang sản phẩm trên máy tính: Mua ngay và Thêm vào giỏ khi rê chuột.",
+        "Desktop product page: Buy now and the hover state of Add to cart.",
       ),
     },
     {
       key: "textOnAction",
-      label: tx("Chữ trên nền màu đậm", "Text on Colored Buttons"),
+      label: tx("Chữ và biểu tượng trên nút", "Button text & icons"),
       where: tx(
-        "Màu chữ nằm trên thanh Header, nút Mua ngay và nút Đăng nhập.",
-        "Text color inside Header, Buy Now, and Login buttons.",
+        "Biểu tượng Tìm kiếm và chữ trên nút Đăng nhập.",
+        "Search icon and sign-in button text.",
+      ),
+    },
+    {
+      key: "brandSubtle",
+      label: tx("Nền nhãn sản phẩm", "Product badge background"),
+      where: tx(
+        "Trang chủ: nền nhãn Đặc sản và bộ lọc đang chọn.",
+        "Homepage: specialty badges and selected filters.",
       ),
     },
     {
       key: "textSecondary",
-      label: tx("Màu chữ phụ & mô tả", "Secondary Text"),
+      label: tx("Chữ phụ", "Secondary text"),
       where: tx(
-        "Mô tả ngắn, chú thích, số đã bán và chữ gợi ý trong ô nhập.",
-        "Subtitles, sold counts, captions, and placeholders.",
+        "Số lượt bán và thông tin phụ trên thẻ sản phẩm.",
+        "Sold count and supporting text on product cards.",
       ),
     },
     {
       key: "border",
-      label: tx("Màu đường viền", "Border & Divider"),
+      label: tx("Đường viền", "Borders"),
       where: tx(
-        "Viền thẻ sản phẩm, viền ô nhập liệu và đường kẻ phân cách.",
-        "Card outlines, input borders, and dividers.",
+        "Trang chủ: viền thẻ sản phẩm và nhãn Đặc sản.",
+        "Homepage product card and specialty badge outlines.",
       ),
     },
     {
       key: "success",
-      label: tx("Màu thành công", "Success Color"),
+      label: tx("Thông báo thành công", "Success messages"),
       where: tx(
-        "Thông báo lưu thành công và nhãn Hoàn tất / Đã duyệt.",
-        "Success toasts and Completed / Approved badges.",
+        "Trang tài khoản: xác nhận thành công và điều kiện mật khẩu đã đạt.",
+        "Account pages: confirmations and met password requirements.",
       ),
     },
     {
       key: "error",
-      label: tx("Màu lỗi & cảnh báo", "Error & Warning Color"),
+      label: tx("Thông báo lỗi", "Error messages"),
       where: tx(
-        "Thông báo lỗi, nhãn Đã khóa / Hủy đơn và nút Xóa.",
-        "Error alerts, Banned / Cancelled badges, and delete buttons.",
+        "Trang tài khoản: lỗi đăng nhập hoặc đăng ký.",
+        "Account pages: sign-in or registration errors.",
       ),
     },
-  ];
+  ] as const;
 
-  const tokenLabelMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const item of [...primaryTokens, ...advancedTokens]) {
-      map[item.key] = item.label;
-    }
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale]);
+  const tokens = [...primaryTokens, ...advancedTokens];
+  const active = tokens.find((token) => token.key === selected) ?? primaryTokens[0];
+  const tokenLabelMap = Object.fromEntries(tokens.map(({ key, label }) => [key, label]));
+  const selectFromPreview = (key: keyof ThemeColors) => {
+    setSelected(key);
+    if (advancedTokens.some((token) => token.key === key)) setShowAdvanced(true);
+    requestAnimationFrame(() => {
+      const field = document.getElementById(`hex-${key}`);
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "nearest" });
+    });
+  };
+
+  const renderToken = ({ key, label, where }: (typeof tokens)[number]) => {
+    const valid = HEX_RE.test(colors[key]);
+    const disabled = !theme || loading || saving;
+    return (
+      <div
+        key={key}
+        className={styles.row}
+        data-selected={selected === key}
+        onFocus={() => setSelected(key)}
+      >
+        <button
+          type="button"
+          className={styles.description}
+          aria-pressed={selected === key}
+          onClick={() => {
+            setSelected(key);
+            document.getElementById("theme-preview")?.scrollIntoView({ block: "nearest" });
+          }}
+        >
+          <strong>{label}</strong>
+          <span>{where}</span>
+        </button>
+        <div className={styles.fields}>
+          <label>
+            <span className={styles.srOnly}>
+              {tx("Chọn màu", "Pick color")}: {label}
+            </span>
+            <input
+              type="color"
+              disabled={disabled}
+              value={valid ? colors[key] : DEFAULT_THEME_COLORS[key]}
+              onChange={(e) => handleColorChange(key, e.target.value, true)}
+            />
+          </label>
+          <label>
+            <span className={styles.srOnly}>
+              {tx("Mã màu", "Hex code")}: {label}
+            </span>
+            <input
+              type="text"
+              id={`hex-${key}`}
+              disabled={disabled}
+              value={colors[key]}
+              spellCheck={false}
+              aria-invalid={!valid}
+              aria-describedby={!valid ? `error-${key}` : undefined}
+              onChange={(e) => handleColorChange(key, e.target.value, true)}
+            />
+          </label>
+        </div>
+        {!valid && (
+          <span className={styles.invalid} id={`error-${key}`}>
+            {tx("Nhập mã dạng #RRGGBB.", "Use #RRGGBB format.")}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   const dateLocale = locale === "en" ? "en-US" : "vi-VN";
 
   return (
     <div>
-      <div className="admin-header">
+      <div className={styles.heading}>
         <div>
-          <h1 className="admin-title">
-            {tx("Cấu hình Tone Màu Toàn Sàn (UI Theme)", "Platform Theme Configuration")}
-          </h1>
+          <h1 className="admin-title">{tx("Màu sắc giao diện", "Platform colors")}</h1>
           <p className="admin-subtitle">
             {tx(
-              "Tùy chỉnh màu sắc giao diện toàn sàn.",
-              "Customize storefront and platform UI theme colors.",
+              "Chọn tên màu để xem vị trí. Màu mới chỉ hiển thị trên sàn sau khi áp dụng.",
+              "Select a color name to locate it. Changes stay in the preview until applied.",
             )}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div className={styles.actions}>
           <button
             type="button"
             onClick={handleReset}
@@ -363,7 +403,13 @@ export default function AdminThemePage() {
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || loading || !theme || contrastViolations.length > 0}
+            disabled={
+              saving ||
+              loading ||
+              !theme ||
+              tokens.some(({ key }) => !HEX_RE.test(colors[key])) ||
+              contrastViolations.length > 0
+            }
             className="admin-btn admin-btn-primary"
           >
             {saving
@@ -391,196 +437,77 @@ export default function AdminThemePage() {
       )}
 
       {/* Color Palette Editor */}
-      <div className="admin-card" style={{ marginBottom: 28 }}>
-        <div className="admin-card-header">
-          <h2 className="admin-card-title">
-            {theme
-              ? tx(
-                  `Bảng màu chính (Phiên bản v${theme.version})`,
-                  `Main Color Palette (Version v${theme.version})`,
-                )
-              : tx("Chưa có cấu hình giao diện", "No theme configuration")}
-          </h2>
-        </div>
-
-        <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-          {primaryTokens.map((token) => (
-            <div
-              key={token.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 20,
-                paddingBottom: 14,
-                borderBottom: "1px solid var(--border)",
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "14.5px", marginBottom: 3 }}>
-                  {token.label}
-                </div>
-                <div style={{ fontSize: "13.5px", color: "var(--muted)", lineHeight: 1.5 }}>
-                  {token.where}
-                </div>
-                {token.note && (
-                  <div style={{ fontSize: "12.5px", color: "#64748b", marginTop: 2 }}>
-                    {token.note}
-                  </div>
-                )}
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-                <input
-                  type="color"
-                  disabled={!theme || loading || saving}
-                  value={
-                    HEX_RE.test(colors[token.key])
-                      ? colors[token.key]
-                      : DEFAULT_THEME_COLORS[token.key]
-                  }
-                  onChange={(e) => handleColorChange(token.key, e.target.value, true)}
-                  style={{
-                    width: 38,
-                    height: 38,
-                    border: "1px solid var(--border)",
-                    borderRadius: 6,
-                    cursor: "pointer",
-                    padding: 0,
-                  }}
-                />
-                <input
-                  type="text"
-                  disabled={!theme || loading || saving}
-                  value={colors[token.key]}
-                  onChange={(e) => handleColorChange(token.key, e.target.value, true)}
-                  className="admin-input"
-                  style={{ width: 96, fontSize: "14px", fontFamily: "monospace" }}
-                />
-              </div>
-            </div>
-          ))}
-
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
-              style={{
-                background: "transparent",
-                border: "none",
-                padding: "4px 0",
-                color: "var(--brand, #0f766e)",
-                fontSize: "13.5px",
-                fontWeight: 600,
-                cursor: "pointer",
-              }}
-            >
-              {showAdvanced
-                ? tx("▾ Ẩn tùy chỉnh nâng cao (8 màu chi tiết)", "▾ Hide advanced colors (8)")
-                : tx("▸ Tùy chỉnh nâng cao (8 màu chi tiết)", "▸ Advanced colors (8)")}
-            </button>
-
-            {showAdvanced && (
-              <div
-                style={{
-                  marginTop: 14,
-                  paddingTop: 14,
-                  borderTop: "1px dashed var(--border)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 12,
-                }}
-              >
-                {advancedTokens.map((token) => (
-                  <div
-                    key={token.key}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 20,
-                      paddingBottom: 10,
-                      borderBottom: "1px solid var(--border)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: "14px", marginBottom: 2 }}>
-                        {token.label}
-                      </div>
-                      <div style={{ fontSize: "13px", color: "var(--muted)", lineHeight: 1.45 }}>
-                        {token.where}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-                      <input
-                        type="color"
-                        disabled={!theme || loading || saving}
-                        value={
-                          HEX_RE.test(colors[token.key])
-                            ? colors[token.key]
-                            : DEFAULT_THEME_COLORS[token.key]
-                        }
-                        onChange={(e) => handleColorChange(token.key, e.target.value, false)}
-                        style={{
-                          width: 34,
-                          height: 34,
-                          border: "1px solid var(--border)",
-                          borderRadius: 6,
-                          cursor: "pointer",
-                          padding: 0,
-                        }}
-                      />
-                      <input
-                        type="text"
-                        disabled={!theme || loading || saving}
-                        value={colors[token.key]}
-                        onChange={(e) => handleColorChange(token.key, e.target.value, false)}
-                        className="admin-input"
-                        style={{ width: 96, fontSize: "13.5px", fontFamily: "monospace" }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+      <div className={styles.workspace}>
+        <div className="admin-card">
+          <div className="admin-card-header">
+            <h2 className="admin-card-title">{tx("Bảng màu chính", "Main colors")}</h2>
+            {theme && (
+              <span className={styles.version}>
+                {tx("Phiên bản", "Version")} v{theme.version}
+              </span>
             )}
           </div>
-        </div>
-
-        {contrastViolations.length > 0 && (
-          <div
-            style={{
-              padding: "12px 20px",
-              borderTop: "1px solid var(--border)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              color: "#b91c1c",
-              background: "#fef2f2",
+          {primaryTokens.map(renderToken)}
+          <button
+            type="button"
+            className={styles.toggle}
+            aria-expanded={showAdvanced}
+            onClick={() => {
+              if (showAdvanced && advancedTokens.some(({ key }) => key === selected))
+                setSelected("brandPrimary");
+              setShowAdvanced(!showAdvanced);
             }}
           >
-            <strong style={{ display: "block", marginBottom: 4 }}>
-              {tx(
-                `Có ${contrastViolations.length} cặp màu chữ/nền hơi khó đọc (tương phản dưới 4,5:1). Vui lòng chọn màu đậm hơn hoặc sáng hơn:`,
-                `${contrastViolations.length} text/background pair(s) have low contrast (below 4.5:1). Please adjust:`,
-              )}
-            </strong>
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
-              {contrastViolations.slice(0, 4).map((v) => (
-                <li key={`${v.foreground}-${v.background}`}>
-                  <strong>{tokenLabelMap[v.foreground] ?? v.foreground}</strong>{" "}
-                  {tx("trên nền", "on")}{" "}
-                  <strong>{tokenLabelMap[v.background] ?? v.background}</strong> ({v.ratio}:1)
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+            {showAdvanced
+              ? tx("Ẩn màu nâng cao", "Hide advanced colors")
+              : tx("Màu nâng cao", "Advanced colors")}{" "}
+            ({advancedTokens.length})
+          </button>
+          {showAdvanced && advancedTokens.map(renderToken)}
+
+          {contrastViolations.length > 0 && (
+            <div
+              style={{
+                padding: "12px 20px",
+                borderTop: "1px solid var(--border)",
+                fontSize: 13,
+                lineHeight: 1.5,
+                color: "var(--error)",
+                background: "var(--surface)",
+              }}
+            >
+              <strong style={{ display: "block", marginBottom: 4 }}>
+                {tx(
+                  `Có ${contrastViolations.length} cặp màu chữ/nền hơi khó đọc (tương phản dưới 4,5:1). Vui lòng chọn màu đậm hơn hoặc sáng hơn:`,
+                  `${contrastViolations.length} text/background pair(s) have low contrast (below 4.5:1). Please adjust:`,
+                )}
+              </strong>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {contrastViolations.slice(0, 4).map((v) => (
+                  <li key={`${v.foreground}-${v.background}`}>
+                    <strong>{tokenLabelMap[v.foreground] ?? v.foreground}</strong>{" "}
+                    {tx("trên nền", "on")}{" "}
+                    <strong>{tokenLabelMap[v.background] ?? v.background}</strong> ({v.ratio}:1)
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <ThemePreview
+          colors={colors}
+          selected={selected}
+          labels={tokenLabelMap}
+          note={"note" in active ? active.note : active.where}
+          onSelect={selectFromPreview}
+        />
       </div>
 
       {/* Revision History Snapshot Table */}
       <div className="admin-card">
         <div className="admin-card-header">
-          <h2 className="admin-card-title">
-            {tx("Lịch sử các phiên bản sửa đổi (Revision History)", "Revision History")}
-          </h2>
+          <h2 className="admin-card-title">{tx("Lịch sử thay đổi", "Revision History")}</h2>
         </div>
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -596,7 +523,10 @@ export default function AdminThemePage() {
             <tbody>
               {history.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                  <td
+                    colSpan={5}
+                    style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}
+                  >
                     {tx("Chưa có lịch sử sửa đổi nào.", "No revision history yet.")}
                   </td>
                 </tr>

@@ -1,6 +1,7 @@
 import { authFetch, GatewayError, gatewayRequest } from "@/lib/api/client";
 import { useMockData } from "@/lib/api/data-source";
 import { mockBanners, mockCategories, mockProductPage, mockProducts } from "./mock";
+import { SHOP_DIRECTORY } from "./types";
 import type {
   Banner,
   CatalogProductQueryParams,
@@ -335,27 +336,37 @@ export async function getPublicSkuStocks(
 
 export async function searchCatalogProducts(
   params?: CatalogProductQueryParams,
+  signal?: AbortSignal,
 ): Promise<ProductPage> {
   if (useMockData) return mockProductPage;
   const query = buildCatalogProductsQuery({
     ...params,
     pageSize: params?.pageSize ?? 100,
   });
-  return gatewayRequest<ProductPage>(`/v1/products?${query}`);
+  return gatewayRequest<ProductPage>(`/v1/products?${query}`, { signal });
+}
+
+export async function requestPublicShops(
+  revalidateSeconds?: number,
+): Promise<PublicShopInfo[]> {
+  if (useMockData) {
+    const ids = new Set(mockProducts.map((item) => item.shopId));
+    return [...ids].flatMap((id) => {
+      const shop = SHOP_DIRECTORY[id];
+      return shop ? [{ id, name: shop.name, slug: shop.slug }] : [];
+    });
+  }
+  const shops = await gatewayRequest<PublicShopInfo[]>("/v1/shops/public", {
+    revalidateSeconds,
+  });
+  return Array.isArray(shops) ? shops : [];
 }
 
 export async function getPublicShops(
   revalidateSeconds?: number,
 ): Promise<PublicShopInfo[]> {
   if (useMockData) return [];
-  try {
-    const shops = await gatewayRequest<PublicShopInfo[]>("/v1/shops/public", {
-      revalidateSeconds,
-    });
-    return Array.isArray(shops) ? shops : [];
-  } catch {
-    return [];
-  }
+  return requestPublicShops(revalidateSeconds).catch(() => []);
 }
 
 export async function getSearchSuggestions(
@@ -366,11 +377,19 @@ export async function getSearchSuggestions(
 ): Promise<SearchSuggestionsResult> {
   const trimmed = q.trim();
   if (useMockData) {
+    const normalize = (text: string) =>
+      text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u0111/g, "d");
+    const terms = normalize(trimmed).split(/\s+/).filter(Boolean);
+    const matching = mockProducts.filter((p) => {
+      const category = mockCategories.find((c) => c.categoryId === p.categoryId);
+      const text = normalize([p.name, category?.name].join(" "));
+      return terms.every((term) => text.includes(term));
+    });
     return {
       query: trimmed,
       keywords: mockCategories.slice(0, 4).map((c) => c.name),
       categories: mockCategories.slice(0, 4),
-      products: mockProducts.slice(0, limit).map((p) => ({
+      products: matching.slice(0, limit).map((p) => ({
         productId: p.productId,
         shopId: p.shopId,
         categoryId: p.categoryId,

@@ -35,13 +35,13 @@ class MockIntersectionObserver {
     this.observed.clear();
   };
 
-  trigger(elements: Element[], isIntersecting = true) {
+  trigger(elements: Element[], isIntersecting = true, ratio = 1) {
     const entries = elements.map(
       (target) =>
         ({
           target,
           isIntersecting,
-          intersectionRatio: isIntersecting ? 1 : 0,
+          intersectionRatio: isIntersecting ? ratio : 0,
         }) as IntersectionObserverEntry,
     );
     this.callback(entries, this as unknown as IntersectionObserver);
@@ -152,6 +152,19 @@ describe("useRecommendationImpressions", () => {
       }
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores partial visibility and stale callbacks after unmount", () => {
+    const send = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", send);
+    const view = render(<RecommendationGrid requestId={REQ_ID} tick={1} traceable />);
+    const observer = MockIntersectionObserver.instances[0];
+    const target = view.getByTestId("card-0");
+    observer.trigger([target], true, 0.1);
+    expect(observer.observed.has(target)).toBe(true);
+    view.unmount();
+    observer.trigger([target]);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("does not observe or send impressions when traceable is false", async () => {

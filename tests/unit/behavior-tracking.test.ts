@@ -5,7 +5,10 @@ import {
   clearSuggestionHistory,
   getHeaderSuggestions,
   rankSuggestions,
-  trackProductBehaviorEvent,
+  requestRecommendations,
+  rememberSuggestionView,
+  getSuggestionView,
+  subscribeSuggestionView,
   isRecommendationTraceActive,
   sendBehaviorEventsWithRetry,
   setPersonalizationEnabled,
@@ -252,6 +255,88 @@ describe("header recommendations", () => {
     minPriceVnd: 100,
   });
   const userId = "55555555-5555-5555-5555-555555555555";
+  it("refreshes guest suggestions by view without tracking or persisting the view", async () => {
+    const phone = product(PRODUCT_ID, "phones");
+    const caseItem = product("50000000-0000-4000-8000-000000000021", "cases");
+    const shoe = product("50000000-0000-4000-8000-000000000022", "shoes");
+    const similar = product("50000000-0000-4000-8000-000000000023", "phones");
+    const rows = [shoe, phone, caseItem, similar];
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("skus/stock")) {
+        return Response.json({
+          items: rows.map((p) => ({
+            skuId: p.productId,
+            inStock: true,
+            available: 1,
+          })),
+        });
+      }
+      if (String(url).includes("products/suggestions")) {
+        return Response.json({
+          products: rows.map((p) => ({
+            ...p,
+            variants: [{ skuId: p.productId, price: 100 }],
+          })),
+        });
+      }
+      return Response.json({ items: [shoe] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const load = async () =>
+      (
+        await getHeaderSuggestions(
+          "",
+          "",
+          undefined,
+          new AbortController().signal,
+        )
+      ).products.map((p) => p.productId);
+    const changed = vi.fn();
+    const unsubscribe = subscribeSuggestionView(changed);
+    try {
+      expect((await load())[0]).toBe(shoe.productId);
+      rememberSuggestionView(
+        phone,
+        [similar],
+        [{ ...caseItem, matchedSkuId: caseItem.productId }],
+      );
+      expect(await load()).toEqual([
+        similar.productId,
+        caseItem.productId,
+        shoe.productId,
+      ]);
+      rememberSuggestionView(similar, [], []);
+      expect((await load())[0]).toBe(phone.productId);
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(localStorage.length).toBe(0);
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          /behavior-events|recommendation-requests/.test(url),
+        ),
+      ).toBe(false);
+      setPersonalizationEnabled(false);
+      rememberSuggestionView(phone, [similar], []);
+      expect(getSuggestionView()).toBeUndefined();
+      expect((await load())[0]).toBe(shoe.productId);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("does not reuse a signed-in product view for a guest", async () => {
+    setCookieBuyerSession();
+    rememberSuggestionView(product(TRACE_ID), [product(PRODUCT_ID)], []);
+    localStorage.clear();
+    const fetchMock = vi.fn(async () => Response.json({ products: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await getHeaderSuggestions("", "", undefined, new AbortController().signal);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.not.stringContaining("ids="),
+      expect.anything(),
+    );
+  });
+
   it("mixes sources, deduplicates and limits featured categories", () => {
     const personal = [
       product("a", "x"),
@@ -288,6 +373,42 @@ describe("header recommendations", () => {
       ).map((p) => p.productId),
     ).toEqual(["0", "2", "1"]);
   });
+  it("keeps server positions and prices the cheapest available SKU", async () => {
+    const soldOut = "50000000-0000-4000-8000-000000000017";
+    const emptySku = "60000000-0000-4000-8000-000000000017";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("recommendation-requests")) {
+        return Response.json({
+          items: [
+            { ...product(soldOut), position: 0 },
+            { ...product(PRODUCT_ID), position: 1 },
+          ],
+          recommendationRequestId: TRACE_ID,
+          traceable: true,
+        });
+      }
+      if (String(url).includes("skus/stock")) {
+        return Response.json({ items: [
+          { skuId: emptySku, inStock: false, available: 0 },
+          { skuId: SKU_ID, inStock: true, available: 3 },
+        ] });
+      }
+      return Response.json({ products: [
+        { ...product(soldOut), variants: [{ skuId: emptySku, price: 10 }] },
+        { ...product(PRODUCT_ID), variants: [
+          { skuId: "unavailable", price: 20 }, { skuId: SKU_ID, price: 30 },
+        ] },
+      ] });
+    }));
+    const response = await requestRecommendations({
+      context: "similar", productId: TRACE_ID, checkStock: true,
+    });
+    expect(response?.items).toMatchObject([
+      { productId: PRODUCT_ID, minPriceVnd: 30, position: 1, defaultSkuId: SKU_ID },
+    ]);
+    expect(response?.recommendationRequestId).toBe(TRACE_ID);
+  });
+
   it("uses stocked catalog results when recommendations fail", async () => {
     setCookieBuyerSession();
     vi.stubGlobal(
@@ -352,18 +473,14 @@ describe("header recommendations", () => {
       });
     });
     vi.stubGlobal("fetch", fetchMock);
-    trackProductBehaviorEvent({
-      type: "product.viewed.v1",
-      productId: PRODUCT_ID,
-      skuId: SKU_ID,
-    });
+    rememberSuggestionView(product(TRACE_ID), [product(PRODUCT_ID)], []);
     const load = () =>
       getHeaderSuggestions("", userId, undefined, new AbortController().signal);
     expect((await load()).products.map((p) => p.minPriceVnd)).toEqual([20]);
     await load();
     expect(
       requests.filter((url) => url.includes("recommendation-requests")),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(requests.filter((url) => url.includes("skus/stock"))).toHaveLength(
       2,
     );

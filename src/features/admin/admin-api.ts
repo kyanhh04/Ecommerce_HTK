@@ -637,12 +637,14 @@ export function adminGetTransactionDetail(
 export function adminGetSettlementReceipts(
   page = 1,
   pageSize = 20,
-): Promise<{ items: AdminSettlementReceipt[]; page: number; pageSize: number }> {
-  return adminRequest<{
-    items: AdminSettlementReceipt[];
-    page: number;
-    pageSize: number;
-  }>(`/v1/admin/settlements/receipts${queryString({ page, pageSize })}`);
+): Promise<{
+  items: AdminSettlementReceipt[];
+  page: number;
+  pageSize: number;
+  bankAccountKey?: string;
+  providerAccountKey?: string;
+}> {
+  return adminRequest(`/v1/admin/settlements/receipts${queryString({ page, pageSize })}`);
 }
 
 export function adminGetSettlementPositions(params: {

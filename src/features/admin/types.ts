@@ -259,17 +259,17 @@ export type { Banner } from "@/features/catalog/types";
 
 export interface AdminBannerInput {
   title: string;
-  description?: string;
-  badge?: string;
-  linkUrl?: string;
-  linkText?: string;
-  verifyText?: string;
+  description?: string | null;
+  badge?: string | null;
+  linkUrl?: string | null;
+  linkText?: string | null;
+  verifyText?: string | null;
   imageUrl: string;
-  imageAlt?: string;
-  floatingTitle?: string;
-  floatingSub?: string;
-  floatingChip?: string;
-  floatingLink?: string;
+  imageAlt?: string | null;
+  floatingTitle?: string | null;
+  floatingSub?: string | null;
+  floatingChip?: string | null;
+  floatingLink?: string | null;
   displayOrder?: number;
   status?: "ACTIVE" | "INACTIVE";
 }

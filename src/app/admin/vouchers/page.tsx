@@ -16,7 +16,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useState, type FormEvent } from "react";
+import React, { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   adminCreateVoucher,
   adminDeleteShopVoucher,
@@ -28,6 +28,7 @@ import {
   adminSuspendShopVoucher,
   adminTransitionVoucher,
 } from "@/features/admin/admin-api";
+import { useDialogA11y } from "@/lib/use-dialog-a11y";
 import { AdminConfirmModal } from "@/components/admin-confirm-modal";
 import type {
   AdminVoucher,
@@ -70,57 +71,119 @@ function defaultDates() {
   return { startsAt: toLocalInput(now), endsAt: toLocalInput(nextMonth) };
 }
 
-function VoucherModerationHistory({ voucherId }: { voucherId: string }) {
+function VoucherModerationHistory({ voucher }: { voucher: AdminVoucher }) {
   const { tx, locale } = useI18n();
   const [open, setOpen] = useState(false);
-  const [entries, setEntries] = useState<Awaited<ReturnType<typeof adminGetShopVoucherModeration>>["moderationHistory"] | null>(null);
+  const [entries, setEntries] = useState<
+    Awaited<ReturnType<typeof adminGetShopVoucherModeration>>["moderationHistory"] | null
+  >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onClose = useCallback(() => setOpen(false), []);
+  useDialogA11y({ open, onClose, dialogRef });
 
   const load = async () => {
     setLoading(true);
     setError("");
     try {
-      const data = await adminGetShopVoucherModeration(voucherId);
+      const data = await adminGetShopVoucherModeration(voucher.id);
       if (!Array.isArray(data.moderationHistory)) throw new Error();
       setEntries(data.moderationHistory);
     } catch {
-      setError(tx("Không tải được lịch sử khóa/mở khóa.", "Could not load the moderation history."));
+      setError(
+        tx("Không tải được lịch sử khóa/mở khóa.", "Could not load the moderation history."),
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div>
-      <button type="button" className="admin-btn admin-btn-secondary" aria-expanded={open}
+    <>
+      <button
+        type="button"
+        className="voucher-history-button"
+        aria-haspopup="dialog"
         onClick={() => {
-          setOpen(!open);
-          if (!open && !loading) void load();
-        }}>
-        {open ? tx("Ẩn lịch sử", "Hide history") : tx("Lịch sử khóa/mở khóa", "Lock history")}
+          setOpen(true);
+          if (!loading) void load();
+        }}
+      >
+        {tx("Lịch sử", "History")}
       </button>
       {open && (
-        <div aria-live="polite">
-          {loading ? tx("Đang tải lịch sử…", "Loading history…") : error ? (
-            <div>{error} <button className="admin-btn admin-btn-secondary" type="button" onClick={() => void load()}>{tx("Thử lại", "Retry")}</button></div>
-          ) : entries?.length ? (
-            <>
-              <p>{tx("Tối đa 20 lần gần nhất, mới nhất ở trên.", "Up to 20 recent changes, newest first.")}</p>
-              <ol>
-                {entries.map((entry) => (
-                  <li key={entry.id}>
-                    <strong>{entry.action === "ADMIN_SUSPENDED" ? tx("Khóa", "Locked") : tx("Mở khóa", "Unlocked")}</strong>
-                    {" · "}<time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString(locale === "en" ? "en-US" : "vi-VN")}</time>
-                    <div style={{ overflowWrap: "anywhere" }}>{entry.reason || tx("Không có lý do được ghi lại.", "No reason was recorded.")}</div>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : tx("Chưa có lần khóa hoặc mở khóa nào.", "No lock or unlock actions yet.")}
+        <div className="admin-modal-backdrop" onClick={onClose}>
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="voucher-history-title"
+            className="admin-modal-card voucher-history"
+            onClick={(event) => event.stopPropagation()}
+            tabIndex={-1}
+          >
+            <header className="admin-modal-head">
+              <h2 id="voucher-history-title">
+                {tx("Lịch sử khóa/mở khóa", "Lock history")} · {voucher.code}
+              </h2>
+              <button className="admin-button secondary" type="button" onClick={onClose}>
+                {tx("Đóng", "Close")}
+              </button>
+            </header>
+            <div aria-live="polite">
+              {loading ? (
+                tx("Đang tải lịch sử…", "Loading history…")
+              ) : error ? (
+                <div>
+                  {error}{" "}
+                  <button
+                    className="admin-btn admin-btn-secondary"
+                    type="button"
+                    onClick={() => void load()}
+                  >
+                    {tx("Thử lại", "Retry")}
+                  </button>
+                </div>
+              ) : entries?.length ? (
+                <>
+                  <p>
+                    {tx(
+                      "Tối đa 20 lần gần nhất, mới nhất ở trên.",
+                      "Up to 20 recent changes, newest first.",
+                    )}
+                  </p>
+                  <ol>
+                    {entries.map((entry) => (
+                      <li key={entry.id}>
+                        <strong>
+                          {entry.action === "ADMIN_SUSPENDED"
+                            ? tx("Khóa", "Locked")
+                            : tx("Mở khóa", "Unlocked")}
+                        </strong>
+                        {" · "}
+                        <time dateTime={entry.createdAt}>
+                          {new Date(entry.createdAt).toLocaleString(
+                            locale === "en" ? "en-US" : "vi-VN",
+                          )}
+                        </time>
+                        <div style={{ overflowWrap: "anywhere" }}>
+                          {entry.reason ||
+                            tx("Không có lý do được ghi lại.", "No reason was recorded.")}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              ) : (
+                tx("Chưa có lần khóa hoặc mở khóa nào.", "No lock or unlock actions yet.")
+              )}
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -208,8 +271,15 @@ export default function AdminVouchersPage() {
   const [startsAt, setStartsAt] = useState(() => defaultDates().startsAt);
   const [endsAt, setEndsAt] = useState(() => defaultDates().endsAt);
 
-  const [suspendReasons, setSuspendReasons] = useState<Record<string, string>>({});
-  const [suspendErrors, setSuspendErrors] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState("");
+  const [suspendTarget, setSuspendTarget] = useState<AdminVoucher | null>(null);
+  const [suspendReason, setSuspendReason] = useState("");
+  const [suspendError, setSuspendError] = useState("");
+  const closeSuspend = useCallback(() => {
+    setSuspendTarget(null);
+    setSuspendReason("");
+    setSuspendError("");
+  }, []);
   const [deleteTarget, setDeleteTarget] = useState<{
     voucher: AdminVoucher;
     kind: VoucherTab;
@@ -324,6 +394,7 @@ export default function AdminVouchersPage() {
       setTitleVi("");
       setShowCreate(false);
       setTab("PLATFORM");
+      setQuery("");
       setGrantTarget(scope === "TARGETED" ? created : null);
       await loadAll();
     } catch (err) {
@@ -373,7 +444,7 @@ export default function AdminVouchersPage() {
   const handleSuspendShopVoucher = async (voucher: AdminVoucher) => {
     if (busyId !== null) return;
     const blocked = !voucher.adminSuspended;
-    const reason = suspendReasons[voucher.id]?.trim();
+    const reason = suspendReason.trim();
     if (!reason) {
       const msg = blocked
         ? tx(
@@ -384,16 +455,11 @@ export default function AdminVouchersPage() {
             "Vui lòng nhập lý do trước khi mở khóa voucher.",
             "Please enter a reason before unlocking this voucher.",
           );
-      setSuspendErrors((prev) => ({ ...prev, [voucher.id]: msg }));
+      setSuspendError(msg);
       toast.error(msg);
       return;
     }
-    setSuspendErrors((prev) => {
-      if (!prev[voucher.id]) return prev;
-      const next = { ...prev };
-      delete next[voucher.id];
-      return next;
-    });
+    setSuspendError("");
     setBusyId(voucher.id);
     try {
       const updated = await adminSuspendShopVoucher(
@@ -402,7 +468,7 @@ export default function AdminVouchersPage() {
         blocked,
         reason,
       );
-      setSuspendReasons((prev) => ({ ...prev, [voucher.id]: "" }));
+      closeSuspend();
       toast.success(
         `${updated.code}: ${
           updated.adminSuspended
@@ -454,11 +520,26 @@ export default function AdminVouchersPage() {
     }
   };
 
-  const rows = tab === "PLATFORM" ? platformVouchers : shopVouchers;
+  const vouchers = tab === "PLATFORM" ? platformVouchers : shopVouchers;
+  const term = query.trim().toLowerCase();
+  const rows = vouchers.filter((v) =>
+    [v.code, v.title?.vi, v.title?.en].some((value) => value?.toLowerCase().includes(term)),
+  );
+  const statusLabels = {
+    ACTIVE: tx("Hoạt động", "Active"),
+    PAUSED: tx("Tạm dừng", "Paused"),
+    DRAFT: tx("Bản nháp", "Draft"),
+    ARCHIVED: tx("Đã lưu trữ", "Archived"),
+  };
+  const scopeLabels = {
+    PUBLIC: tx("Công khai", "Public"),
+    TARGETED: tx("Chỉ định", "Targeted"),
+    CODE_ONLY: tx("Nhập mã", "Code only"),
+  };
   const dateLocale = locale === "en" ? "en-US" : "vi-VN";
 
   return (
-    <main className="admin-users-page">
+    <section className="admin-vouchers">
       <header className="admin-page-header">
         <div>
           <h1>{tx("Voucher & Khuyến mãi", "Vouchers & Promotions")}</h1>
@@ -477,8 +558,8 @@ export default function AdminVouchersPage() {
             type="button"
           >
             {showCreate
-              ? tx("Đóng form", "Close form")
-              : tx("+ Tạo voucher sàn", "+ Create platform voucher")}
+              ? tx("Đóng biểu mẫu", "Close form")
+              : tx("Tạo voucher sàn", "Create platform voucher")}
           </button>
         </div>
       </header>
@@ -486,6 +567,9 @@ export default function AdminVouchersPage() {
       {error && (
         <div className="admin-error-panel" role="alert">
           <p>{error}</p>
+          <button type="button" className="admin-btn admin-btn-secondary" onClick={() => void loadAll()}>
+            {tx("Thử lại", "Retry")}
+          </button>
         </div>
       )}
 
@@ -794,32 +878,69 @@ export default function AdminVouchersPage() {
         <GrantVoucherForm key={grantTarget.id} voucher={grantTarget} onClose={() => setGrantTarget(null)} />
       )}
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-        <button
-          className={`admin-btn ${tab === "PLATFORM" ? "admin-btn-primary" : "admin-btn-secondary"}`}
-          onClick={() => setTab("PLATFORM")}
-          type="button"
-        >
-          {tx("Voucher Sàn", "Platform Vouchers")} ({platformVouchers.length})
-        </button>
-        <button
-          className={`admin-btn ${tab === "SHOP" ? "admin-btn-primary" : "admin-btn-secondary"}`}
-          onClick={() => setTab("SHOP")}
-          type="button"
-        >
-          {tx("Voucher Gian Hàng", "Shop Vouchers")} ({shopVouchers.length})
-        </button>
-      </div>
+      <div className="voucher-list">
+        <div className="voucher-toolbar">
+          <div className="voucher-tabs">
+            {(["PLATFORM", "SHOP"] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={tab === kind}
+                onClick={() => {
+                  if (tab !== kind) setQuery("");
+                  setTab(kind);
+                }}
+              >
+                {kind === "PLATFORM"
+                  ? tx("Voucher sàn", "Platform vouchers")
+                  : tx("Voucher gian hàng", "Shop vouchers")}
+                <span>{kind === "PLATFORM" ? platformVouchers.length : shopVouchers.length}</span>
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            className="admin-input"
+            aria-label={tx("Tìm theo mã hoặc tiêu đề", "Search by code or title")}
+            placeholder={tx("Tìm theo mã hoặc tiêu đề", "Search by code or title")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
 
-      {loading ? (
-        <p>{tx("Đang tải danh sách voucher...", "Loading vouchers...")}</p>
-      ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
+        {loading ? (
+          <div
+            className="voucher-loading"
+            role="status"
+            aria-label={tx("Đang tải voucher", "Loading vouchers")}
+          >
+            <div />
+            <div />
+            <div />
+          </div>
+        ) : error ? null : rows.length === 0 ? (
+          <div className="voucher-empty" role="status">
+            {term ? (
+              <>
+                {tx("Không tìm thấy voucher phù hợp.", "No matching vouchers.")}
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  onClick={() => setQuery("")}
+                >
+                  {tx("Xóa tìm kiếm", "Clear search")}
+                </button>
+              </>
+            ) : (
+              tx("Chưa có voucher nào.", "No vouchers yet.")
+            )}
+          </div>
+        ) : (
+          <table className="admin-table voucher-table">
             <thead>
               <tr>
-                <th>{tx("Mã", "Code")}</th>
-                <th>{tx("Tiêu đề & Ưu đãi", "Title & Benefit")}</th>
+                <th>{tx("Mã voucher", "Voucher code")}</th>
+                <th>{tx("Tiêu đề và ưu đãi", "Title and benefit")}</th>
                 <th>{tx("Đơn tối thiểu", "Min spend")}</th>
                 <th>{tx("Lượt dùng", "Usage")}</th>
                 <th>{tx("Hiệu lực", "Validity")}</th>
@@ -828,61 +949,74 @@ export default function AdminVouchersPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7}>
-                    {tx("Chưa có voucher nào.", "No vouchers yet.")}
+              {rows.map((v) => (
+                <tr key={v.id}>
+                  <td className="voucher-code">
+                    <strong>{v.code}</strong>
+                    <small>
+                      {scopeLabels[v.distributionScope]} · v{v.version}
+                    </small>
                   </td>
-                </tr>
-              ) : (
-                rows.map((v) => (
-                  <tr key={v.id}>
-                    <td>
-                      <strong>{v.code}</strong>
-                      <div style={{ fontSize: 12, color: "#64748b" }}>
-                        {v.distributionScope} · v{v.version}
-                      </div>
-                    </td>
-                    <td>
-                      <div>
-                        {locale === "en"
-                          ? v.title?.en || v.title?.vi || v.code
-                          : v.title?.vi || v.title?.en || v.code}
-                      </div>
-                      <div style={{ fontSize: 12, color: "#0f766e" }}>
-                        {formatBenefit(v, tx)}
-                      </div>
-                    </td>
-                    <td>{formatVnd(v.minSpendVnd)}</td>
-                    <td>
-                      {v.usedTotalCount ?? 0} / {v.totalLimit}
-                    </td>
-                    <td style={{ fontSize: 12 }}>
-                      {new Date(v.startsAt).toLocaleDateString(dateLocale)} →{" "}
+                  <td className="voucher-title">
+                    {locale === "en"
+                      ? v.title?.en || v.title?.vi || v.code
+                      : v.title?.vi || v.title?.en || v.code}
+                    <small>{formatBenefit(v, tx)}</small>
+                  </td>
+                  <td className="voucher-min">
+                    <span className="voucher-label">{tx("Đơn tối thiểu", "Min spend")}</span>
+                    {formatVnd(v.minSpendVnd)}
+                  </td>
+                  <td className="voucher-usage">
+                    <span className="voucher-label">{tx("Lượt dùng", "Usage")}</span>
+                    {(v.usedTotalCount ?? 0).toLocaleString(dateLocale)} /{" "}
+                    {v.totalLimit.toLocaleString(dateLocale)}
+                    {v.totalLimit > 0 && (
+                      <progress
+                        aria-hidden="true"
+                        value={v.usedTotalCount ?? 0}
+                        max={v.totalLimit}
+                      />
+                    )}
+                  </td>
+                  <td className="voucher-dates">
+                    <span className="voucher-label">{tx("Hiệu lực", "Validity")}</span>
+                    <time dateTime={v.startsAt}>
+                      {new Date(v.startsAt).toLocaleDateString(dateLocale)}
+                    </time>
+                    {" – "}
+                    <time dateTime={v.endsAt}>
                       {new Date(v.endsAt).toLocaleDateString(dateLocale)}
-                    </td>
-                    <td>
-                      <span
-                        className={`admin-badge ${
-                          v.adminSuspended
-                            ? "admin-badge-suspended"
-                            : v.status === "ACTIVE"
-                              ? "admin-badge-active"
-                              : "admin-badge-pending"
-                        }`}
-                      >
-                        {v.adminSuspended ? "SUSPENDED" : v.status}
-                      </span>
-                    </td>
-                    <td>
+                    </time>
+                  </td>
+                  <td className="voucher-status">
+                    <span
+                      className={`admin-badge ${
+                        v.adminSuspended
+                          ? "admin-badge-suspended"
+                          : v.status === "ACTIVE"
+                            ? "admin-badge-active"
+                            : "admin-badge-pending"
+                      }`}
+                    >
+                      {v.adminSuspended ? tx("Đã khóa", "Locked") : statusLabels[v.status]}
+                    </span>
+                  </td>
+                  <td className="voucher-controls">
+                    <div className="voucher-actions">
                       {tab === "PLATFORM" ? (
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <>
                           {v.distributionScope === "TARGETED" && (
-                            <button className="admin-btn admin-btn-secondary" type="button"
+                            <button
+                              className="admin-btn admin-btn-secondary"
+                              type="button"
                               onClick={() => {
                                 setGrantTarget(v);
-                                requestAnimationFrame(() => document.getElementById("voucher-recipient")?.focus());
-                              }}>
+                                requestAnimationFrame(() =>
+                                  document.getElementById("voucher-recipient")?.focus(),
+                                );
+                              }}
+                            >
                               {tx("Chỉ định người nhận", "Assign recipient")}
                             </button>
                           )}
@@ -906,111 +1040,86 @@ export default function AdminVouchersPage() {
                               {tx("Tạm dừng", "Pause")}
                             </button>
                           )}
-                          <button
-                            className="admin-btn admin-btn-secondary"
-                            disabled={busyId !== null}
-                            onClick={() =>
-                              setDeleteTarget({ voucher: v, kind: "PLATFORM" })
-                            }
-                            style={{
-                              color: "var(--error, #b91c1c)",
-                              borderColor: "rgba(185, 28, 28, 0.35)",
-                            }}
-                            type="button"
-                          >
-                            {tx("Xóa", "Delete")}
-                          </button>
-                        </div>
+                        </>
                       ) : (
-                        <div style={{ display: "grid", gap: 8, minWidth: 180 }}>
+                        <>
                           {(v.status === "ACTIVE" || v.status === "PAUSED") && (
-                          <form
-                            noValidate
-                            onSubmit={(event) => {
-                              event.preventDefault();
-                              void handleSuspendShopVoucher(v);
-                            }}
-                          >
-                          <label>
-                            {v.adminSuspended ? tx("Lý do mở khóa", "Reason for unlocking") : tx("Lý do khóa", "Reason for locking")}
-                          <textarea
-                            aria-invalid={Boolean(suspendErrors[v.id])}
-                            className="admin-input"
-                            maxLength={500}
-                            rows={2}
-                            disabled={busyId === v.id}
-                            onChange={(e) => {
-                              const nextValue = e.target.value;
-                              setSuspendReasons((prev) => ({
-                                ...prev,
-                                [v.id]: nextValue,
-                              }));
-                              if (suspendErrors[v.id]) {
-                                setSuspendErrors((prev) => {
-                                  const next = { ...prev };
-                                  delete next[v.id];
-                                  return next;
-                                });
-                              }
-                            }}
-                            style={{
-                              display: "block", width: "100%", minHeight: 44, marginBlock: 4,
-                              borderColor: suspendErrors[v.id] ? "var(--error, #b91c1c)" : undefined,
-                            }}
-                            value={suspendReasons[v.id] ?? ""}
-                          />
-                          </label>
-                          {suspendErrors[v.id] && (
-                            <p
-                              role="alert"
-                              style={{
-                                margin: "0 0 6px",
-                                fontSize: 12.5,
-                                color: "var(--error, #b91c1c)",
-                              }}
-                            >
-                              {suspendErrors[v.id]}
-                            </p>
-                          )}
-                          <button
-                            className={`admin-btn ${
-                              v.adminSuspended ? "admin-btn-primary" : "admin-btn-secondary"
-                            }`}
-                            disabled={busyId !== null}
-                            type="submit"
-                          >
-                            {v.adminSuspended
-                              ? tx("Mở khóa", "Unsuspend")
-                              : tx("Khóa", "Suspend")}
-                          </button>
-                          </form>
-                          )}
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "flex-start" }}>
-                            <VoucherModerationHistory voucherId={v.id} />
                             <button
                               className="admin-btn admin-btn-secondary"
                               disabled={busyId !== null}
-                              onClick={() =>
-                                setDeleteTarget({ voucher: v, kind: "SHOP" })
-                              }
-                              style={{
-                                color: "var(--error, #b91c1c)",
-                                borderColor: "rgba(185, 28, 28, 0.35)",
-                              }}
                               type="button"
+                              aria-haspopup="dialog"
+                              onClick={() => setSuspendTarget(v)}
                             >
-                              {tx("Xóa", "Delete")}
+                              {v.adminSuspended ? tx("Mở khóa", "Unlock") : tx("Khóa", "Lock")}
                             </button>
-                          </div>
-                        </div>
+                          )}
+                          <VoucherModerationHistory voucher={v} />
+                        </>
                       )}
-                    </td>
-                  </tr>
-                ))
-              )}
+                      <button
+                        className="voucher-delete"
+                        disabled={busyId !== null}
+                        onClick={() => setDeleteTarget({ voucher: v, kind: tab })}
+                        type="button"
+                      >
+                        {tx("Xóa", "Delete")}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
-        </div>
+        )}
+      </div>
+
+      {suspendTarget && (
+        <AdminConfirmModal
+          open
+          title={
+            suspendTarget.adminSuspended
+              ? tx(`Mở khóa voucher ${suspendTarget.code}`, `Unlock voucher ${suspendTarget.code}`)
+              : tx(`Khóa voucher ${suspendTarget.code}`, `Lock voucher ${suspendTarget.code}`)
+          }
+          description={
+            <label className="voucher-reason">
+              {suspendTarget.adminSuspended
+                ? tx("Lý do mở khóa", "Reason for unlocking")
+                : tx("Lý do khóa", "Reason for locking")}
+              <textarea
+                className="admin-input"
+                aria-invalid={Boolean(suspendError)}
+                aria-describedby={suspendError ? "voucher-reason-error" : undefined}
+                maxLength={500}
+                rows={4}
+                required
+                disabled={busyId !== null}
+                value={suspendReason}
+                onChange={(event) => {
+                  setSuspendReason(event.target.value);
+                  setSuspendError("");
+                }}
+              />
+              {suspendError && (
+                <span id="voucher-reason-error" role="alert">
+                  {suspendError}
+                </span>
+              )}
+            </label>
+          }
+          busy={busyId !== null}
+          busyLabel={tx("Đang lưu…", "Saving…")}
+          cancelLabel={tx("Hủy", "Cancel")}
+          closeLabel={tx("Đóng", "Close")}
+          confirmLabel={
+            suspendTarget.adminSuspended
+              ? tx("Xác nhận mở khóa", "Confirm unlock")
+              : tx("Xác nhận khóa", "Confirm lock")
+          }
+          onCancel={closeSuspend}
+          onConfirm={() => void handleSuspendShopVoucher(suspendTarget)}
+        />
       )}
 
       <AdminConfirmModal
@@ -1039,6 +1148,6 @@ export default function AdminVouchersPage() {
         }
         tone="danger"
       />
-    </main>
+    </section>
   );
 }

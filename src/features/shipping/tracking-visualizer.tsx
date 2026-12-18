@@ -32,6 +32,9 @@ interface TrackingVisualizerProps {
   onRefresh?: () => void;
   refreshing?: boolean;
   livePolling?: boolean;
+  compact?: boolean;
+  orderPreview?: boolean;
+  trackingError?: boolean;
 }
 
 interface StepDef {
@@ -124,6 +127,28 @@ function getStatusAccent(status: ShipmentStatus): {
   };
 }
 
+const SHORT_STATUS_LABELS: Record<ShipmentStatus, string> = {
+  READY: "Chờ lấy hàng",
+  PICKING: "Đang đến lấy hàng",
+  PICKED: "Đã lấy hàng",
+  IN_TRANSIT: "Đang trung chuyển",
+  DELIVERING: "Đang giao",
+  DELIVERED: "Đã giao",
+  DELIVERY_FAILED: "Giao thất bại",
+  RETURNING: "Đang hoàn hàng",
+  RETURNED: "Đã hoàn hàng",
+  CANCELLED: "Đã hủy",
+};
+
+export function getShortStatusLabel(
+  status: ShipmentStatus,
+  locale: SupportedLocale,
+) {
+  return locale === "vi"
+    ? SHORT_STATUS_LABELS[status]
+    : getShipmentStatusLabel(status, locale);
+}
+
 export function TrackingVisualizer({
   shipment,
   events,
@@ -131,10 +156,19 @@ export function TrackingVisualizer({
   onRefresh,
   refreshing = false,
   livePolling = false,
+  compact = false,
+  orderPreview = false,
+  trackingError = false,
 }: TrackingVisualizerProps) {
+  const [expanded, setExpanded] = React.useState(false);
+  const previewCount = 3;
+  const hasMore = orderPreview && events.length > previewCount;
+  const visibleEvents =
+    hasMore && !expanded ? events.slice(0, previewCount) : events;
   const isEn = locale === "en";
   const tx = (vi: string, en: string) => (isEn ? en : vi);
 
+  const statusLabel = compact ? getShortStatusLabel : getShipmentStatusLabel;
   const stageIndex = STATUS_STAGE_INDEX[shipment.status] ?? 0;
   const isException =
     shipment.status === "DELIVERY_FAILED" ||
@@ -147,20 +181,26 @@ export function TrackingVisualizer({
     shipment.status === "CANCELLED";
   const progress = Math.max(0, Math.min(100, shipment.progressPercent ?? 15));
   const accent = getStatusAccent(shipment.status);
+  const statusColor = isException ? "var(--error)" : "var(--brand)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {/* Route & ETA Card */}
       <div
-        style={{
-          padding: "14px 16px",
-          borderRadius: 10,
-          background: isException ? accent.bg : "#f8fafc",
-          border: `1px solid ${isException ? accent.border : "#e2e8f0"}`,
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-        }}
+        className="shipment-route"
+        style={
+          orderPreview
+            ? undefined
+            : {
+                padding: "14px 16px",
+                borderRadius: 10,
+                background: isException ? accent.bg : "#f8fafc",
+                border: `1px solid ${isException ? accent.border : "#e2e8f0"}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+              }
+        }
       >
         <div
           style={{
@@ -171,24 +211,38 @@ export function TrackingVisualizer({
             gap: 8,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              flexWrap: "wrap",
+            }}
+          >
             <span
-              style={{
-                padding: "3px 10px",
-                borderRadius: 999,
-                background: accent.bg,
-                border: `1px solid ${accent.border}`,
-                color: accent.text,
-                fontSize: 12,
-                fontWeight: 700,
-              }}
+              className="shipment-status"
+              style={
+                orderPreview
+                  ? { color: statusColor }
+                  : {
+                      padding: "3px 10px",
+                      borderRadius: 999,
+                      background: accent.bg,
+                      border: `1px solid ${accent.border}`,
+                      color: accent.text,
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }
+              }
             >
-              {getShipmentStatusLabel(shipment.status, locale)}
+              {statusLabel(shipment.status, locale)}
             </span>
             {shipment.estimatedDeliveryAt && !isFinal && (
               <span style={{ fontSize: 12.5, color: "#334155" }}>
                 {tx("Dự kiến giao:", "ETA:")}{" "}
-                <strong>{formatEtaDate(shipment.estimatedDeliveryAt, locale)}</strong>
+                <strong>
+                  {formatEtaDate(shipment.estimatedDeliveryAt, locale)}
+                </strong>
               </span>
             )}
             {livePolling && !isFinal && (
@@ -210,21 +264,30 @@ export function TrackingVisualizer({
             <button
               disabled={refreshing}
               onClick={onRefresh}
-              style={{
-                border: "1px solid #cbd5e1",
-                background: "#fff",
-                borderRadius: 6,
-                padding: "4px 10px",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: refreshing ? "not-allowed" : "pointer",
-                color: "#334155",
-              }}
+              className="shipment-refresh"
+              style={
+                orderPreview
+                  ? undefined
+                  : {
+                      border: "1px solid #cbd5e1",
+                      background: "#fff",
+                      borderRadius: 6,
+                      padding: "4px 10px",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: refreshing ? "not-allowed" : "pointer",
+                      color: "#334155",
+                    }
+              }
               type="button"
             >
               {refreshing
                 ? tx("Đang làm mới...", "Refreshing...")
-                : tx("Làm mới hành trình", "Refresh tracking")}
+                : trackingError
+                  ? tx("Thử lại", "Retry")
+                  : compact
+                    ? tx("Làm mới", "Refresh")
+                    : tx("Làm mới hành trình", "Refresh tracking")}
             </button>
           )}
         </div>
@@ -237,8 +300,9 @@ export function TrackingVisualizer({
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                flexWrap: "wrap",
                 gap: 8,
-                fontSize: 12.5,
+                fontSize: 13,
                 color: "#334155",
               }}
             >
@@ -254,7 +318,7 @@ export function TrackingVisualizer({
             <div
               style={{
                 position: "relative",
-                height: 8,
+                height: orderPreview ? 4 : 8,
                 borderRadius: 999,
                 background: "#e2e8f0",
                 overflow: "hidden",
@@ -265,7 +329,7 @@ export function TrackingVisualizer({
                   width: `${progress}%`,
                   height: "100%",
                   borderRadius: 999,
-                  background: accent.dot,
+                  background: orderPreview ? statusColor : accent.dot,
                   transition: "width 0.35s ease",
                 }}
               />
@@ -274,80 +338,107 @@ export function TrackingVisualizer({
         )}
 
         {/* 5-step Horizontal Stepper */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-            gap: 6,
-            paddingTop: 4,
-          }}
-        >
-          {MAIN_STEPS.map((step, idx) => {
-            const reached = !isException ? idx <= stageIndex : idx <= stageIndex;
-            const isCurrent = idx === stageIndex;
-            const dotColor = isException && isCurrent ? accent.dot : reached ? "#0d9488" : "#cbd5e1";
-            return (
-              <div
-                key={step.key}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  textAlign: "center",
-                  gap: 4,
-                }}
-              >
+        {!compact && (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+              gap: 6,
+              paddingTop: 4,
+            }}
+          >
+            {MAIN_STEPS.map((step, idx) => {
+              const reached = !isException
+                ? idx <= stageIndex
+                : idx <= stageIndex;
+              const isCurrent = idx === stageIndex;
+              const dotColor =
+                isException && isCurrent
+                  ? accent.dot
+                  : reached
+                    ? "#0d9488"
+                    : "#cbd5e1";
+              return (
                 <div
+                  key={step.key}
                   style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: "50%",
-                    background: reached ? dotColor : "#fff",
-                    border: `2px solid ${dotColor}`,
-                    color: reached ? "#fff" : "#94a3b8",
-                    fontSize: 11,
-                    fontWeight: 700,
                     display: "flex",
+                    flexDirection: "column",
                     alignItems: "center",
-                    justifyContent: "center",
+                    textAlign: "center",
+                    gap: 4,
                   }}
                 >
-                  {reached ? "✓" : idx + 1}
+                  <div
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: "50%",
+                      background: reached ? dotColor : "#fff",
+                      border: `2px solid ${dotColor}`,
+                      color: reached ? "#fff" : "#94a3b8",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {reached ? "✓" : idx + 1}
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: isCurrent ? 700 : 500,
+                      color: reached ? "#0f172a" : "#94a3b8",
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {isEn ? step.labelEn : step.labelVi}
+                  </span>
                 </div>
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    fontWeight: isCurrent ? 700 : 500,
-                    color: reached ? "#0f172a" : "#94a3b8",
-                    lineHeight: 1.25,
-                  }}
-                >
-                  {isEn ? step.labelEn : step.labelVi}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Rich Vertical Timeline */}
+      {trackingError && (
+        <p role="alert" className="od-error">
+          {tx(
+            "Không thể cập nhật hành trình. Hãy thử lại.",
+            "Could not update tracking. Please retry.",
+          )}
+        </p>
+      )}
+      {!events.length && !trackingError && orderPreview && (
+        <p>{tx("Chưa có cập nhật hành trình.", "No tracking updates yet.")}</p>
+      )}
       {events.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>
-            {tx("Chi tiết hành trình vận chuyển", "Detailed tracking milestones")}
+            {compact
+              ? tx("Hành trình", "Tracking history")
+              : tx(
+                  "Chi tiết hành trình vận chuyển",
+                  "Detailed tracking milestones",
+                )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 0 }}>
-            {events.map((ev, index) => {
+            {visibleEvents.map((ev, index) => {
               const evAccent = getStatusAccent(ev.status);
               const isLatest = index === 0;
               return (
                 <div
+                  className="shipment-event"
                   key={`${ev.version}-${ev.observedAt}`}
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "18px minmax(0, 1fr) auto",
-                    gap: 10,
-                    paddingBottom: index === events.length - 1 ? 0 : 12,
+                    gridTemplateColumns:
+                      "var(--event-columns, 18px minmax(0, 1fr) auto)",
+                    gap: "var(--event-gap, 10px)",
+                    paddingBottom: index === visibleEvents.length - 1 ? 0 : 12,
                     position: "relative",
                   }}
                 >
@@ -364,14 +455,19 @@ export function TrackingVisualizer({
                         height: isLatest ? 12 : 9,
                         marginTop: 4,
                         borderRadius: "50%",
-                        background: isLatest ? evAccent.dot : "#94a3b8",
-                        boxShadow: isLatest
-                          ? `0 0 0 3px ${evAccent.border}`
-                          : undefined,
+                        background: isLatest
+                          ? orderPreview
+                            ? statusColor
+                            : evAccent.dot
+                          : "var(--border)",
+                        boxShadow:
+                          isLatest && !orderPreview
+                            ? `0 0 0 3px ${evAccent.border}`
+                            : undefined,
                         flexShrink: 0,
                       }}
                     />
-                    {index < events.length - 1 && (
+                    {index < visibleEvents.length - 1 && (
                       <span
                         style={{
                           width: 2,
@@ -384,18 +480,31 @@ export function TrackingVisualizer({
                     )}
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  <div
+                    style={{ display: "flex", flexDirection: "column", gap: 3 }}
+                  >
                     <div
                       style={{
                         fontSize: 13.5,
                         color: isLatest ? "#0f172a" : "#475569",
                       }}
                     >
-                      <strong style={{ color: isLatest ? evAccent.text : "#334155" }}>
-                        {getShipmentStatusLabel(ev.status, locale)}
+                      <strong
+                        style={{
+                          color: isLatest
+                            ? orderPreview
+                              ? statusColor
+                              : evAccent.text
+                            : "var(--text)",
+                        }}
+                      >
+                        {statusLabel(ev.status, locale)}
                       </strong>
                       {ev.hubName ? (
-                        <span style={{ color: "#334155" }}> · {ev.hubName}</span>
+                        <span style={{ color: "#334155" }}>
+                          {" "}
+                          · {ev.hubName}
+                        </span>
                       ) : null}
                       {ev.codCollected ? (
                         <span style={{ color: "#15803d", fontWeight: 600 }}>
@@ -404,8 +513,14 @@ export function TrackingVisualizer({
                       ) : null}
                     </div>
 
-                    {ev.description && (
-                      <div style={{ fontSize: 12.5, color: "#64748b", lineHeight: 1.4 }}>
+                    {(!compact || orderPreview) && ev.description && (
+                      <div
+                        style={{
+                          fontSize: 13,
+                          color: "var(--muted)",
+                          lineHeight: 1.5,
+                        }}
+                      >
                         {ev.description}
                       </div>
                     )}
@@ -439,7 +554,11 @@ export function TrackingVisualizer({
                     style={{
                       fontSize: 12,
                       color: "#64748b",
-                      whiteSpace: "nowrap",
+                      whiteSpace: compact ? "normal" : "nowrap",
+                      maxWidth: compact
+                        ? "var(--event-width, 30vw)"
+                        : undefined,
+                      textAlign: compact && !orderPreview ? "right" : undefined,
                       paddingTop: 2,
                     }}
                   >
@@ -449,9 +568,23 @@ export function TrackingVisualizer({
               );
             })}
           </div>
+          {hasMore && (
+            <button
+              type="button"
+              className="od-button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded
+                ? tx("Thu gọn hành trình", "Show less")
+                : tx(
+                    `Xem thêm ${events.length - previewCount} mốc vận chuyển`,
+                    `Show ${events.length - previewCount} more updates`,
+                  )}
+            </button>
+          )}
         </div>
       )}
     </div>
   );
 }
-

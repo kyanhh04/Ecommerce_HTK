@@ -1,0 +1,438 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.heading,
+.actions,
+.fields,
+.account,
+.header,
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.heading h1 {
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 600;
+  margin: 0;
+}
+
+.heading p,
+.preview p,
+.description span,
+.version {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+}
+
+.actions {
+  flex-wrap: wrap;
+}
+
+.actions button,
+.workspace button,
+.fields input {
+  min-height: 44px;
+}
+
+.actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  margin-bottom: 24px;
+  gap: 16px;
+}
+
+.workspace > div,
+.workspace .preview {
+  margin-bottom: 0;
+}
+
+.workspace button {
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  border-radius: 4px;
+}
+
+.workspace :is(button, input):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  border-left: 4px solid transparent;
+}
+
+.row[data-selected="true"] {
+  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
+  border-left-color: var(--brand);
+}
+
+.row .description {
+  flex: 1 1 220px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.description span {
+  display: block;
+}
+
+.description:hover strong,
+.row[data-selected="true"] strong {
+  color: var(--brand);
+}
+
+.fields input {
+  display: block;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  scroll-margin: 112px 0 44px;
+}
+
+.fields input[type="color"] {
+  width: 44px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.fields input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.fields input::-webkit-color-swatch {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.fields input[type="text"] {
+  width: 96px;
+  text-align: center;
+  font: 14px monospace;
+  text-transform: uppercase;
+}
+
+.fields input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.invalid {
+  flex-basis: 100%;
+  color: var(--error);
+  font-size: 13px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.workspace .toggle {
+  width: 100%;
+  padding: 12px 20px;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.toggle::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 12px 3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.toggle[aria-expanded="true"]::after {
+  transform: rotate(225deg);
+  margin-bottom: 0;
+}
+
+.preview {
+  grid-row: 1;
+  scroll-margin-top: 56px;
+}
+
+.preview > div:first-child {
+  display: block;
+}
+
+.shop {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--background);
+  container-type: inline-size;
+}
+
+.shop [data-highlight] {
+  outline: 2px dashed var(--text);
+  outline-offset: 2px;
+}
+
+.shop small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.shop button:hover {
+  text-decoration: underline;
+}
+
+.header {
+  background: var(--brand);
+  padding: 12px 16px;
+  gap: 16px;
+}
+
+.shop .header[data-highlight] {
+  outline-color: var(--text-on-action);
+  outline-offset: -5px;
+}
+
+.header .logo {
+  color: var(--text-on-action);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.search {
+  background: var(--surface);
+  border-radius: 4px;
+  flex: 1;
+  padding: 4px;
+}
+
+.search button:first-child {
+  flex: 1;
+  color: var(--text);
+  padding-left: 8px;
+}
+
+.search button:last-child,
+.account .loginHover {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  background: var(--brand-hover);
+  color: var(--text-on-action);
+}
+
+.canvas {
+  position: relative;
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+}
+
+.canvas .backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shop .backdrop[data-highlight],
+.shop .backdrop:focus-visible {
+  outline-offset: -6px;
+}
+
+.product,
+.account {
+  position: relative;
+  background: var(--surface);
+  padding: 12px;
+  border-radius: 4px;
+}
+
+.product {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+}
+
+.product > :not(.backdrop) {
+  position: relative;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.details {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+
+.details button {
+  min-width: 44px;
+  line-height: 1.3;
+}
+
+.details .badge span {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+.details .name {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.details .sold {
+  color: var(--muted);
+}
+
+.details .price {
+  color: var(--buy);
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.buy {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 12px;
+  grid-column: 1 / -1;
+}
+
+.buy button,
+.account button {
+  padding: 8px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.buy button {
+  color: white; /* Desktop product actions have fixed white labels. */
+  background: var(--buy);
+}
+
+.buy .darkBuy {
+  background: var(--buy-hover);
+}
+
+.account {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.account .login {
+  background: var(--brand);
+  color: var(--text-on-action);
+}
+
+.account .success {
+  color: var(--success);
+}
+
+.account .error {
+  color: var(--error);
+}
+
+.caption button {
+  color: var(--brand);
+  font-size: 13px;
+  text-decoration: underline;
+}
+
+.caption {
+  border-top: 1px solid var(--border);
+  padding: 16px 20px;
+  font-size: 14px;
+}
+
+@container (min-width: 420px) {
+  .canvas {
+    padding: 20px;
+  }
+  .product,
+  .account {
+    padding: 16px;
+    gap: 16px;
+  }
+  .product {
+    grid-template-columns: min(38%, 176px) 1fr;
+  }
+  .details .name {
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .preview {
+    grid-column: 2;
+  }
+}
+
+@media (min-width: 1100px) {
+  .preview {
+    position: sticky;
+    top: 56px;
+  }
+}

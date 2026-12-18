@@ -39,17 +39,15 @@ interface NotificationBellProps {
   onSelectSellerOrder?: (shopOrderId: string) => void;
 }
 
-const TONE_COLORS: Record<
-  string,
-  { bg: string; color: string; dot: string }
-> = {
-  blue: { bg: "#eff6ff", color: "#1d4ed8", dot: "#2563eb" },
-  teal: { bg: "#f0fdfa", color: "#0f766e", dot: "#0d9488" },
-  green: { bg: "#ecfdf5", color: "#047857", dot: "#10b981" },
-  red: { bg: "#fef2f2", color: "#dc2626", dot: "#ef4444" },
-  orange: { bg: "#fff7ed", color: "#c2410c", dot: "#f97316" },
-  gray: { bg: "#f4f4f5", color: "#52525b", dot: "#71717a" },
-};
+const TONE_COLORS: Record<string, { bg: string; color: string; dot: string }> =
+  {
+    blue: { bg: "#eff6ff", color: "#1d4ed8", dot: "#2563eb" },
+    teal: { bg: "#f0fdfa", color: "#0f766e", dot: "#0d9488" },
+    green: { bg: "#ecfdf5", color: "#047857", dot: "#10b981" },
+    red: { bg: "#fef2f2", color: "#dc2626", dot: "#ef4444" },
+    orange: { bg: "#fff7ed", color: "#c2410c", dot: "#f97316" },
+    gray: { bg: "#f4f4f5", color: "#52525b", dot: "#71717a" },
+  };
 
 export function NotificationBell({
   variant = "header",
@@ -62,6 +60,7 @@ export function NotificationBell({
   const [isOpen, setIsOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -74,8 +73,10 @@ export function NotificationBell({
       if (!silent) setIsLoading(true);
       try {
         const page = await fetchNotifications({ limit: 8 });
+        setFailed(false);
         setItems(page.items);
       } catch {
+        setFailed(true);
         if (!silent) setItems([]);
       } finally {
         if (!silent) setIsLoading(false);
@@ -133,7 +134,9 @@ export function NotificationBell({
     const nowIso = new Date().toISOString();
     setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || nowIso })));
     try {
-      await markAllNotificationsAsRead();
+      if (!(await markAllNotificationsAsRead())) setFailed(true);
+    } catch {
+      setFailed(true);
     } finally {
       setIsMarkingAll(false);
     }
@@ -150,7 +153,9 @@ export function NotificationBell({
             : n,
         ),
       );
-      void markNotificationAsRead(item.notificationId);
+      void markNotificationAsRead(item.notificationId).catch(() =>
+        setFailed(true),
+      );
     }
     setIsOpen(false);
 
@@ -169,7 +174,8 @@ export function NotificationBell({
     setItems((prev) =>
       prev.filter((n) => n.notificationId !== item.notificationId),
     );
-    await deleteNotification(item.notificationId);
+    if (!(await deleteNotification(item.notificationId).catch(() => false)))
+      setFailed(true);
   };
 
   if (!isAuthenticated) {
@@ -202,7 +208,11 @@ export function NotificationBell({
   return (
     <div
       ref={containerRef}
-      style={{ position: "relative", display: "inline-flex", alignItems: "center" }}
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+      }}
     >
       <button
         aria-expanded={isOpen}
@@ -350,6 +360,16 @@ export function NotificationBell({
               >
                 {tx("Đang tải thông báo...", "Loading notifications...")}
               </div>
+            ) : failed ? (
+              <div role="alert" style={{ padding: 16 }}>
+                {tx(
+                  "Không thể tải thông báo.",
+                  "Could not load notifications.",
+                )}{" "}
+                <button type="button" onClick={() => void loadLatest()}>
+                  {tx("Thử lại", "Retry")}
+                </button>
+              </div>
             ) : items.length === 0 ? (
               <div
                 style={{
@@ -444,7 +464,10 @@ export function NotificationBell({
                             {formatNotificationTime(item.createdAt, locale)}
                           </span>
                           <button
-                            aria-label={tx("Xóa thông báo", "Delete notification")}
+                            aria-label={tx(
+                              "Xóa thông báo",
+                              "Delete notification",
+                            )}
                             onClick={(e) => void handleDeleteItem(item, e)}
                             style={{
                               border: "none",

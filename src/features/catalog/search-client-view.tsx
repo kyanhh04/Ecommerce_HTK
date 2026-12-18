@@ -29,7 +29,6 @@ import { useMockData } from "@/lib/api/data-source";
 import { toast as globalToast } from "@/lib/toast";
 import {
   getCategories,
-  getPublicShops,
   searchCatalogProducts,
 } from "@/features/catalog/data";
 import {
@@ -45,6 +44,7 @@ import {
   getImageSearchPage,
   readCachedImageSearchResult,
 } from "@/features/catalog/image-search-client";
+import { SuggestedShops, useSearchShops } from "./suggested-shops";
 import { ImageSearchPanel } from "@/features/catalog/image-search-panel";
 import {
   getShopInfo,
@@ -245,7 +245,10 @@ export function SearchClientView({
   );
   const [serverTotal, setServerTotal] = useState<number>(0);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [shops, setShops] = useState<PublicShopInfo[]>([]);
+  const directory = useSearchShops(true);
+  const { shops } = directory;
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const [loadedCategory, setLoadedCategory] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -283,9 +286,7 @@ export function SearchClientView({
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearchQuery(urlQ);
-      if (urlCat) {
-        setSelectedCategoryId(urlCat);
-      }
+      setSelectedCategoryId(urlCat);
       setOnlyDiscounted(urlDiscountedOnly);
       if (urlImageQueryId) {
         setActiveImageQueryId(urlImageQueryId);
@@ -372,13 +373,9 @@ export function SearchClientView({
   // Load categories and public shops once on mount
   useEffect(() => {
     let active = true;
-    void Promise.all([
-      getCategories().catch(() => []),
-      getPublicShops().catch(() => []),
-    ]).then(([categoryList, shopList]) => {
+    void getCategories().catch(() => []).then((categoryList) => {
       if (!active) return;
       setCategories(categoryList || []);
-      setShops(shopList || []);
       if (initialCategoryId && categoryList.length > 0) {
         const matched = categoryList.find(
           (c) =>
@@ -394,6 +391,20 @@ export function SearchClientView({
       active = false;
     };
   }, [initialCategoryId]);
+
+  // Older history entries saved category labels as plain search terms.
+  useEffect(() => {
+    if (urlCat || !urlQ.trim() || urlImageQueryId || urlMode === "image") return;
+    const category = categories.find(
+      (item) => item.name.trim().toLowerCase() === urlQ.trim().toLowerCase(),
+    );
+    if (!category) return;
+    const params = new URLSearchParams(urlSearchParams.toString());
+    params.delete("search");
+    params.delete("q");
+    params.set("categoryId", category.categoryId);
+    router.replace(pathname + "?" + params.toString(), { scroll: false });
+  }, [categories, pathname, router, urlCat, urlImageQueryId, urlMode, urlQ, urlSearchParams]);
 
   const resolvedPriceBounds = useMemo(() => {
     if (priceRange === "UNDER_500K") return { maxPriceVnd: 499_999 };
@@ -455,7 +466,7 @@ export function SearchClientView({
     };
   }, [activeImageQueryId, catalogFilters]);
 
-  const loadRealCatalogData = useCallback(async () => {
+  const loadRealCatalogData = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
@@ -477,8 +488,11 @@ export function SearchClientView({
         ...(selectedLocation ? { shippingFrom: selectedLocation } : {}),
         page,
         pageSize: PAGE_SIZE,
-      });
+      }, signal);
+      if (signal?.aborted) return;
 
+      setLoadedCategory(selectedCategoryId);
+      setLoadedQuery(searchQuery.trim());
       setRawProducts(result.items || []);
       setServerTotal(
         typeof result.total === "number"
@@ -486,6 +500,7 @@ export function SearchClientView({
           : (result.items?.length ?? 0),
       );
     } catch (err) {
+      if (signal?.aborted) return;
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -494,10 +509,11 @@ export function SearchClientView({
             : "Không thể kết nối máy chủ để tải danh sách sản phẩm.",
       );
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [
     page,
+    searchQuery,
     catalogFilters,
     selectedCategoryId,
     selectedShopId,
@@ -507,10 +523,14 @@ export function SearchClientView({
 
   useEffect(() => {
     if (activeImageQueryId) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      void loadRealCatalogData();
+      void loadRealCatalogData(controller.signal);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [activeImageQueryId, loadRealCatalogData]);
 
   const categoryMap = useMemo(() => {
@@ -899,6 +919,10 @@ export function SearchClientView({
   const selectedCategoryName = selectedCategoryId
     ? categoryMap.get(selectedCategoryId) || null
     : null;
+
+  const shopQuery = searchQuery.trim() || selectedCategoryName;
+  const currentShopResults =
+    loadedQuery === searchQuery.trim() && loadedCategory === selectedCategoryId && !errorMsg;
 
   const selectedShopName = selectedShopId
     ? shopMap.get(selectedShopId)?.name || null
@@ -1411,6 +1435,16 @@ export function SearchClientView({
               onClose={() => setIsImageUploadOpen(false)}
               onResult={handleImageSearchSuccess}
               variant="inline"
+            />
+          )}
+
+          {shopQuery && !isImageSearchActive && !isImageUploadOpen && (
+            <SuggestedShops
+              directory={directory}
+              query={shopQuery}
+              products={currentShopResults ? filteredProducts : []}
+              locale={locale}
+              placement="results"
             />
           )}
 
