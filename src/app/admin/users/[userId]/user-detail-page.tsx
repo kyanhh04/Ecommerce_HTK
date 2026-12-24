@@ -11,6 +11,7 @@ import {
   adminUnbanUser,
 } from "@/features/admin/admin-api";
 import type { AdminShop, AdminUserDetail } from "@/features/admin/types";
+import { formatLoyaltyTier } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -466,6 +467,10 @@ export default function UserDetailPage({ userId }: UserDetailPageProps) {
                 <div>
                   <dt>{tx("Họ và tên", "Full Name")}</dt>
                   <dd>{user.fullName || tx("Chưa cập nhật", "Not provided")}</dd>
+                </div>
+                <div>
+                  <dt>{tx("Hạng thành viên", "Membership tier")}</dt>
+                  <dd>{formatLoyaltyTier(user.tierCode, locale)}</dd>
                 </div>
                 <div>
                   <dt>Email</dt>

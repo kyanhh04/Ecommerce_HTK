@@ -30,7 +30,7 @@ import type {
   LoyaltyRewardItem,
   LoyaltyWalletSummary,
 } from "@/features/order/types";
-import { formatVnd } from "@/lib/format";
+import { formatLoyaltyTier, formatVnd } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 
 type LedgerFilterKey = "ALL" | "EARN" | "SPEND" | "ADJUST";
@@ -78,19 +78,6 @@ function formatDateShort(iso: string, locale: string): string {
   });
 }
 
-function getTierLabel(code: string, isEn: boolean): string {
-  switch (code.toUpperCase()) {
-    case "DIAMOND":
-      return isEn ? "Diamond" : "Kim Cương";
-    case "GOLD":
-      return isEn ? "Gold" : "Vàng";
-    case "SILVER":
-      return isEn ? "Silver" : "Bạc";
-    default:
-      return isEn ? "New member" : "Thành viên mới";
-  }
-}
-
 export function LoyaltyWalletView({
   wallet,
   rewards,
@@ -101,7 +88,6 @@ export function LoyaltyWalletView({
   showToast,
 }: LoyaltyWalletViewProps) {
   const { locale, tx } = useI18n();
-  const isEn = locale === "en";
 
   const [ledgerFilter, setLedgerFilter] = useState<LedgerFilterKey>("ALL");
   const [ledgerLimit, setLedgerLimit] = useState<number>(10);
@@ -348,7 +334,7 @@ export function LoyaltyWalletView({
                 color: "#18181b",
               }}
             >
-              {getTierLabel(wallet.tier.code, isEn)}
+              {formatLoyaltyTier(wallet.tier.code, locale)}
             </span>
           </div>
         )}
@@ -414,8 +400,8 @@ export function LoyaltyWalletView({
           >
             <span style={{ color: "#18181b", fontWeight: 600 }}>
               {tx(
-                `Tiến độ lên hạng ${getTierLabel(wallet.tier.nextTier, false)}`,
-                `Progress to ${getTierLabel(wallet.tier.nextTier, true)}`,
+                `Tiến độ lên hạng ${formatLoyaltyTier(wallet.tier.nextTier, "vi")}`,
+                `Progress to ${formatLoyaltyTier(wallet.tier.nextTier, "en")}`,
               )}
             </span>
             <span style={{ fontVariantNumeric: "tabular-nums", color: "#71717a" }}>

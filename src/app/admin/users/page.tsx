@@ -20,6 +20,7 @@ import type {
   ShopStatus,
 } from "@/features/admin/types";
 import type { Role } from "@/features/user/types";
+import { formatLoyaltyTier } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/client";
 import { toast } from "@/lib/toast";
 
@@ -206,6 +207,7 @@ export default function AdminUsersPage() {
         const response = await adminGetUsers({
           page: meta.page,
           limit: meta.limit,
+          includeTier: true,
           search: search || undefined,
           role: roleFilter === "ALL" ? undefined : roleFilter,
           status:
@@ -702,6 +704,7 @@ export default function AdminUsersPage() {
                 <thead>
                   <tr>
                     <th scope="col">{tx("Người dùng", "User")}</th>
+                    <th scope="col">{tx("Hạng thành viên", "Membership tier")}</th>
                     <th scope="col">{tx("Liên hệ & xác thực", "Contact & Verification")}</th>
                     <th scope="col">{tx("Vai trò", "Role")}</th>
                     <th scope="col">{tx("Đăng nhập gần nhất", "Last Login")}</th>
@@ -713,13 +716,13 @@ export default function AdminUsersPage() {
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         {tx("Đang tải danh sách người dùng...", "Loading users...")}
                       </td>
                     </tr>
                   ) : users.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         {tx("Không có người dùng phù hợp.", "No matching users.")}
                       </td>
                     </tr>
@@ -757,6 +760,11 @@ export default function AdminUsersPage() {
                                 </small>
                               </div>
                             </div>
+                          </td>
+                          <td>
+                            <span className="admin-member-tier">
+                              {formatLoyaltyTier(user.tierCode, locale)}
+                            </span>
                           </td>
                           <td>
                             <div className="admin-contact-cell">

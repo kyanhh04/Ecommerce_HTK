@@ -104,6 +104,7 @@ export interface ShipmentListPage {
   items: ShipmentView[];
   page: number;
   pageSize: number;
+  hasMore?: boolean;
 }
 
 export interface ShipmentEventItem {
@@ -141,6 +142,8 @@ export interface ShippingLabelResult {
 
 export interface SellerOrderSettlement {
   shopOrderId: string;
+  commissionVnd?: number;
+  sellerDueVnd?: number;
   checkoutId: string;
   shopId: string;
   channel: string;
@@ -615,9 +618,11 @@ export async function listSimulatorShipments(
   page = 1,
   pageSize = 30,
   accessToken?: string,
+  checkoutId?: string,
 ): Promise<ShipmentListPage> {
+  const filter = checkoutId ? `&checkoutId=${encodeURIComponent(checkoutId)}` : "";
   return gatewayRequest<ShipmentListPage>(
-    `/v1/simulator/shipping/shipments?page=${page}&pageSize=${pageSize}`,
+    `/v1/simulator/shipping/shipments?page=${page}&pageSize=${pageSize}${filter}`,
     { accessToken: resolveToken(accessToken) },
   );
 }

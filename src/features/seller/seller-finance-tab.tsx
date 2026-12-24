@@ -24,8 +24,8 @@ import { formatVND } from "@/lib/format";
 import {
   formatDateTimeLocale,
   formatShortOrderId,
-  MonoIcon,
 } from "./seller-dashboard-helpers";
+import { SellerWalletPanel } from "./seller-wallet-panel";
 
 function formatLoyaltyOrderStatus(
   status: string,
@@ -64,9 +64,6 @@ export interface SellerFinanceEntry {
 interface SellerFinanceTabProps {
   shopName: string;
   shopRecord: ShopDetail | null;
-  availableWalletBalanceVnd: number;
-  deliveredOrdersCount: number;
-  pendingCodSettlementVnd: number;
   totalRevenueVnd: number;
   validOrdersCount: number;
   financeFilter: "ALL" | "COD_IN" | "FEE" | "LOYALTY";
@@ -81,9 +78,6 @@ interface SellerFinanceTabProps {
 export function SellerFinanceTab({
   shopName,
   shopRecord,
-  availableWalletBalanceVnd,
-  deliveredOrdersCount,
-  pendingCodSettlementVnd,
   totalRevenueVnd,
   validOrdersCount,
   financeFilter,
@@ -103,79 +97,31 @@ export function SellerFinanceTab({
           </h1>
           <p className="sc-subtitle">
             {tx(
-              `Tổng hợp doanh thu thực tế từ các đơn hàng của ${shopName}`,
-              `Real revenue summary across all orders for ${shopName}`,
+              `Theo dõi dòng tiền của ${shopName}`,
+              `Track cash flow for ${shopName}`,
             )}
           </p>
         </div>
       </div>
 
-      <div className="sc-kpi-grid-3">
-        <div className="sc-kpi-box">
-          <div className="sc-kpi-head">
-            <span className="sc-kpi-title">
-              {tx("Số dư khả dụng (Đã giao)", "Available balance (Delivered)")}
-            </span>
-            <div className="sc-kpi-icon">
-              <MonoIcon name="card" size={16} />
-            </div>
-          </div>
-          <div className="sc-kpi-value" style={{ fontVariantNumeric: "tabular-nums" }}>
-            {formatVND(availableWalletBalanceVnd)}
-          </div>
-          <div
-            className="sc-kpi-foot"
-            style={{ display: "flex", alignItems: "center", gap: 5 }}
-          >
-            <MonoIcon name="lock" size={13} />
-            <span>
-              {tx(
-                `Đã trừ 4% phí nền tảng từ ${deliveredOrdersCount} đơn đã giao`,
-                `Net after 4% platform fee across ${deliveredOrdersCount} delivered orders`,
-              )}
-            </span>
-          </div>
-        </div>
+      {shopRecord && (
+        <SellerWalletPanel
+          key={shopRecord.id}
+          shopId={shopRecord.id}
+          active={shopRecord.status === "ACTIVE"}
+          locale={locale}
+          tx={tx}
+        />
+      )}
 
-        <div className="sc-kpi-box">
-          <div className="sc-kpi-head">
-            <span className="sc-kpi-title">
-              {tx("Đang chờ đối soát", "Pending settlement")}
-            </span>
-          </div>
-          <div className="sc-kpi-value" style={{ fontVariantNumeric: "tabular-nums" }}>
-            {formatVND(pendingCodSettlementVnd)}
-          </div>
-          <div
-            className="sc-kpi-foot"
-            style={{ display: "flex", alignItems: "center", gap: 5 }}
-          >
-            <MonoIcon name="clock" size={13} />
-            <span>
-              {tx(
-                "Các đơn đang đóng gói và đang giao",
-                "Orders currently packing or in transit",
-              )}
-            </span>
-          </div>
-        </div>
-
-        <div className="sc-kpi-box">
-          <div className="sc-kpi-head">
-            <span className="sc-kpi-title">
-              {tx("Tổng giá trị đơn hợp lệ (GMV)", "Gross Merchandise Value (GMV)")}
-            </span>
-          </div>
-          <div className="sc-kpi-value" style={{ fontVariantNumeric: "tabular-nums" }}>
-            {formatVND(totalRevenueVnd)}
-          </div>
-          <div className="sc-kpi-foot">
-            {tx(
-              `Tổng cộng ${validOrdersCount} đơn hàng không hủy`,
-              `Total of ${validOrdersCount} active/completed orders`,
-            )}
-          </div>
-        </div>
+      <div>
+        <h2 className="sc-h2">{tx("Ước tính từ đơn hàng", "Order estimates")}</h2>
+        <p className="sc-subtitle">
+          {tx(
+            `${validOrdersCount} đơn không hủy · Tổng giá trị ${formatVND(totalRevenueVnd)}. Số liệu tham khảo, không phải số dư ví.`,
+            `${validOrdersCount} non-cancelled orders · Gross value ${formatVND(totalRevenueVnd)}. Estimates only, not your wallet balance.`,
+          )}
+        </p>
       </div>
 
       <div className="sc-filter-row">

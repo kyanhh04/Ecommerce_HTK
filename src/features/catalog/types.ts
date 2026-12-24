@@ -255,6 +255,7 @@ export interface ImageSearchProduct {
   name: string;
   description: string | null;
   imageUrls: string[];
+  matchedImageUrl?: string;
   minPriceVnd: number;
   similarityScore: number;
 }

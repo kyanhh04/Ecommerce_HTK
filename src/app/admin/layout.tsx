@@ -116,6 +116,12 @@ const adminNavList = [
     ),
   },
   {
+    href: "/admin/finance",
+    labelVi: "Ví và rút tiền",
+    labelEn: "Wallets & withdrawals",
+    icon: null,
+  },
+  {
     href: "/admin/reconciliation",
     labelVi: "Đối soát tài chính",
     labelEn: "Reconciliation",

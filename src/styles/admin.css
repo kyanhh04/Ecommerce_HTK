@@ -7571,6 +7571,18 @@
   min-width: 0;
 }
 
+.admin-member-tier {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .admin-contact-cell {
   display: flex;
   flex-direction: column;

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { LoyaltyWalletSummary } from "@/features/order/types";
 import type { Role, ThemeColors } from "@/features/user/types";
 
 export type UserStatus = "ACTIVE" | "INACTIVE" | "BANNED";
@@ -44,6 +45,7 @@ export interface AdminUser {
   gender?: "MALE" | "FEMALE" | "OTHER" | string | null;
   dateOfBirth?: string | null;
   role: Role;
+  tierCode?: NonNullable<LoyaltyWalletSummary["tier"]>["code"] | null;
   status: UserStatus;
   isEmailVerified?: boolean;
   phoneVerifiedAt?: string | null;
@@ -85,6 +87,7 @@ export interface QueryUsersParams {
   search?: string;
   role?: Role;
   status?: UserStatus;
+  includeTier?: boolean;
   page?: number;
   limit?: number;
   sortBy?: string;

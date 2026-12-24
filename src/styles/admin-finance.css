@@ -1,0 +1,172 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.af-page {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.af-page :is(h1, h2, h3, dl, p, dd, fieldset) {
+  margin: 0;
+}
+.af-page :is(h1, h2, h3, dd, summary, strong) {
+  font-weight: 600;
+}
+.af-page h1 {
+  font-size: 22px;
+}
+.af-page :is(h2, summary) {
+  font-size: 18px;
+}
+.af-page :is(p, dt) {
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 70ch;
+}
+.af-page :is(button, select, input, textarea) {
+  min-height: 44px;
+  padding: 8px 12px;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 4px;
+}
+.af-page :is(button, summary, select) {
+  cursor: pointer;
+}
+.af-page button:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+.af-page :is(button, select, input, textarea, summary, a):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.af-page button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+.af-page .af-primary {
+  background: var(--brand);
+  color: var(--surface);
+  border-color: var(--brand);
+}
+.af-page a {
+  color: var(--brand);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: underline;
+}
+.af-page summary {
+  min-height: 44px;
+  line-height: 44px;
+}
+.af-page label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.af-page [role="alert"] {
+  color: var(--error);
+}
+.af-heading,
+.af-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.af-heading {
+  justify-content: space-between;
+}
+.af-panel {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.af-panel > * + *,
+.af-page form > * + * {
+  margin-top: 12px;
+}
+.af-grid,
+.af-page fieldset {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.af-page .af-grid {
+  margin-block: 16px;
+}
+.af-grid dd {
+  font-size: 20px;
+}
+.af-page fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.af-wide {
+  grid-column: 1/-1;
+}
+.af-row {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.af-skeleton {
+  height: 164px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@media (min-width: 768px) {
+  .af-page {
+    font-size: 15px;
+    gap: 24px;
+  }
+  .af-page h1 {
+    font-size: 28px;
+  }
+  .af-page :is(h2, summary) {
+    font-size: 20px;
+  }
+  .af-panel {
+    padding: 20px;
+  }
+  .af-row {
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 16px;
+  }
+  .af-row > .af-actions {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+  }
+}

@@ -211,10 +211,16 @@ export async function getOrders(
   accessToken?: string,
   page = 1,
   pageSize = 20,
+  checkoutId?: string,
 ): Promise<ShopOrderPage> {
-  if (useMockData) return mockOrders;
+  if (useMockData) {
+    if (!checkoutId) return mockOrders;
+    const items = mockOrders.items.filter((order) => order.checkoutId === checkoutId);
+    return { ...mockOrders, items, total: items.length };
+  }
+  const filter = checkoutId ? `&checkoutId=${encodeURIComponent(checkoutId)}` : "";
   return gatewayRequest<ShopOrderPage>(
-    `/v1/orders?page=${page}&pageSize=${pageSize}`,
+    `/v1/orders?page=${page}&pageSize=${pageSize}${filter}`,
     {
       accessToken: resolveAccessToken(accessToken),
     },

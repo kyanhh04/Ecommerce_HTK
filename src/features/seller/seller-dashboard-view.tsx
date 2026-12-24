@@ -123,6 +123,12 @@ interface SellerDashboardViewProps {
   initialTab?: SellerTab;
 }
 
+function estimatedCommission(order: SellerOrder) {
+  const merchandise = order.itemTotalVnd ??
+    Math.max(0, order.shopTotalVnd - (order.shippingFeeVnd ?? 0));
+  return Math.round(merchandise * 0.05);
+}
+
 export function SellerDashboardView({
   initialTab = "overview",
 }: SellerDashboardViewProps) {
@@ -586,10 +592,6 @@ export function SellerDashboardView({
   const deliveredOrders = useMemo(
     () => orders.filter((o) => o.status === "DELIVERED"),
     [orders],
-  );
-  const deliveredRevenueVnd = useMemo(
-    () => deliveredOrders.reduce((sum, o) => sum + (o.shopTotalVnd || 0), 0),
-    [deliveredOrders],
   );
   const actionNeededOrders = useMemo(
     () =>
@@ -1730,8 +1732,7 @@ export function SellerDashboardView({
     for (const o of validOrders) {
       const shortOrder = formatShortOrderId(o.shopOrderId);
       const timeStr = formatDateTimeLocale(o.createdAt, locale);
-      const feeVnd = Math.round(o.shopTotalVnd * 0.04);
-      const netVnd = o.shopTotalVnd - feeVnd;
+      const feeVnd = estimatedCommission(o);
       const isDone = o.status === "DELIVERED";
 
       txs.push({
@@ -1739,16 +1740,16 @@ export function SellerDashboardView({
         time: timeStr,
         type: "COD_IN",
         typeLabel: isEn
-          ? `Order payout (${o.paymentMethod || "COD"})`
-          : `Tiền hàng (${o.paymentMethod || "COD"})`,
+          ? `Order estimate (${o.paymentMethod || "COD"})`
+          : `Tiền hàng dự tính (${o.paymentMethod || "COD"})`,
         orderId: shortOrder,
         source: o.address?.recipientName || (isEn ? "Buyer" : "Khách mua hàng"),
-        amount: `+${formatVND(netVnd)}`,
+        amount: `+${formatVND(o.shopTotalVnd)}`,
         amountClass: "green",
         statusLabel: isDone
           ? isEn
-            ? "Credited to wallet"
-            : "Đã cộng ví"
+            ? "See wallet history"
+            : "Xem lịch sử ví"
           : isEn
             ? "Pending settlement"
             : "Chờ đối soát",
@@ -1758,7 +1759,7 @@ export function SellerDashboardView({
         id: `#FEE-${o.shopOrderId.slice(0, 6).toUpperCase()}`,
         time: timeStr,
         type: "FEE",
-        typeLabel: isEn ? "Platform fee (4%)" : "Phí nền tảng (4%)",
+        typeLabel: isEn ? "Platform fee (5%)" : "Phí nền tảng (5%)",
         orderId: shortOrder,
         source: isEn ? `${platformName} System` : `Hệ thống ${platformName}`,
         amount: `-${formatVND(feeVnd)}`,
@@ -1823,21 +1824,6 @@ export function SellerDashboardView({
     return txs.filter((t) => t.type === financeFilter);
   }, [validOrders, shopLoyaltyReport, financeFilter, platformName, locale]);
 
-  const availableWalletBalanceVnd = useMemo(
-    () => Math.round(deliveredRevenueVnd * 0.96),
-    [deliveredRevenueVnd],
-  );
-
-  const pendingCodSettlementVnd = useMemo(() => {
-    return orders
-      .filter(
-        (o) =>
-          o.status === "CONFIRMED" ||
-          o.status === "PACKING" ||
-          o.status === "SHIPPING",
-      )
-      .reduce((sum, o) => sum + Math.round(o.shopTotalVnd * 0.96), 0);
-  }, [orders]);
 
   // Settings (Cài đặt shop) save handler -> calls real PUT /v1/shops/me
   const [pickupMethod, setPickupMethod] = useState<"PICKUP" | "DROPOFF">("PICKUP");
@@ -3299,7 +3285,7 @@ export function SellerDashboardView({
                             </div>
                             <div style={{ display: "flex", justifyContent: "space-between" }}>
                               <span style={{ color: "#71717a" }}>
-                                {tx("Phí nền tảng (4%)", "Platform fee (4%)")}
+                                {tx("Phí nền tảng (5%)", "Platform fee (5%)")}
                               </span>
                               <span
                                 style={{
@@ -3308,7 +3294,7 @@ export function SellerDashboardView({
                                   fontVariantNumeric: "tabular-nums",
                                 }}
                               >
-                                -{formatVND(Math.round(selectedOrder.shopTotalVnd * 0.04))}
+                                -{formatVND(selectedOrderSettlement?.commissionVnd ?? estimatedCommission(selectedOrder))}
                               </span>
                             </div>
                             <div
@@ -3323,12 +3309,12 @@ export function SellerDashboardView({
                             >
                               <div>
                                 <div style={{ fontSize: 15, fontWeight: 700 }}>
-                                  {tx("Thực nhận ví shop", "Net shop payout")}
+                                  {tx("Tổng tiền shop được hưởng", "Net shop payout")}
                                 </div>
                                 <div style={{ fontSize: 12, color: "#71717a" }}>
                                   {tx(
-                                    "Cộng vào số dư khả dụng khi đơn giao thành công",
-                                    "Credited to available balance upon delivery",
+                                    "Khả dụng sau 72 giờ kể từ lúc giao nếu đủ điều kiện đối soát",
+                                    "Available 72 hours after delivery if settlement conditions are met",
                                   )}
                                 </div>
                               </div>
@@ -3340,7 +3326,9 @@ export function SellerDashboardView({
                                   fontVariantNumeric: "tabular-nums",
                                 }}
                               >
-                                {formatVND(Math.round(selectedOrder.shopTotalVnd * 0.96))}
+                                {selectedOrderSettlement?.sellerDueVnd !== undefined
+                                  ? formatVND(selectedOrderSettlement.sellerDueVnd + selectedOrderSettlement.sellerPaidVnd)
+                                  : tx("Chờ đối soát", "Pending settlement")}
                               </div>
                             </div>
                           </div>
@@ -5932,13 +5920,10 @@ export function SellerDashboardView({
 
             {activeTab === "finance" && (
               <SellerFinanceTab
-                availableWalletBalanceVnd={availableWalletBalanceVnd}
-                deliveredOrdersCount={deliveredOrders.length}
                 financeFilter={financeFilter}
                 financeTransactions={financeTransactions}
                 locale={locale}
                 onChangeFilter={setFinanceFilter}
-                pendingCodSettlementVnd={pendingCodSettlementVnd}
                 shopLoyalty={shopLoyalty}
                 shopLoyaltyReport={shopLoyaltyReport}
                 shopName={shopName}

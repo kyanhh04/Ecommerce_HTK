@@ -31,6 +31,7 @@ import { cancelOrder, getCheckout, getOrder, openOrderDispute } from "./data";
 import {
   findBuyerShipmentForOrder,
   getBookingStateLabel,
+  getBuyerShipment,
   getBuyerShipmentEvents,
   getProviderDisplayName,
   isCarrierSimulatorEnabled,
@@ -48,6 +49,14 @@ interface OrderDetailViewProps {
   customerName?: string;
   phone?: string;
   address?: string;
+}
+
+async function loadOrderWithShipment(orderId: string) {
+  const order = await getOrder(orderId);
+  const shipment = order?.shipmentId
+    ? await getBuyerShipment(order.shipmentId).catch(() => null)
+    : await findBuyerShipmentForOrder(orderId);
+  return { data: order, ship: shipment };
 }
 
 function getOrderStatusLabel(status: string, locale: SupportedLocale): string {
@@ -204,10 +213,7 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
     setErrorMsg(null);
     setTrackingError(false);
     try {
-      const [data, ship] = await Promise.all([
-        getOrder(orderId),
-        findBuyerShipmentForOrder(orderId),
-      ]);
+      const { data, ship } = await loadOrderWithShipment(orderId);
       if (!data) {
         setErrorMsg(tx("Không tìm thấy đơn hàng.", "Order not found."));
       } else {
@@ -260,10 +266,7 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
     if (!orderId) return;
     setRefreshingTracking(true);
     try {
-      const [data, ship] = await Promise.all([
-        getOrder(orderId),
-        findBuyerShipmentForOrder(orderId),
-      ]);
+      const { data, ship } = await loadOrderWithShipment(orderId);
       if (data) setOrder(data);
       setShipment(ship);
       if (ship) {
@@ -460,6 +463,11 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
     ["PENDING", "NOT_STARTED", "FAILED"].includes(order.paymentStatus);
   const canCancel = ["PENDING", "CONFIRMED", "PACKING"].includes(order.status);
   const isDelivered = order.status === "DELIVERED";
+  const canOpenSimulator =
+    isCarrierSimulatorEnabled() &&
+    (shipment?.provider === "SIMULATOR" ||
+      (order.shippingProvider === "SIMULATOR" &&
+        (order.shipmentId || ["CONFIRMED", "PACKING"].includes(order.status))));
 
   return (
     <div className="order-detail-page-wrapper">
@@ -687,22 +695,17 @@ export function OrderDetailView({ orderId = "" }: OrderDetailViewProps) {
                     refreshing={refreshingTracking}
                     shipment={shipment}
                   />
-
-                  {isCarrierSimulatorEnabled() &&
-                    shipment.provider === "SIMULATOR" && (
-                      <Link
-                        className="od-link od-simulator"
-                        href={`/carrier-simulator?shipmentId=${encodeURIComponent(shipment.shipmentId)}`}
-                        rel="noopener noreferrer"
-                        target="_blank"
-                      >
-                        {tx(
-                          "Mở cổng giả lập vận chuyển",
-                          "Open carrier simulator",
-                        )}
-                      </Link>
-                    )}
                 </>
+              )}
+              {canOpenSimulator && (
+                <Link
+                  className="od-link od-simulator"
+                  href={`/carrier-simulator?checkoutId=${encodeURIComponent(order.checkoutId)}&shopOrderId=${encodeURIComponent(order.shopOrderId)}`}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {tx("Mở cổng giả lập vận chuyển", "Open carrier simulator")}
+                </Link>
               )}
             </section>
 

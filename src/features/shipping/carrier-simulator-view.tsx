@@ -23,6 +23,8 @@ import { GatewayError } from "@/lib/api/client";
 import { useI18n } from "@/lib/i18n/client";
 import { formatVnd } from "@/lib/format";
 import { toast as globalToast } from "@/lib/toast";
+import { getOrders } from "@/features/order/data";
+import type { ShopOrderSummary } from "@/features/order/types";
 import { getStoredSession, hasAuthSession } from "@/features/user/auth-client";
 import {
   advanceSimulatorShipment,
@@ -40,14 +42,62 @@ function isTerminalStatus(status: ShipmentView["status"]): boolean {
   return status === "DELIVERED" || status === "RETURNED" || status === "CANCELLED";
 }
 
+type SimulatorRow = Pick<
+  ShopOrderSummary,
+  "shopOrderId" | "checkoutId" | "shopId" | "shopName" | "shipmentId"
+> & {
+  shipment?: ShipmentView;
+  createdAt?: string;
+};
+
+// Order and shipment pages can arrive in different orders, even for one checkout.
+function mergeRows(
+  previous: SimulatorRow[],
+  orders: ShopOrderSummary[],
+  shipments: ShipmentView[],
+): SimulatorRow[] {
+  const rows = new Map(previous.map((row) => [row.shopOrderId, row]));
+  for (const order of orders) {
+    if (order.shippingProvider !== "SIMULATOR") continue;
+    const { shopOrderId, shopId, checkoutId, shopName, createdAt, shipmentId } = order;
+    const existing = rows.get(shopOrderId);
+    if (existing) {
+      rows.set(shopOrderId, { ...existing, shopName });
+    } else if (shipmentId || ["CONFIRMED", "PACKING"].includes(order.status)) {
+      rows.set(shopOrderId, { shopOrderId, shopId, checkoutId, shopName, createdAt, shipmentId });
+    }
+  }
+  for (const shipment of shipments) {
+    const { shopOrderId, checkoutId, shopId, createdAt } = shipment;
+    rows.set(shopOrderId, {
+      shopOrderId, checkoutId, shopId, createdAt, shipment,
+      shopName: rows.get(shopOrderId)?.shopName,
+    });
+  }
+  return [...rows.values()].sort((a, b) =>
+    (b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
+  );
+}
+
 export function CarrierSimulatorView() {
-  const { locale, tx } = useI18n();
   const searchParams = useSearchParams();
+  return <SimulatorList key={searchParams.toString()} searchParams={searchParams} />;
+}
+
+function SimulatorList({ searchParams }: { searchParams: ReturnType<typeof useSearchParams> }) {
+  const { locale, tx } = useI18n();
   const simulatorEnabled = isCarrierSimulatorEnabled();
 
-  const [shipments, setShipments] = useState<ShipmentView[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [events, setEvents] = useState<ShipmentEventItem[]>([]);
+  const [allRows, setRows] = useState<SimulatorRow[]>([]);
+  // Keep names across pages, but never label an already booked order as waiting.
+  const rows = useMemo(
+    () => allRows.filter((row) => row.shipment || !row.shipmentId),
+    [allRows],
+  );
+  const [nextPage, setNextPage] = useState<number | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const [history, setHistory] = useState<{ id: string; events: ShipmentEventItem[] } | null>(null);
+  const [eventRefresh, setEventRefresh] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [noteDraft, setNoteDraft] = useState("");
   const [loadingList, setLoadingList] = useState(true);
@@ -60,12 +110,22 @@ export function CarrierSimulatorView() {
 
   const requestedShipmentId = searchParams.get("shipmentId") ?? "";
   const requestedTracking = searchParams.get("trackingCode") ?? "";
+  const checkoutId = searchParams.get("checkoutId")?.toLowerCase() || undefined;
+  const requestedOrderId = searchParams.get("shopOrderId") ?? "";
+  const selectedRow =
+    rows.find((row) => row.shopOrderId === selectedOrderId) ??
+    rows.find((row) => row.shopOrderId === requestedOrderId) ??
+    rows.find((row) => row.shipment?.shipmentId === requestedShipmentId) ??
+    rows.find((row) => row.shipment?.trackingCode === requestedTracking) ??
+    (requestedOrderId || requestedShipmentId || requestedTracking ? undefined : rows[0]);
+  const selectedShipment = selectedRow?.shipment;
+  const selectedId = selectedShipment?.shipmentId ?? "";
 
   const showToast = useCallback((msg: string) => {
     globalToast.show(msg);
   }, []);
 
-  const loadShipments = useCallback(async () => {
+  const loadShipments = useCallback(async (page = 1) => {
     if (!simulatorEnabled) {
       setLoadingList(false);
       return;
@@ -79,20 +139,26 @@ export function CarrierSimulatorView() {
     setLoadingList(true);
     setErrorMsg(null);
     try {
-      const page = await listSimulatorShipments(1, 30);
-      const items = page.items ?? [];
-      setShipments(items);
-      setSelectedId((prev) => {
-        if (prev && items.some((s) => s.shipmentId === prev)) return prev;
-        if (requestedShipmentId && items.some((s) => s.shipmentId === requestedShipmentId)) {
-          return requestedShipmentId;
-        }
-        if (requestedTracking) {
-          const byCode = items.find((s) => s.trackingCode === requestedTracking);
-          if (byCode) return byCode.shipmentId;
-        }
-        return items[0]?.shipmentId ?? "";
-      });
+      const pageSize = 50;
+      const [shipmentPage, orderPage] = await Promise.all([
+        listSimulatorShipments(page, pageSize, undefined, checkoutId),
+        session?.user?.role === "ADMIN"
+          ? null
+          : getOrders(undefined, page, pageSize, checkoutId).catch(() => {
+              setErrorMsg(tx(
+                "Không tải được đơn đang chờ tạo vận đơn. Hãy tải lại.",
+                "Could not load orders awaiting booking. Please reload.",
+              ));
+              return null;
+            }),
+      ]);
+      setRows((previous) =>
+        mergeRows(page === 1 ? [] : previous, orderPage?.items ?? [], shipmentPage.items),
+      );
+      const moreShipments = shipmentPage.hasMore ?? shipmentPage.items.length === pageSize;
+      setNextPage(moreShipments || (orderPage && orderPage.total > page * pageSize)
+        ? page + 1
+        : null);
     } catch (err) {
       if (err instanceof GatewayError && err.status === 401) {
         setIsUnauthenticated(true);
@@ -109,25 +175,7 @@ export function CarrierSimulatorView() {
     } finally {
       setLoadingList(false);
     }
-  }, [requestedShipmentId, requestedTracking, simulatorEnabled, tx]);
-
-  const loadSelectedEvents = useCallback(async (shipmentId: string) => {
-    if (!shipmentId) {
-      setEvents([]);
-      return;
-    }
-    setLoadingEvents(true);
-    try {
-      const page = await getBuyerShipmentEvents(shipmentId, { pageSize: 30 }).catch(
-        () => getSellerShipmentEvents(shipmentId),
-      );
-      setEvents(page.items ?? []);
-    } catch {
-      setEvents([]);
-    } finally {
-      setLoadingEvents(false);
-    }
-  }, []);
+  }, [checkoutId, simulatorEnabled, tx]);
 
   useEffect(() => {
     let active = true;
@@ -147,18 +195,24 @@ export function CarrierSimulatorView() {
     const syncEvents = async () => {
       await Promise.resolve();
       if (!active) return;
-      await loadSelectedEvents(selectedId);
+      if (!selectedId) return;
+      setLoadingEvents(true);
+      try {
+        const page = await getBuyerShipmentEvents(selectedId, { pageSize: 30 }).catch(
+          () => getSellerShipmentEvents(selectedId),
+        );
+        if (active) setHistory({ id: selectedId, events: page.items ?? [] });
+      } catch {
+        if (active) setHistory(null);
+      } finally {
+        if (active) setLoadingEvents(false);
+      }
     };
     void syncEvents();
     return () => {
       active = false;
     };
-  }, [selectedId, loadSelectedEvents]);
-
-  const selectedShipment = useMemo(
-    () => shipments.find((s) => s.shipmentId === selectedId) ?? null,
-    [shipments, selectedId],
-  );
+  }, [selectedId, eventRefresh]);
 
   const handleAdvance = useCallback(
     async (action: SimulatorAdvanceAction, targetId = selectedId) => {
@@ -170,15 +224,17 @@ export function CarrierSimulatorView() {
           action,
           note: noteDraft,
         });
-        setShipments((prev) =>
+        setRows((prev) =>
           prev.map((item) =>
-            item.shipmentId === updated.shipmentId ? updated : item,
+            item.shipment?.shipmentId === updated.shipmentId
+              ? { ...item, shipment: updated }
+              : item,
           ),
         );
         if (action === "FAIL" || action === "RETURN") {
           setNoteDraft("");
         }
-        await loadSelectedEvents(targetId);
+        setEventRefresh((value) => value + 1);
         showToast(getShortStatusLabel(updated.status, locale));
         if (isTerminalStatus(updated.status)) {
           setAutoDemoId((cur) => (cur === updated.shipmentId ? null : cur));
@@ -194,7 +250,7 @@ export function CarrierSimulatorView() {
         setAdvancingAction(null);
       }
     },
-    [advancingAction, loadSelectedEvents, locale, noteDraft, selectedId, showToast, tx],
+    [advancingAction, locale, noteDraft, selectedId, showToast, tx],
   );
 
   const isAutoDemoRunning = Boolean(
@@ -215,15 +271,14 @@ export function CarrierSimulatorView() {
 
   const filteredShipments = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return shipments;
-    return shipments.filter(
-      (s) =>
-        (s.trackingCode ?? "").toLowerCase().includes(q) ||
-        s.shopOrderId.toLowerCase().includes(q) ||
-        (s.route?.fromLabel ?? "").toLowerCase().includes(q) ||
-        (s.route?.toLabel ?? "").toLowerCase().includes(q),
+    if (!q) return rows;
+    return rows.filter((row) =>
+      [
+        row.shopName, row.shopId, row.shopOrderId, row.checkoutId,
+        row.shipment?.trackingCode, row.shipment?.route?.fromLabel, row.shipment?.route?.toLabel,
+      ].some((value) => value?.toLowerCase().includes(q)),
     );
-  }, [searchTerm, shipments]);
+  }, [searchTerm, rows]);
 
   if (!simulatorEnabled) {
     return (
@@ -278,7 +333,7 @@ export function CarrierSimulatorView() {
         >
           {loadingList
             ? tx("Đang tải...", "Loading...")
-            : tx("Tải lại", "Reload")}
+            : errorMsg ? tx("Thử lại", "Retry") : tx("Tải lại", "Reload")}
         </button>
       </div>
 
@@ -336,10 +391,15 @@ export function CarrierSimulatorView() {
               gap: 10,
             }}
           >
+            {checkoutId && (
+              <Link href="/carrier-simulator" style={{ color: "var(--brand)", fontSize: 14 }}>
+                {tx("Xem tất cả đơn", "View all orders")}
+              </Link>
+            )}
             <input
               onChange={(e) => setSearchTerm(e.target.value)}
-              aria-label={tx("Tìm vận đơn", "Search shipments")}
-              placeholder={tx("Mã vận đơn hoặc tỉnh, thành", "Tracking code or province")}
+              aria-label={tx("Tìm đơn hàng hoặc vận đơn", "Search orders or shipments")}
+              placeholder={tx("Tên shop, mã đơn hoặc mã vận đơn", "Shop, order or tracking code")}
               style={{
                 minHeight: 44,
                 width: "100%",
@@ -352,33 +412,42 @@ export function CarrierSimulatorView() {
               value={searchTerm}
             />
 
-            {filteredShipments.length === 0 ? (
+            {loadingList && rows.length === 0 ? (
+              <div role="status" aria-label={tx("Đang tải vận đơn...", "Loading shipments...")}>
+                {[1, 2].map((key) => (
+                  <div key={key} style={{ height: 96, marginBottom: 8, background: "var(--background)" }} />
+                ))}
+              </div>
+            ) : filteredShipments.length === 0 ? (
               <p style={{ margin: "8px 0", fontSize: 13, color: "#64748b" }}>
-                {loadingList
-                  ? tx("Đang tải vận đơn...", "Loading shipments...")
-                  : searchTerm.trim()
-                    ? tx("Không tìm thấy vận đơn.", "No matching shipments.")
-                    : tx("Chưa có vận đơn.", "No shipments yet.")}
+                {searchTerm.trim()
+                  ? tx("Không tìm thấy đơn phù hợp.", "No matching orders.")
+                  : tx("Chưa có đơn vận chuyển giả lập.", "No simulator orders yet.")}
               </p>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {filteredShipments.map((item) => {
-                  const active = item.shipmentId === selectedId;
+                {filteredShipments.map((row) => {
+                  const item = row.shipment;
+                  const active = row.shopOrderId === selectedRow?.shopOrderId;
                   return (
                     <button
-                      key={item.shipmentId}
+                      key={row.shopOrderId}
+                      aria-pressed={active}
+                      disabled={Boolean(advancingAction)}
                       onClick={() => {
                         setAutoDemoId(null);
-                        setSelectedId(item.shipmentId);
+                        if (!active) setNoteDraft("");
+                        setSelectedOrderId(row.shopOrderId);
                       }}
                       style={{
                         textAlign: "left",
-                        padding: "10px 12px",
-                        borderRadius: 9,
+                        overflowWrap: "anywhere",
+                        padding: 12,
+                        borderRadius: 4,
                         border: active
-                          ? "2px solid #0d9488"
-                          : "1px solid #e2e8f0",
-                        background: active ? "#f0fdfa" : "#fff",
+                          ? "2px solid var(--brand)"
+                          : "1px solid var(--border)",
+                        background: "var(--surface)",
                         cursor: "pointer",
                         display: "flex",
                         flexDirection: "column",
@@ -395,34 +464,52 @@ export function CarrierSimulatorView() {
                           gap: 8,
                         }}
                       >
-                        <strong style={{ fontSize: 13, color: "var(--brand)", overflowWrap: "anywhere" }}>
-                          {item.trackingCode || item.shipmentId.slice(0, 12)}
+                        <strong style={{ fontSize: 14, color: "var(--text)" }}>
+                          {row.shopName || `Shop #${row.shopId.slice(0, 8).toUpperCase()}`}
                         </strong>
                         <span
                           style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: "2px 7px",
-                            borderRadius: 999,
-                            background: "#f1f5f9",
-                            color: "#334155",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            padding: "4px 8px",
+                            borderRadius: 4,
+                            background: "var(--background)",
+                            color: "var(--muted)",
                           }}
                         >
-                          {getShortStatusLabel(item.status, locale)}
+                          {item
+                            ? getShortStatusLabel(item.status, locale)
+                            : tx("Chờ tạo vận đơn", "Awaiting booking")}
                         </span>
                       </div>
-                      {item.route && (
+                      <span style={{ fontSize: 13, color: "var(--brand)" }}>
+                        {tx("Đơn", "Order")} #{row.shopOrderId.slice(0, 8).toUpperCase()}
+                        {item?.trackingCode && ` · ${item.trackingCode}`}
+                      </span>
+                      {item?.route && (
                         <div style={{ fontSize: 12, color: "#475569" }}>
                           {item.route.fromProvince} → {item.route.toProvince}
                         </div>
                       )}
-                      <div style={{ fontSize: 11.5, color: "#64748b" }}>
-                        COD: {formatVnd(item.codAmountVnd)}
-                      </div>
+                      {item && (
+                        <span style={{ fontSize: 12, color: "var(--muted)", fontVariantNumeric: "tabular-nums" }}>
+                          COD: {formatVnd(item.codAmountVnd)}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+            )}
+            {nextPage && (
+              <button
+                type="button"
+                disabled={loadingList}
+                onClick={() => void loadShipments(nextPage)}
+                style={{ minHeight: 44, color: "var(--brand)", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 4 }}
+              >
+                {tx("Xem thêm", "Load more")}
+              </button>
             )}
           </section>
 
@@ -456,7 +543,25 @@ export function CarrierSimulatorView() {
               </div>
             )}
 
-            {!selectedShipment ? (
+            {selectedRow && (
+              <strong style={{ color: "var(--text)", fontSize: 14 }}>
+                {selectedRow.shopName || `Shop #${selectedRow.shopId.slice(0, 8).toUpperCase()}`}
+                {" · "}{tx("Đơn", "Order")} #{selectedRow.shopOrderId.slice(0, 8).toUpperCase()}
+              </strong>
+            )}
+            {selectedRow && !selectedShipment ? (
+              <>
+                <p style={{ margin: 0, color: "var(--muted)" }}>
+                  {tx(
+                    "Shop chưa tạo vận đơn cho đơn này. Bạn có thể giả lập giao hàng sau khi shop tạo vận đơn.",
+                    "This shop hasn't booked a shipment yet. Simulation will be available once it does.",
+                  )}
+                </p>
+                <Link href={`/orders/${encodeURIComponent(selectedRow.shopOrderId)}`} style={{ color: "var(--brand)" }}>
+                  {tx("Xem đơn hàng", "View order")}
+                </Link>
+              </>
+            ) : !selectedShipment ? (
               <p style={{ margin: 0, fontSize: 14, color: "#64748b" }}>
                 {tx(
                   "Chọn vận đơn để bắt đầu.",
@@ -672,11 +777,12 @@ export function CarrierSimulatorView() {
                 )}
 
                 <TrackingVisualizer
+                  key={selectedShipment.shipmentId}
                   compact
-                  events={events}
+                  events={history?.id === selectedId ? history.events : []}
                   livePolling={autoDemoId === selectedShipment.shipmentId}
                   locale={locale}
-                  onRefresh={() => void loadSelectedEvents(selectedShipment.shipmentId)}
+                  onRefresh={() => setEventRefresh((value) => value + 1)}
                   refreshing={loadingEvents}
                   shipment={selectedShipment}
                 />

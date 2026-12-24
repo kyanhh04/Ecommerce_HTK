@@ -54,7 +54,7 @@ function ensureAdminSession(): string | undefined {
   return getSessionAccessToken(session);
 }
 
-function adminRequest<T>(
+export function adminRequest<T>(
   path: `/v1/${string}`,
   options: RequestInit = {},
 ): Promise<T> {
@@ -115,6 +115,7 @@ export async function adminGetUsers(
       search: params.search,
       role: params.role,
       status: params.status,
+      includeTier: params.includeTier ? "true" : undefined,
       page: params.page,
       limit: params.limit,
       sortBy: params.sortBy,

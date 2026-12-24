@@ -73,6 +73,7 @@ export interface SearchProductItem {
   specialBadge?: string;
   discountBadge?: string;
   similarityScore?: number;
+  imageMatchesScore?: boolean;
   createdAt?: string;
   defaultSkuId?: string;
   recommendationPosition?: number;
@@ -563,6 +564,7 @@ export function SearchClientView({
     (
       p: ProductSummary,
       similarityScore?: number,
+      matchedImageUrl?: string,
     ): SearchProductItem => {
       const catName =
         categoryMap.get(p.categoryId) ||
@@ -601,6 +603,11 @@ export function SearchClientView({
             ? shop.ratingAvg
             : null;
 
+      const matchedPhoto =
+        matchedImageUrl && p.imageUrls?.includes(matchedImageUrl)
+          ? matchedImageUrl
+          : undefined;
+
       return {
         id: p.productId,
         name: p.name,
@@ -613,10 +620,11 @@ export function SearchClientView({
         salesCount: typeof p.soldCount === "number" && p.soldCount >= 0 ? p.soldCount : 0,
         currentPrice,
         originalPrice,
-        imageUrl: p.imageUrls?.[0] || null,
+        imageUrl: matchedPhoto || p.imageUrls?.[0] || null,
         specialBadge: p.originBadge?.trim() || undefined,
         discountBadge: discountPct >= 5 ? `-${discountPct}%` : undefined,
         similarityScore,
+        imageMatchesScore: Boolean(matchedPhoto) || p.imageUrls?.length === 1,
         createdAt: p.createdAt,
         defaultSkuId: p.defaultSkuId,
       };
@@ -644,6 +652,7 @@ export function SearchClientView({
           minPriceVnd: item.minPriceVnd,
         },
         item.similarityScore,
+        item.matchedImageUrl,
       );
     });
   }, [imageSearchItems, mapProductToSearchItem, rawProductMap]);
@@ -1106,6 +1115,10 @@ export function SearchClientView({
   };
 
   const renderProductCard = (prod: SearchProductItem) => {
+    const displayScore =
+      prod.imageMatchesScore && prod.imageUrl && !failedImageIds[prod.id]
+        ? prod.similarityScore
+        : undefined;
     const impressionRef =
       canTraceRelated && typeof prod.recommendationPosition === "number"
         ? getRelatedImpressionRef(prod.id, prod.recommendationPosition)
@@ -1149,24 +1162,24 @@ export function SearchClientView({
           )}
 
           {/* Top float badges (strictly from real API fields) */}
-          {(prod.similarityScore !== undefined ||
+          {(displayScore !== undefined ||
             prod.specialBadge ||
             prod.discountBadge) && (
             <div className="product-badge-float-left">
-              {prod.similarityScore !== undefined && (
+              {displayScore !== undefined && (
                 <span
                   className="badge-tag-similarity"
                   title={tx(
-                    "Điểm tương đồng hình ảnh tham khảo",
-                    "Visual similarity reference score",
+                    "Điểm giống nhau giữa hai ảnh, không phải xác suất đúng sản phẩm.",
+                    "Visual similarity score, not the probability of an exact product match.",
                   )}
                 >
-                  {tx("Tương đồng", "Match")}{" "}
+                  {tx("Độ khớp", "Match score")}:{" "}
                   {Math.max(
                     0,
-                    Math.min(100, Math.round(prod.similarityScore * 100)),
+                    Math.min(100, Math.round(displayScore * 100)),
                   )}
-                  %
+                  /100
                 </span>
               )}
               {prod.specialBadge && (

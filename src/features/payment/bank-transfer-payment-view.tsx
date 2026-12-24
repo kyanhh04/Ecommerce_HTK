@@ -142,11 +142,12 @@ export function BankTransferPaymentView() {
         ? checkout.payment.action
         : null;
 
-  const isLocalhost =
+  const canSimulate =
     process.env.NEXT_PUBLIC_ALLOW_PAYMENT_SIMULATOR === "true" ||
     (typeof window !== "undefined" &&
       (window.location.hostname === "localhost" ||
         window.location.hostname === "127.0.0.1"));
+  const closed = session?.status === "FAILED" || session?.status === "EXPIRED" || countdown === "00:00";
 
   const handleSimulateBankPaid = async () => {
     if (!paymentId || isSimulating) return;
@@ -235,12 +236,12 @@ export function BankTransferPaymentView() {
               <div className="pay-banner is-bank">
                 <div>
                   <h1 className="pay-banner-title">
-                    {tx("Quét mã QR để chuyển khoản", "Scan QR code to transfer")}
+                    {tx("Thanh toán cho sàn HTK", "Pay the HTK marketplace")}
                   </h1>
                   <p className="pay-banner-sub">
                     {tx(
-                      "Mở ứng dụng ngân hàng bất kỳ, quét mã VietQR hoặc nhập đúng nội dung bên dưới",
-                      "Open any banking app, scan the VietQR code or enter the exact details below",
+                      "Chỉ thanh toán một lần cho toàn bộ đơn hàng, kể cả khi mua từ nhiều shop.",
+                      "Pay once for the entire checkout, even when buying from multiple shops.",
                     )}
                   </p>
                 </div>
@@ -253,23 +254,34 @@ export function BankTransferPaymentView() {
               </div>
 
               <div className="pay-card-body">
-                {bankAction ? (
+                {canSimulate && !closed && (
+                  <p role="note" style={{ margin: "0 0 16px", color: "var(--text)", lineHeight: 1.5 }}>
+                    {tx(
+                      "Để thử nghiệm, chọn “Mô phỏng thanh toán” bên dưới. Không chuyển tiền bằng ứng dụng ngân hàng vì giao dịch đó dùng tiền thật.",
+                      "For a demo, choose “Simulate payment” below. Do not use a banking app: bank transfers move real money.",
+                    )}
+                  </p>
+                )}
+                {closed ? (
+                  <p role="alert">{tx("Phiên thanh toán đã kết thúc. Không chuyển tiền vào mã cũ.", "Payment session closed. Do not use the old QR code.")}</p>
+                ) : session?.provider === "SIMULATOR" ? (
+                  <p>{tx("Đây là giao dịch mô phỏng. Không cần chuyển khoản.", "This is a simulation. No bank transfer is needed.")}</p>
+                ) : bankAction ? (
                   <div className="pay-qr-layout">
                     <div className="pay-qr-box">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        alt={tx("Mã QR chuyển khoản VietQR", "VietQR bank transfer QR code")}
-                        className="pay-qr-img"
-                        src={
-                          bankAction.qrImageUrl ||
-                          `https://img.vietqr.io/image/${bankAction.bankBin || "970422"}-${bankAction.accountNumber}-compact2.png?amount=${bankAction.amountVnd}&addInfo=${encodeURIComponent(bankAction.transferContent)}&accountName=${encodeURIComponent(bankAction.accountHolder)}`
-                        }
-                      />
+                      {bankAction.qrImageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          alt={tx("Mã QR chuyển khoản VietQR", "VietQR bank transfer QR code")}
+                          className="pay-qr-img"
+                          src={bankAction.qrImageUrl}
+                        />
+                      )}
                       <span className="pay-qr-caption">
-                        {tx(
+                        {bankAction.qrImageUrl ? tx(
                           "Mã QR đã điền sẵn số tiền & nội dung chuyển khoản",
                           "QR code already includes amount & transfer note",
-                        )}
+                        ) : tx("Không có mã QR cho giao dịch này.", "No QR code is available for this transaction.")}
                       </span>
                     </div>
 
@@ -302,7 +314,7 @@ export function BankTransferPaymentView() {
                       <div className="pay-info-row">
                         <div>
                           <div className="pay-info-label">
-                            {tx("Chủ tài khoản", "Account holder")}
+                            {tx("Chủ tài khoản thu hộ của sàn", "Marketplace account holder")}
                           </div>
                           <div className="pay-info-value">{bankAction.accountHolder}</div>
                         </div>
@@ -358,20 +370,22 @@ export function BankTransferPaymentView() {
                   </p>
                 )}
 
-                <div className="pay-status-bar">
+                {!closed && <div className="pay-status-bar">
                   <span className="pay-pulse-dot" />
                   <span>
                     {isPaid
                       ? tx(
-                          "Đã nhận chuyển khoản thành công! Đang hoàn tất đơn hàng...",
-                          "Transfer received! Finalizing your order...",
+                          "Đã xác nhận thanh toán. Đang hoàn tất đơn hàng…",
+                          "Payment confirmed. Finalizing your order…",
                         )
+                      : session?.provider === "SIMULATOR"
+                        ? tx("Đang chờ xác nhận mô phỏng.", "Waiting for demo confirmation.")
                       : tx(
                           "Hệ thống đang tự động chờ biến động số dư — sau khi chuyển khoản xong trang sẽ tự động hoàn tất.",
                           "Waiting automatically for incoming transfer — this page will complete as soon as payment arrives.",
                         )}
                   </span>
-                </div>
+                </div>}
 
                 {errorMsg && (
                   <p style={{ color: "#b91c1c", fontSize: 13, margin: "12px 0 0" }}>
@@ -380,7 +394,7 @@ export function BankTransferPaymentView() {
                 )}
 
                 <div className="pay-actions-row">
-                  {isLocalhost && !isPaid && (
+                  {canSimulate && !isPaid && session?.status === "PENDING" && countdown !== "00:00" && (
                     <button
                       className="pay-btn-primary"
                       disabled={isSimulating}
@@ -390,8 +404,8 @@ export function BankTransferPaymentView() {
                       {isSimulating
                         ? tx("Đang xác nhận...", "Confirming...")
                         : tx(
-                            "Xác nhận đã chuyển khoản (Sandbox)",
-                            "Confirm bank transfer (Sandbox)",
+                            "Mô phỏng thanh toán",
+                            "Simulate payment",
                           )}
                     </button>
                   )}

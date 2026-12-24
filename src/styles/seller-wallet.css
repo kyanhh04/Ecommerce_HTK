@@ -1,0 +1,142 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.seller-wallet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.seller-wallet :is(h2, p, dl, dd, ul) {
+  margin: 0;
+}
+.seller-wallet h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.seller-wallet :is(p, dt, small) {
+  color: var(--muted);
+  font-size: 13px;
+}
+.seller-wallet p {
+  max-width: 70ch;
+}
+.seller-wallet :is(.sw-controls, .sw-heading) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seller-wallet .sw-heading {
+  justify-content: space-between;
+}
+.seller-wallet :is(button, input) {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
+.seller-wallet :is(button, input):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.seller-wallet button:not(:disabled) {
+  cursor: pointer;
+}
+.seller-wallet button:disabled {
+  color: var(--muted);
+  background: var(--background);
+  cursor: not-allowed;
+}
+.seller-wallet button[aria-pressed="true"] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.seller-wallet button.sw-submit:not(:disabled) {
+  background: var(--brand);
+  color: var(--surface);
+  border-color: var(--brand);
+}
+.seller-wallet input {
+  flex: 1 1 120px;
+  width: 100%;
+  max-width: 260px;
+}
+.seller-wallet .sw-balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 16px;
+  background: var(--background);
+  padding: 16px;
+}
+.seller-wallet dd {
+  font-size: 18px;
+  font-weight: 600;
+}
+.seller-wallet .sw-balances div:first-child dd {
+  color: var(--brand);
+}
+.seller-wallet form {
+  display: grid;
+  gap: 8px;
+}
+.seller-wallet [role="alert"] {
+  color: var(--error);
+}
+.seller-wallet [role="alert"]:empty {
+  display: none;
+}
+.seller-wallet ul {
+  list-style: none;
+  padding: 0;
+}
+.seller-wallet li {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.seller-wallet li :is(span, small) {
+  display: block;
+}
+.seller-wallet .sw-skeleton {
+  min-height: 140px;
+  background: var(--background);
+  padding: 16px;
+}
+@media (min-width: 640px) {
+  .seller-wallet {
+    padding: 24px;
+  }
+  .seller-wallet li {
+    grid-template-columns: 1fr 1fr;
+  }
+  .seller-wallet li > div:last-child {
+    text-align: right;
+  }
+}

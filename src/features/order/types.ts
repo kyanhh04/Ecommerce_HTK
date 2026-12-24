@@ -121,6 +121,8 @@ export interface ShopOrderSummary {
   checkoutId: string;
   shopId: string;
   shopName?: string;
+  shippingProvider?: ShippingQuoteSnapshot["provider"] | null;
+  shipmentId?: string | null;
   status: string;
   paymentStatus: string;
   shopTotalVnd: number;

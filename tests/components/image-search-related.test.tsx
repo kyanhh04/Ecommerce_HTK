@@ -19,7 +19,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchClientView } from "@/features/catalog/search-client-view";
-import { getPublicShops, searchCatalogProducts } from "@/features/catalog/data";
+import { requestPublicShops, searchCatalogProducts } from "@/features/catalog/data";
 import { cacheImageSearchResult } from "@/features/catalog/image-search-client";
 import type { ImageSearchPage } from "@/features/catalog/types";
 
@@ -54,6 +54,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@/lib/i18n/client", () => ({
   getStoredLocale: () => "vi",
+  translate: (key: string) => key,
   translateCategoryName: (name: string) => name,
   useI18n: () => ({
     locale: "vi" as const,
@@ -69,7 +70,7 @@ vi.mock("@/features/catalog/data", () => ({
   getCategories: vi.fn().mockResolvedValue([
     { categoryId: "40000000-0000-4000-8000-000000000003", name: "Giày dép" },
   ]),
-  getPublicShops: vi.fn().mockResolvedValue([
+  requestPublicShops: vi.fn().mockResolvedValue([
     { id: "shop-1", name: "Ananas Official Store", address: "TP.HCM" },
   ]),
   searchCatalogProducts: vi.fn().mockResolvedValue({
@@ -116,7 +117,7 @@ describe("<SearchClientView /> visual search category recommendations", () => {
 
   it("keeps counts and alternatives when filtering by shop and location", async () => {
     currentSearchParams = new URLSearchParams();
-    vi.mocked(getPublicShops).mockResolvedValueOnce([
+    vi.mocked(requestPublicShops).mockResolvedValueOnce([
       { id: "a", name: "Shop A" },
       { id: "b", name: "Shop B" },
     ]);
@@ -146,11 +147,13 @@ describe("<SearchClientView /> visual search category recommendations", () => {
       fireEvent.click(option(/Shop A\s*100$/));
       await waitFor(() => expect(search).toHaveBeenCalledWith(
         expect.objectContaining({ shopId: "a" }),
+        expect.any(AbortSignal),
       ));
       expect(option(/Shop B\s*1$/)).toBeTruthy();
       fireEvent.click(option(/Hà Nội\s*100$/));
       await waitFor(() => expect(search).toHaveBeenCalledWith(
         expect.objectContaining({ shopId: "a", shippingFrom: "Hà Nội" }),
+        expect.any(AbortSignal),
       ));
       expect(option(/Đà Nẵng\s*1$/)).toBeTruthy();
       expect(option(/Shop B\s*1$/)).toBeTruthy();
@@ -158,21 +161,69 @@ describe("<SearchClientView /> visual search category recommendations", () => {
     });
   });
 
-  it("renders direct visual matches when items is non-empty without related section", async () => {
+  const cover = "https://cdn.example.test/shoe-cover.jpg";
+  const side = "https://cdn.example.test/shoe-side.jpg";
+
+  it.each([
+    {
+      label: "best matching photo",
+      imageUrls: [cover, side],
+      matchedImageUrl: side,
+      expected: side,
+      showScore: true,
+    },
+    {
+      label: "legacy multi-photo response",
+      imageUrls: [cover, side],
+      matchedImageUrl: undefined,
+      expected: cover,
+      showScore: false,
+    },
+    {
+      label: "non-catalog URL",
+      imageUrls: [cover, side],
+      matchedImageUrl: "/unlisted.jpg",
+      expected: cover,
+      showScore: false,
+    },
+    {
+      label: "legacy single photo",
+      imageUrls: [cover],
+      matchedImageUrl: undefined,
+      expected: cover,
+      showScore: true,
+    },
+  ])("renders the direct visual match without related items: $label", async ({
+    imageUrls,
+    matchedImageUrl,
+    expected,
+    showScore,
+  }) => {
     const queryId = "11111111-1111-4111-8111-111111111111";
     const page: ImageSearchPage = {
       queryId,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
       items: [
         {
+          productId: "prod-match-2",
+          shopId: "shop-1",
+          categoryId: "40000000-0000-4000-8000-000000000003",
+          name: "Giày Sneaker Xanh",
+          description: null,
+          imageUrls: ["/shoe-blue.jpg"],
+          minPriceVnd: 600_000,
+          similarityScore: 0.91,
+        },
+        {
           productId: "prod-match-1",
           shopId: "shop-1",
           categoryId: "40000000-0000-4000-8000-000000000003",
           name: "Giày Sneaker Đỏ",
           description: null,
-          imageUrls: ["https://cdn.example.test/shoe-red.jpg"],
+          imageUrls,
+          matchedImageUrl,
           minPriceVnd: 650_000,
-          similarityScore: 0.91,
+          similarityScore: 0.999,
         },
       ],
       nextCursor: null,
@@ -198,7 +249,24 @@ describe("<SearchClientView /> visual search category recommendations", () => {
     render(<SearchClientView initialImageQueryId={queryId} />);
 
     expect(await screen.findByText("Giày Sneaker Đỏ")).toBeInTheDocument();
-    expect(screen.getByText(/Tương đồng 91%/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Giày Sneaker Đỏ" })).toHaveAttribute(
+      "src",
+      expected,
+    );
+    const photos = screen.getAllByRole("img", { name: /Giày Sneaker/ });
+    expect(photos.map((photo) => photo.getAttribute("alt"))).toEqual([
+      "Giày Sneaker Đỏ",
+      "Giày Sneaker Xanh",
+    ]);
+    expect(screen.getByText("Độ khớp: 91/100")).toBeInTheDocument();
+    if (showScore) {
+      expect(screen.getByText("Độ khớp: 100/100")).toHaveAttribute(
+        "title",
+        expect.stringContaining("không phải xác suất"),
+      );
+      fireEvent.error(photos[0]);
+    }
+    expect(screen.queryByText("Độ khớp: 100/100")).not.toBeInTheDocument();
     expect(screen.queryByText("Sản phẩm liên quan")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Giày Dự Phòng Không Hiện"),

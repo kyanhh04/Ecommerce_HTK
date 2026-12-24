@@ -10,6 +10,24 @@ export function formatVnd(value: number): string {
 
 export const formatVND = formatVnd;
 
+export function formatLoyaltyTier(
+  code: string | null | undefined,
+  locale: "vi" | "en",
+): string {
+  switch (code?.toUpperCase()) {
+    case "NEW":
+      return locale === "en" ? "New member" : "Thành viên mới";
+    case "SILVER":
+      return locale === "en" ? "Silver" : "Bạc";
+    case "GOLD":
+      return locale === "en" ? "Gold" : "Vàng";
+    case "DIAMOND":
+      return locale === "en" ? "Diamond" : "Kim Cương";
+    default:
+      return "—";
+  }
+}
+
 export function formatDateLocale(
   value: string | Date,
   locale: "vi" | "en" = "vi",

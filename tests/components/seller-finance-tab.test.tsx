@@ -36,12 +36,9 @@ describe("SellerFinanceTab loyalty settlement UI", () => {
   it("shows platform 100% badge, muted 0 đ shop share, and empty state when no orders used points", () => {
     render(
       <SellerFinanceTab
-        availableWalletBalanceVnd={0}
-        deliveredOrdersCount={0}
         financeFilter="ALL"
         financeTransactions={[]}
         onChangeFilter={vi.fn()}
-        pendingCodSettlementVnd={0}
         shopLoyalty={{
           shopId: mockShop.id,
           xtraEnabled: false,
@@ -84,8 +81,6 @@ describe("SellerFinanceTab loyalty settlement UI", () => {
     const onChangeFilter = vi.fn();
     render(
       <SellerFinanceTab
-        availableWalletBalanceVnd={76800}
-        deliveredOrdersCount={1}
         financeFilter="ALL"
         financeTransactions={[
           {
@@ -101,7 +96,6 @@ describe("SellerFinanceTab loyalty settlement UI", () => {
           },
         ]}
         onChangeFilter={onChangeFilter}
-        pendingCodSettlementVnd={0}
         shopLoyalty={{
           shopId: mockShop.id,
           xtraEnabled: false,

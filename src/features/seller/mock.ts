@@ -1,0 +1,27 @@
+/*
+ * Copyright (c) 2026 MyCompany LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Mock mode has no payment worker. Never present estimates as withdrawable money.
+export const mockSellerWallet = {
+  payoutMode: "DISABLED" as const,
+  availableVnd: 0,
+  pendingVnd: 0,
+  heldVnd: 0,
+  withdrawingVnd: 0,
+  paidVnd: 0,
+  debtVnd: 0,
+  maxWithdrawalVnd: 0,
+};
